@@ -1,0 +1,446 @@
+import { z } from 'zod'
+import type {
+  Browse,
+  Endpoint,
+  ItemType,
+  Login,
+  MediaDetail,
+  MediaInfo,
+  Movie,
+  Season,
+} from '../../shared/types'
+import type { Server } from '../storage'
+import { id, mediaURL, normalize, seconds, ticks, UserError } from '../utils'
+
+const mediaStreamSchema = z.object({
+  Type: z.string(),
+  IsExternal: z.boolean().optional(),
+  Index: z.int().nonnegative(),
+  Codec: z.string().nullish(),
+  DeliveryUrl: z.string().nullish(),
+  IsDefault: z.boolean().optional(),
+  Width: z.number().nullish(),
+  Height: z.number().nullish(),
+  Channels: z.number().nullish(),
+  DisplayTitle: z.string().nullish(),
+})
+
+const mediaSourceSchema = z.object({
+  Id: id,
+  Container: z.string().nullish(),
+  Size: z.number().nullish(),
+  Bitrate: z.number().nullish(),
+  MediaStreams: z.array(mediaStreamSchema).nullish(),
+})
+
+const item = z.object({
+  Id: id,
+  Name: z.string(),
+  Type: z.string().optional(),
+  SeriesId: id.optional(),
+  SeriesName: z.string().nullish(),
+  ParentIndexNumber: z.number().nullish(),
+  IndexNumber: z.number().nullish(),
+  OriginalTitle: z.string().nullish(),
+  ProductionYear: z.number().nullish(),
+  CommunityRating: z.number().nullish(),
+  Overview: z.string().nullish(),
+  Genres: z.array(z.string()).nullish(),
+  People: z
+    .array(
+      z.object({
+        Name: z.string(),
+        Role: z.string().nullish(),
+        Type: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  RunTimeTicks: z.number().nullish(),
+  UserData: z
+    .object({
+      PlaybackPositionTicks: z.number().optional(),
+      Played: z.boolean().optional(),
+      UnplayedItemCount: z.number().optional(),
+    })
+    .nullish(),
+  BackdropImageTags: z.array(z.string()).nullish(),
+  ImageTags: z.object({ Primary: z.string().optional() }).nullish(),
+  MediaSources: z.array(mediaSourceSchema).nullish(),
+})
+
+const page = z.object({ Items: z.array(item), TotalRecordCount: z.number().optional() })
+const playback = z.object({
+  PlaySessionId: z.string().optional(),
+  MediaSources: z.array(mediaSourceSchema),
+})
+
+type Target = Endpoint & { token?: string }
+
+export function headers(target: Target, deviceId: string) {
+  const result: Record<string, string> = {
+    'X-Emby-Authorization':
+      'MediaBrowser Client="Adolescence", Device="Windows", DeviceId="' +
+      deviceId +
+      '", Version="0.1.0"',
+    'User-Agent': target.userAgent || 'Adolescence/0.1.0',
+  }
+  if (target.referer) result.Referer = target.referer
+  if (target.token) result['X-Emby-Token'] = target.token
+  return result
+}
+
+async function request(
+  target: Target,
+  device: string,
+  path: string,
+  body?: object,
+  timeout = 12000,
+  method?: 'GET' | 'POST' | 'DELETE',
+) {
+  const h = headers(target, device)
+  const verb = method ?? (body !== undefined ? 'POST' : 'GET')
+  if (body !== undefined) h['Content-Type'] = 'application/json'
+  const res = await fetch(normalize(target.url) + path, {
+    method: verb,
+    headers: h,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeout),
+  }).catch(() => {
+    throw new UserError('无法连接服务器，请检查地址、网络和证书。')
+  })
+  if (!res.ok) {
+    await res.body?.cancel()
+    if (res.status === 401)
+      throw new UserError(target.token ? '登录已失效，请重新添加此账号。' : '账号或密码不正确。')
+    throw new UserError('服务器请求失败（HTTP ' + res.status + '）。')
+  }
+  return res
+}
+
+export async function probe(target: Endpoint, device: string) {
+  const res = await request(target, device, '/System/Info/Public')
+  return z.object({ ServerName: z.string().min(1) }).parse(await res.json()).ServerName
+}
+
+export async function authenticate(input: Login, device: string): Promise<Omit<Server, 'id'>> {
+  const target = { url: normalize(input.url), userAgent: input.userAgent, referer: input.referer }
+  const name = await probe(target, device)
+  const res = await request(target, device, '/Users/AuthenticateByName', {
+    Username: input.username,
+    Pw: input.password,
+  })
+  const data = z
+    .object({ AccessToken: z.string().min(1), User: z.object({ Id: id, Name: z.string() }) })
+    .parse(await res.json())
+  return {
+    ...target,
+    name,
+    username: data.User.Name,
+    token: data.AccessToken,
+    userId: data.User.Id,
+    allowBadCert: false,
+  }
+}
+
+function normalizeType(value?: string): ItemType {
+  if (value === 'Movie' || value === 'Series' || value === 'Episode' || value === 'Video')
+    return value
+  return 'Video'
+}
+
+export function formatEpisodeCode(season?: number, episode?: number) {
+  if (episode === undefined) return ''
+  const s = season !== undefined ? 'S' + String(season).padStart(2, '0') : ''
+  return s + 'E' + String(episode).padStart(2, '0')
+}
+
+export function movie(it: z.infer<typeof item>): Movie {
+  const type = normalizeType(it.Type)
+  const image =
+    type === 'Episode'
+      ? it.ImageTags?.Primary
+        ? 'Primary'
+        : it.BackdropImageTags?.length
+          ? 'Backdrop'
+          : undefined
+      : it.BackdropImageTags?.length
+        ? 'Backdrop'
+        : it.ImageTags?.Primary
+          ? 'Primary'
+          : undefined
+  const title =
+    type === 'Episode'
+      ? it.Name
+      : it.SeriesName
+        ? it.SeriesName + ' · ' + it.Name
+        : it.Name
+  return {
+    id: it.Id,
+    title,
+    type,
+    seriesId: it.SeriesId,
+    seriesName: it.SeriesName ?? undefined,
+    seasonNumber: it.ParentIndexNumber ?? undefined,
+    episodeNumber: it.IndexNumber ?? undefined,
+    year: it.ProductionYear ?? undefined,
+    rating: it.CommunityRating ?? undefined,
+    duration: seconds(it.RunTimeTicks ?? 0),
+    resume: seconds(it.UserData?.PlaybackPositionTicks),
+    played: Boolean(it.UserData?.Played),
+    unplayedCount: it.UserData?.UnplayedItemCount,
+    overview: it.Overview ?? undefined,
+    image,
+  }
+}
+
+function extractMediaInfo(source?: z.infer<typeof mediaSourceSchema>): MediaInfo | undefined {
+  if (!source) return undefined
+  const streams = source.MediaStreams ?? []
+  const video = streams.find((s) => s.Type === 'Video')
+  const audio = streams.find((s) => s.Type === 'Audio')
+  const width = video?.Width ?? undefined
+  const height = video?.Height ?? undefined
+  let resolution: string | undefined
+  if (width && height) {
+    if (width >= 3600 || height >= 2000) resolution = '4K'
+    else if (width >= 1800 || height >= 1000) resolution = '1080p'
+    else if (width >= 1200 || height >= 700) resolution = '720p'
+    else resolution = `${width}×${height}`
+  }
+  const info: MediaInfo = {
+    container: source.Container?.toUpperCase() || undefined,
+    videoCodec: video?.Codec?.toUpperCase() || undefined,
+    resolution,
+    audioCodec: audio?.Codec
+      ? audio.Codec.toUpperCase() + (audio.Channels ? ` ${audio.Channels}ch` : '')
+      : undefined,
+    size: source.Size ?? undefined,
+    bitrate: source.Bitrate ?? undefined,
+  }
+  if (Object.values(info).every((v) => v === undefined)) return undefined
+  return info
+}
+
+export class Emby {
+  constructor(
+    private server: Server,
+    private device: string,
+  ) {}
+  private async json(path: string, body?: object, timeout = 12000) {
+    return (await request(this.server, this.device, path, body, timeout)).json()
+  }
+  async browse({ library, search, offset }: Browse) {
+    const prefix = '/Users/' + this.server.userId
+    const params = new URLSearchParams({
+      Recursive: 'true',
+      IncludeItemTypes: 'Movie,Series,Video',
+      SortBy: 'DateCreated',
+      SortOrder: 'Descending',
+      Limit: '24',
+      StartIndex: String(offset),
+      EnableUserData: 'true',
+      Fields: 'Overview,ProductionYear,CommunityRating',
+    })
+    if (library) params.set('ParentId', library)
+    if (search) params.set('SearchTerm', search)
+    const [views, items, resume] = await Promise.all([
+      this.json(prefix + '/Views').then((v) => page.parse(v)),
+      this.json(prefix + '/Items?' + params).then((v) => page.parse(v)),
+      library || search || offset
+        ? { Items: [] }
+        : this.json(
+            prefix +
+              '/Items/Resume?Recursive=true&MediaTypes=Video&Limit=6&Fields=Overview,ProductionYear,CommunityRating',
+          ).then((v) => page.parse(v)),
+    ])
+    return {
+      views: views.Items.map((v) => ({ id: v.Id, name: v.Name })),
+      items: items.Items.map(movie),
+      resume: resume.Items.map(movie),
+      total: items.TotalRecordCount ?? items.Items.length,
+    }
+  }
+  async detail(itemId: string): Promise<MediaDetail> {
+    const prefix = '/Users/' + this.server.userId
+    const raw = item.parse(
+      await this.json(
+        prefix +
+          '/Items/' +
+          itemId +
+          '?Fields=Overview,People,Genres,MediaSources,ProductionYear,CommunityRating,OriginalTitle',
+      ),
+    )
+    const base = movie(raw)
+    let seasons: Season[] = []
+    let nextEpisode: Movie | undefined
+    if (base.type === 'Series') {
+      const [seasonsRes, nextRes] = await Promise.all([
+        this.json('/Shows/' + itemId + '/Seasons?UserId=' + this.server.userId + '&Fields=ItemCounts')
+          .then((v) => page.parse(v).Items)
+          .catch(() => []),
+        this.json(
+          '/Shows/NextUp?UserId=' +
+            this.server.userId +
+            '&SeriesId=' +
+            itemId +
+            '&Limit=1&Fields=Overview',
+        )
+          .then((v) => page.parse(v).Items)
+          .catch(() => []),
+      ])
+      seasons = seasonsRes.map((s) => ({
+        id: s.Id,
+        name: s.Name,
+        indexNumber: s.IndexNumber ?? 0,
+        unplayedCount: s.UserData?.UnplayedItemCount ?? 0,
+      }))
+      if (nextRes[0]) nextEpisode = movie(nextRes[0])
+    }
+    return {
+      ...base,
+      originalTitle: raw.OriginalTitle ?? undefined,
+      genres: raw.Genres ?? [],
+      people: (raw.People ?? []).slice(0, 12).map((p) => ({
+        name: p.Name,
+        role: p.Role ?? undefined,
+        type: p.Type ?? undefined,
+      })),
+      seasons,
+      nextEpisode,
+      mediaInfo: extractMediaInfo(raw.MediaSources?.[0]),
+    }
+  }
+  async episodes(seriesId: string, seasonId: string): Promise<Movie[]> {
+    const params = new URLSearchParams({
+      SeasonId: seasonId,
+      UserId: this.server.userId,
+      Fields: 'Overview,MediaSources,UserData',
+    })
+    const res = page.parse(await this.json('/Shows/' + seriesId + '/Episodes?' + params))
+    return res.Items.map(movie)
+  }
+  async setPlayed(itemId: string, played: boolean): Promise<{ played: boolean }> {
+    const path = '/Users/' + this.server.userId + '/PlayedItems/' + itemId
+    const res = await request(
+      this.server,
+      this.device,
+      path,
+      undefined,
+      12000,
+      played ? 'POST' : 'DELETE',
+    )
+    await res.body?.cancel()
+    return { played }
+  }
+  async image(itemId: string, type: string) {
+    const maxWidth = type === 'Backdrop' ? 1280 : 640
+    const res = await request(
+      this.server,
+      this.device,
+      '/Items/' + itemId + '/Images/' + type + `?MaxWidth=${maxWidth}&Quality=82&Format=jpg`,
+    )
+    const mime = res.headers.get('content-type')?.split(';')[0]
+    if (!mime || !['image/jpeg', 'image/png', 'image/webp'].includes(mime) || !res.body) return ''
+    const chunks: Uint8Array[] = []
+    let length = 0
+    for await (const part of res.body) {
+      length += part.length
+      if (length > 4_000_000) return ''
+      chunks.push(part)
+    }
+    return 'data:' + mime + ';base64,' + Buffer.concat(chunks).toString('base64')
+  }
+  private async resolvePlayableItem(itemId: string): Promise<Movie> {
+    const info = movie(item.parse(await this.json('/Users/' + this.server.userId + '/Items/' + itemId)))
+    if (info.type !== 'Series') return info
+    const nextRes = await this.json(
+      '/Shows/NextUp?UserId=' + this.server.userId + '&SeriesId=' + itemId + '&Limit=1',
+    )
+      .then((v) => page.parse(v).Items)
+      .catch(() => [])
+    if (nextRes[0]) return movie(nextRes[0])
+    const seasons = await this.json('/Shows/' + itemId + '/Seasons?UserId=' + this.server.userId)
+      .then((v) => page.parse(v).Items)
+      .catch(() => [])
+    if (!seasons[0]) throw new UserError('该剧集暂无可播放的分集。')
+    const eps = await this.episodes(itemId, seasons[0].Id)
+    if (!eps[0]) throw new UserError('该剧集暂无可播放的分集。')
+    return eps[0]
+  }
+  async prepare(itemId: string, options?: { fromStart?: boolean }) {
+    const s = this.server
+    const info = await this.resolvePlayableItem(itemId)
+    const resume = options?.fromStart ? 0 : info.resume
+    const data = playback.parse(
+      await this.json(
+        '/Items/' + info.id + '/PlaybackInfo?UserId=' + s.userId,
+        {
+          UserId: s.userId,
+          IsPlayback: true,
+          StartTimeTicks: ticks(resume),
+          DeviceProfile: { Name: 'Adolescence', DirectPlayProfiles: [{ Type: 'Video' }] },
+        },
+        25_000,
+      ),
+    )
+    const source = data.MediaSources[0]
+    if (!source) throw new UserError('服务器未提供可播放的媒体源。')
+    const url = mediaURL(
+      s.url,
+      '/Videos/' + info.id + '/stream?static=true&MediaSourceId=' + source.Id,
+      s.token,
+    )
+    const subtitles: string[] = []
+    for (const t of source.MediaStreams ?? []) {
+      if (t.Type !== 'Subtitle' || !t.IsExternal) continue
+      const ext = t.Codec?.toLowerCase().replace(/^subrip$/, 'srt')
+      if (!t.DeliveryUrl && !['srt', 'ass', 'ssa', 'vtt'].includes(ext ?? '')) continue
+      const path =
+        t.DeliveryUrl ||
+        '/Videos/' + info.id + '/' + source.Id + '/Subtitles/' + t.Index + '/Stream.' + ext
+      try {
+        const subUrl = mediaURL(s.url, path, s.token)
+        if (t.IsDefault) subtitles.unshift(subUrl)
+        else subtitles.push(subUrl)
+      } catch {
+        /* Ignore subtitles outside the authenticated server. */
+      }
+    }
+    const epCode = formatEpisodeCode(info.seasonNumber, info.episodeNumber)
+    const displayTitle =
+      info.type === 'Episode' && info.seriesName ? info.seriesName : info.title
+    const subTitle =
+      info.type === 'Episode' ? [epCode, info.title].filter(Boolean).join(' · ') : undefined
+    const report = async (event: string, time: number, paused: boolean) => {
+      const path = event === 'start' ? '' : event === 'stop' ? '/Stopped' : '/Progress'
+      const response = await request(
+        s,
+        this.device,
+        '/Sessions/Playing' + path,
+        {
+          ItemId: info.id,
+          MediaSourceId: source.Id,
+          PlaySessionId: data.PlaySessionId,
+          PositionTicks: ticks(time),
+          IsPaused: paused,
+          PlayMethod: 'DirectPlay',
+          EventName: event,
+        },
+        3500,
+      )
+      await response.body?.cancel()
+    }
+    return {
+      itemId: info.id,
+      url,
+      subtitles,
+      title: displayTitle,
+      subTitle,
+      resume,
+      userAgent: s.userAgent,
+      referer: s.referer,
+      report,
+    }
+  }
+}

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Adolescence · 月窗</title>
+  <defs>
+    <path id="tile" d="M354 56H670C781 56 834 70 888 121C949 179 968 238 968 354V670C968 786 949 845 888 903C834 954 781 968 670 968H354C243 968 190 954 136 903C75 845 56 786 56 670V354C56 238 75 179 136 121C190 70 243 56 354 56Z"/>
+    <clipPath id="square"><use xlink:href="#tile"/></clipPath>
+    <linearGradient id="night" x2=".25" y2="1">
+      <stop stop-color="#364cae"/><stop offset=".43" stop-color="#0d215f"/>
+      <stop offset=".76" stop-color="#0e2052"/><stop offset="1" stop-color="#080c34"/>
+    </linearGradient>
+    <radialGradient id="dusk" cx=".78" cy=".24" r=".67">
+      <stop stop-color="#934bed" stop-opacity=".88"/><stop offset=".55" stop-color="#5546ea" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#3429ae" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pool" cx=".22" cy=".78" r=".58">
+      <stop stop-color="#05bbfd"/><stop offset=".64" stop-color="#0a68f6" stop-opacity=".41"/>
+      <stop offset="1" stop-color="#105ade" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1=".3" x2=".6" y2="1">
+      <stop stop-color="#ffffff" stop-opacity=".85"/><stop offset=".18" stop-color="#c2c5ff" stop-opacity=".13"/>
+      <stop offset=".71" stop-color="#a1d3ff" stop-opacity=".03"/><stop offset="1" stop-color="#a6caff" stop-opacity=".4"/>
+    </linearGradient>
+    <linearGradient id="porcelain" x1=".24" y1=".18" x2=".72" y2=".97">
+      <stop stop-color="#fff"/><stop offset=".36" stop-color="#e6f7ff"/><stop offset=".64" stop-color="#a6ddff"/>
+      <stop offset=".81" stop-color="#8ca7ff"/><stop offset="1" stop-color="#7861ee"/>
+    </linearGradient>
+    <linearGradient id="tide" x1=".05" y1=".66" x2="1" y2=".4">
+      <stop stop-color="#00baff"/><stop offset=".36" stop-color="#53f5ff"/><stop offset=".71" stop-color="#cefaff"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="reflection" x1=".1" y1="0" x2=".9" y2=".18">
+      <stop stop-color="#47bfff"/><stop offset=".62" stop-color="#277bff"/><stop offset="1" stop-color="#813beb"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#01072f" flood-opacity=".47"/>
+    </filter>
+    <filter id="shine" x="-150%" y="-150%" width="400%" height="400%">
+      <feGaussianBlur stdDeviation="27"/>
+    </filter>
+    <path id="arch" d="M219 726L281 417C309 279 385 201 514 201C647 201 721 286 746 417L805 731C819 809 702 830 687 753L627 435C613 360 578 321 514 321C452 321 415 362 400 437L339 746C323 831 201 812 219 726Z"/>
+    <path id="crest" d="M219 726C244 592 320 538 431 560C567 587 640 682 797 526C747 681 633 736 498 696C417 672 371 656 339 746C314 828 199 810 219 726Z"/>
+    <path id="light" d="M515 383Q525 442 584 451Q525 461 515 520Q505 461 446 451Q505 442 515 383Z"/>
+  </defs>
+  <g clip-path="url(#square)">
+    <use xlink:href="#tile" fill="url(#night)"/>
+    <use xlink:href="#tile" fill="url(#dusk)"/>
+    <use xlink:href="#tile" fill="url(#pool)"/>
+    <use xlink:href="#tile" fill="none" stroke="#090e49" stroke-width="25" opacity=".23"/>
+    <use xlink:href="#tile" fill="none" stroke="url(#rim)" stroke-width="12"/>
+    <use xlink:href="#arch" fill="url(#porcelain)" stroke="url(#rim)" stroke-width="5" filter="url(#shadow)"/>
+    <use xlink:href="#light" fill="#7efbff" filter="url(#shine)"/>
+    <use xlink:href="#light" fill="#fff"/>
+    <path d="M178 708C372 405 603 860 844 635C605 929 424 545 178 708Z" fill="url(#reflection)" opacity=".65"/>
+    <use xlink:href="#crest" fill="url(#tide)" filter="url(#shadow)"/>
+    <path d="M220 721C247 592 320 538 431 560C567 587 640 682 797 526C639 696 557 592 430 567C323 546 249 603 220 721Z" fill="#fff" opacity=".86"/>
+  </g>
+</svg>

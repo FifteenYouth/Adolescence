@@ -1,0 +1,15 @@
+node_modules/
+.cache/
+.pnpm-store/
+out/
+dist/
+coverage/
+resources/mpv/
+.env*
+*.log
+*.local
+*.local.*
+*.tsbuildinfo
+.oil-ui/
+*.dmp
+userdata/

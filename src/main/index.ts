@@ -1,0 +1,237 @@
+import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
+import { existsSync, mkdirSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { z } from 'zod'
+import type { Operations, Result } from '../shared/types'
+import { Accounts } from './storage'
+import {
+  browse,
+  control,
+  endpoint,
+  episodesInput,
+  id,
+  login,
+  playInput,
+  playerWindowCommand,
+  setPlayedInput,
+  UserError,
+} from './utils'
+import { authenticate, Emby, probe } from './api/emby'
+import { Player } from './player/mpv'
+import { PlayerWindow } from './player/window'
+
+const root = app.getAppPath()
+const runId = process.env.ADOLESCENCE_TEST
+const data = join(root, runId ? '.cache/test-' + z.uuid().parse(runId) : 'userdata')
+mkdirSync(data, { recursive: true })
+app.setPath('userData', data)
+app.setPath('sessionData', data)
+app.setPath('crashDumps', join(data, 'crashes'))
+app.setAppLogsPath(join(data, 'logs'))
+app.setName('Adolescence')
+
+async function start() {
+  await app.whenReady()
+  const accounts = await Accounts.open(join(data, 'servers.bin'))
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
+  const win = new BrowserWindow({
+    width: 1240,
+    height: 800,
+    minWidth: 920,
+    minHeight: 620,
+    frame: false,
+    show: false,
+    backgroundColor: '#f7f8fa',
+    title: 'Adolescence',
+    icon: join(root, 'prototype/assets/adolescence.ico'),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+
+  let closing = false
+  let switching = false
+  let playRequest = 0
+  let playerWin: PlayerWindow | undefined
+
+  const stop = () => {
+    playRequest++
+    player.control({ action: 'stop' })
+    playerWin?.close()
+  }
+
+  const packagedMpv = join(root, 'resources/mpv/mpv.exe')
+  const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
+  const envMpv = process.env.MPV_EXEC_PATH
+  const mpvExe = app.isPackaged
+    ? packagedMpv
+    : envMpv && envMpv.toLowerCase().endsWith('mpv.exe') && existsSync(envMpv)
+      ? envMpv
+      : existsSync(sharedMpv)
+        ? sharedMpv
+        : packagedMpv
+
+  const player = new Player(mpvExe, (p) => {
+    if (!win.isDestroyed()) win.webContents.send('playback', p)
+    playerWin?.broadcast(p)
+    if (!switching && (p.status === 'idle' || p.status === 'failed')) {
+      playerWin?.close()
+    }
+  })
+
+  playerWin = new PlayerWindow(root, {
+    onClose: () => stop(),
+    onFullscreenChange: (fs) => player.setFullscreen(fs),
+  })
+
+  const openEmbeddedPlayer = async (
+    request: number,
+    source: Omit<Parameters<Player['open']>[0], 'wid' | 'fullscreen' | 'onMouseActivity' | 'onClientMessage'>,
+  ) => {
+    if (closing || request !== playRequest) return
+    switching = true
+    try {
+      const wid = await playerWin!.open()
+      if (closing || request !== playRequest) return
+      player.open({
+        ...source,
+        wid,
+        fullscreen: playerWin!.isFullScreen,
+        onMouseActivity: () => playerWin?.wakeHud(),
+        onClientMessage: (args) => {
+          if (args[0] === 'toggle-fullscreen') playerWin?.handleCommand({ action: 'fullscreen' })
+          else if (args[0] === 'exit-fullscreen') playerWin?.setFullScreen(false)
+        },
+      })
+    } finally {
+      switching = false
+    }
+  }
+
+  win.on('close', (e) => {
+    e.preventDefault()
+    if (closing) return
+    closing = true
+    win.hide()
+    playerWin?.close()
+    void player.shutdown().finally(() => win.destroy())
+  })
+
+  const api = () => new Emby(accounts.active, accounts.deviceId)
+
+  const handlers: Operations = {
+    session: async () => accounts.session(),
+    probe: (input) => probe(endpoint.parse(input), accounts.deviceId),
+    login: async (input) => {
+      const server = await authenticate(login.parse(input), accounts.deviceId)
+      stop()
+      return accounts.save(server)
+    },
+    select: async (value) => {
+      stop()
+      return accounts.select(id.parse(value))
+    },
+    remove: async (value) => {
+      stop()
+      return accounts.remove(id.parse(value))
+    },
+    browse: (input) => api().browse(browse.parse(input)),
+    detail: (value) => api().detail(id.parse(value)),
+    episodes: (input) => {
+      const data = episodesInput.parse(input)
+      return api().episodes(data.seriesId, data.seasonId)
+    },
+    setPlayed: (input) => {
+      const data = setPlayedInput.parse(input)
+      return api().setPlayed(data.id, data.played)
+    },
+    image: async (input) => {
+      const data = z.object({ id, server: id, type: z.enum(['Backdrop', 'Primary']) }).parse(input)
+      if (accounts.active.id !== data.server) return ''
+      return api().image(data.id, data.type)
+    },
+    play: async (input) => {
+      const parsed = playInput.parse(input)
+      const targetId = typeof parsed === 'string' ? parsed : parsed.id
+      const fromStart = typeof parsed === 'string' ? false : Boolean(parsed.fromStart)
+      const request = ++playRequest
+      const source = await api().prepare(targetId, { fromStart })
+      await openEmbeddedPlayer(request, source)
+    },
+    local: async () => {
+      const { filePaths } = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [
+          {
+            name: '视频',
+            extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv'],
+          },
+        ],
+      })
+      if (!closing && filePaths[0]) {
+        const request = ++playRequest
+        await openEmbeddedPlayer(request, { url: filePaths[0], title: basename(filePaths[0]) })
+      }
+    },
+    control: async (input) => {
+      const value = control.parse(input)
+      if (value.action === 'stop') stop()
+      else if (value.action === 'focus') playerWin?.focus()
+      else if (value.action === 'fullscreen') playerWin?.handleCommand({ action: 'fullscreen' })
+      else player.control(value)
+    },
+    playerWindow: async (input) => {
+      playerWin?.handleCommand(playerWindowCommand.parse(input))
+    },
+    window: async (action) => {
+      if (action === 'close') win.close()
+      if (action === 'minimize') win.minimize()
+      if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize()
+    },
+  }
+
+  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow'])
+  for (const key of Object.keys(handlers) as (keyof Operations)[]) {
+    ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
+      if (closing) return { ok: false, error: '无效窗口。' }
+      const fromMain = event.senderFrame === win.webContents.mainFrame
+      const fromHud = hudAllowed.has(key) && event.senderFrame === playerWin?.hudFrame
+      if (!fromMain && !fromHud) return { ok: false, error: '无效窗口。' }
+      try {
+        return { ok: true, value: await handlers[key](input as never) }
+      } catch (e) {
+        const error =
+          e instanceof UserError
+            ? e.message
+            : e instanceof z.ZodError
+              ? '输入格式或服务器返回数据无效。'
+              : '操作失败，请检查连接和本地存储。'
+        return { ok: false, error }
+      }
+    })
+  }
+  win.webContents.on('did-finish-load', () => win.webContents.send('playback', player.state))
+  win.once('ready-to-show', () => win.show())
+  const devURL = process.env.ELECTRON_RENDERER_URL
+  if (!app.isPackaged && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))
+    await win.loadURL(devURL)
+  else await win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+app.on('window-all-closed', () => app.quit())
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0]
+    win?.restore()
+    win?.focus()
+  })
+  void start().catch(() => {
+    dialog.showErrorBox('Adolescence', '启动失败，请检查本地数据目录、系统凭据加密及前端构建。')
+    app.exit(1)
+  })
+}

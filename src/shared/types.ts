@@ -1,0 +1,131 @@
+export type Endpoint = { url: string; userAgent: string; referer: string }
+export type Login = Endpoint & { username: string; password: string }
+export type Account = { id: string; name: string; username: string }
+export type Session = { servers: Account[]; activeServerId: string | null }
+export type ItemType = 'Movie' | 'Series' | 'Episode' | 'Video'
+export type Movie = {
+  id: string
+  title: string
+  type: ItemType
+  seriesId?: string
+  seriesName?: string
+  seasonNumber?: number
+  episodeNumber?: number
+  year?: number
+  rating?: number
+  resume: number
+  duration: number
+  played: boolean
+  unplayedCount?: number
+  overview?: string
+  image?: string
+}
+export type Season = {
+  id: string
+  name: string
+  indexNumber: number
+  unplayedCount: number
+}
+export type Person = {
+  name: string
+  role?: string
+  type?: string
+}
+export type MediaInfo = {
+  container?: string
+  videoCodec?: string
+  resolution?: string
+  audioCodec?: string
+  size?: number
+  bitrate?: number
+}
+export type MediaDetail = Movie & {
+  originalTitle?: string
+  genres: string[]
+  people: Person[]
+  seasons: Season[]
+  nextEpisode?: Movie
+  mediaInfo?: MediaInfo
+}
+export type Catalog = {
+  views: { id: string; name: string }[]
+  items: Movie[]
+  resume: Movie[]
+  total: number
+}
+export type Browse = { library: string; search: string; offset: number }
+export type Track = {
+  id: number
+  type: 'audio' | 'sub'
+  title?: string
+  lang?: string
+  codec?: string
+  external?: boolean
+  selected: boolean
+}
+export type Playback = {
+  status: 'idle' | 'loading' | 'playing' | 'paused' | 'failed'
+  title: string
+  subTitle?: string
+  itemId?: string
+  time: number
+  duration: number
+  volume: number
+  mute: boolean
+  speed: number
+  fullscreen: boolean
+  tracks: Track[]
+  videoSize?: string
+  message?: string
+  decoder?: string
+  subtitle?: string
+}
+export const idle: Playback = {
+  status: 'idle',
+  title: '',
+  time: 0,
+  duration: 0,
+  volume: 100,
+  mute: false,
+  speed: 1,
+  fullscreen: false,
+  tracks: [],
+}
+export type Controls =
+  | { action: 'pause' | 'stop' | 'fullscreen' | 'audio' | 'subtitle' | 'mute' | 'focus' }
+  | { action: 'seek'; time: number }
+  | { action: 'seekBy'; delta: number }
+  | { action: 'volume'; value: number }
+  | { action: 'speed'; value: number }
+  | { action: 'setAudio'; id: number }
+  | { action: 'setSubtitle'; id: number }
+export type PlayerWindowCommand =
+  | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'wake' }
+  | { action: 'pin'; pinned: boolean }
+  | { action: 'drag'; dx: number; dy: number }
+export type PlayInput = string | { id: string; fromStart?: boolean }
+export interface Desktop {
+  session(): Promise<Session>
+  probe(input: Endpoint): Promise<string>
+  login(input: Login): Promise<Session>
+  select(id: string): Promise<Session>
+  remove(id: string): Promise<Session>
+  browse(input: Browse): Promise<Catalog>
+  detail(id: string): Promise<MediaDetail>
+  episodes(input: { seriesId: string; seasonId: string }): Promise<Movie[]>
+  setPlayed(input: { id: string; played: boolean }): Promise<{ played: boolean }>
+  image(input: { server: string; id: string; type: string }): Promise<string>
+  play(input: PlayInput): Promise<void>
+  local(): Promise<void>
+  control(input: Controls): Promise<void>
+  playerWindow(input: PlayerWindowCommand): Promise<void>
+  window(action: 'minimize' | 'maximize' | 'close'): Promise<void>
+  subscribe(fn: (p: Playback) => void): () => void
+}
+export type Operations = Omit<Desktop, 'subscribe'>
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+declare global {
+  interface Window {
+    desktop: Desktop
+  }
+}

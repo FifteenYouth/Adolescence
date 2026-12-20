@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 205 100" fill="#17191f">
+  <title>首页</title>
+  <!-- Compact, flared verticals and fine cross strokes for the toolbar. -->
+  <g id="shou">
+    <path d="M22 6 26 3Q46 11 44 19Q43 23 36 24L33 23Q29 12 22 6ZM62 2 77 6 59 24H53Q60 12 62 2Z"/>
+    <path d="M4 23H79L85 16 96 25 94 28H55L46 39H38L41 28H6Z"/>
+    <path fill-rule="evenodd" d="M17 34 30 38H70L76 32 86 40 82 44V94L71 97V91H28V95L17 97ZM28 43V86H71V43Z"/>
+    <path d="M26 54H70V59H26ZM26 70H70V75H26Z"/>
+  </g>
+  <g id="ye" transform="translate(106)">
+    <path d="M5 12H78L84 5 95 14 93 17H56L45 32H38L42 17H7Z"/>
+    <path d="M15 26 28 30H71L77 24 87 32 83 36V70L72 73V35H26V70L15 73Z"/>
+    <path d="M43 42 56 44 54 51C53 76 40 88 5 97L3 93C34 81 43 70 43 49ZM54 73 57 69C78 75 95 84 91 93C88 99 82 96 78 91Q68 80 54 73Z"/>
+  </g>
+</svg>

@@ -1,0 +1,1498 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adolescence</title>
+  <link rel="icon" href="./assets/adolescence.ico?v=2" sizes="16x16 32x32 48x48 64x64 128x128 256x256">
+  <style>
+    @font-face {
+      font-family: "MiSans";
+      src: url("./assets/fonts/MiSans-Demibold.woff2") format("woff2");
+      font-weight: 600;
+      font-display: swap;
+    }
+    :root {
+      --side: clamp(218px, 16.5vw, 252px);
+      --inset: clamp(24px, 2.5vw, 48px);
+      --bar: 68px;
+      --gap: clamp(16px, 1.45vw, 24px);
+      --accent: #f07e0e;
+      --ink: #111318;
+      --text-2: #5d6370;
+      --text-3: #838a98;
+      --hairline: rgb(15 20 32 / 8%);
+      --hairline-strong: rgb(15 20 32 / 13%);
+      /* Optical Liquid Glass tokens driven by --clarity (0 = dense frost, 1 = light crystal) */
+      --clarity: .72;
+      --blur: blur(calc(26px - 12px * var(--clarity))) saturate(180%);
+      --frost: blur(calc(38px - 16px * var(--clarity))) saturate(190%);
+      --glass: rgb(255 255 255 / calc(.74 - .28 * var(--clarity)));
+      --glass-strong: rgb(255 255 255 / calc(.84 - .22 * var(--clarity)));
+      --glass-pill: rgb(255 255 255 / calc(.68 - .22 * var(--clarity)));
+      --smoke: rgb(16 19 26 / calc(.62 - .26 * var(--clarity)));
+      /* Lift dark imagery before tinting. A thin warm surface can then transmit
+         the scene without turning cold grey over deep shadows. */
+      --ivory-light: brightness(.64) contrast(calc(.05 + .065 * var(--clarity))) brightness(2.04) saturate(170%);
+      --ivory: rgb(255 252 233 / calc(.65 - .43 * var(--clarity)));
+      /* Large panels retain more scene contrast than the small ivory controls. */
+      --pane-fill: radial-gradient(ellipse at 24% 45%, #fffdf672, transparent 73%),
+                   linear-gradient(125deg, #ffffff52, transparent 54%, #ffffff0c),
+                   rgb(255 252 243 / calc(.66 - .49 * var(--clarity)));
+      --pane-filter: blur(calc(15px - 12px * var(--clarity))) brightness(.67)
+                     contrast(calc(.13 + .21 * var(--clarity))) brightness(2.02) saturate(180%);
+      --pane-edge: inset 1px 1px 1.25px #fffffffa, inset 0 0 0 .75px #ffffffb8,
+        inset -1px -2px 4px #71613d15, inset 0 0 10px #fff9, 0 1px 4px #392d1512, 0 10px 26px -14px #211d1847;
+      --spec: inset 0 .75px 0 rgb(255 255 255 / 92%), inset 0 0 0 .5px rgb(255 255 255 / 55%), 0 0 0 .5px rgb(15 20 32 / 7%);
+      --spec-dark: inset 0 .75px 0 rgb(255 255 255 / 32%), 0 0 0 .5px rgb(255 255 255 / 16%), 0 12px 32px -12px rgb(0 0 0 / 38%);
+      --lift: 0 2px 6px rgb(15 20 32 / 4%), 0 14px 36px -18px rgb(15 24 44 / 16%);
+      --photo: url(./assets/still-orbit.jpg);
+      --cols: 5;
+      --wide: 4;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+      color: var(--ink);
+      font-synthesis: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    body, h1, h2, h3, p { margin: 0 }
+    body { background: #f6f7fa; font-size: 13.5px; --offset: calc(var(--side) + 12px); overflow-x: hidden }
+    button, input, select, kbd { font: inherit; color: inherit }
+    button, input { border: 0; background: none; padding: 0 }
+    button, select { cursor: pointer }
+    button, label, select, input { -webkit-app-region: no-drag }
+    button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; transition: background .16s ease, color .16s ease, scale .14s ease, box-shadow .18s ease, opacity .18s ease }
+    button:active:not(:disabled) { scale: .976 }
+    button:disabled { opacity: .3; cursor: default }
+    button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #007aff; outline-offset: 2px }
+    svg { display: block; flex-shrink: 0 }
+    .ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round }
+    .iconBtn { width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0 }
+    .iconBtn:enabled:hover { background: rgb(15 20 32 / 6%) }
+
+    /* Subtle cinema ambient light behind frosted glass */
+    .page-ambient { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; background: #f5f6f9 }
+    .page-ambient::before {
+      content: ""; position: absolute; inset: -80px;
+      background: var(--photo) 50% 35% / cover no-repeat;
+      filter: blur(88px) saturate(140%) brightness(1.18);
+      opacity: .105; transition: opacity .5s ease;
+    }
+    .page-ambient::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(246 247 250 / 18%), rgb(246 247 250 / 56%) 65%, rgb(246 247 250 / 74%)) }
+
+    /* Floating macOS Liquid Glass Sidebar */
+    .ambient, .sidebar {
+      position: fixed; z-index: 5; inset: 12px auto 12px 12px; width: var(--side); border-radius: 20px;
+      transition: transform .26s cubic-bezier(.22,.68,.18,1), visibility .26s;
+    }
+    .ambient { pointer-events: none; overflow: hidden; background: #eff2f6 }
+    .ambient::before { content: ""; position: absolute; inset: -28px; background: var(--photo) 62% 50% / cover no-repeat; filter: blur(22px) saturate(145%); opacity: .28 }
+    .sidebar {
+      display: flex; flex-direction: column; padding: 0 12px; color: var(--ink);
+      background: var(--glass); backdrop-filter: var(--frost) brightness(1.06);
+      box-shadow: var(--spec), var(--lift);
+    }
+    .window, .brand, .nav-item, .server, header, .travel, .search, .actions, .dots, .arrows, .meta, .libBar, .segment, .historyRow, .timeline div { display: flex; align-items: center }
+    .window { height: 42px; flex-shrink: 0; padding: 0 0 0 7px; justify-content: space-between; color: #5c6270; -webkit-app-region: drag }
+    .lights { display: flex; gap: 8px }
+    .lights i { width: 11.5px; height: 11.5px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px #0002 }
+    .lights i:nth-child(2) { background: #febc2e }
+    .lights i:last-child { background: #28c840 }
+    .side-scroll { overflow-y: auto; scrollbar-width: none; padding: 2px 0 16px }
+
+    /* Pure unboxed brand lockup: icon + Bodoni MT Bold obsidian wordmark */
+    .brand { width: 100%; justify-content: flex-start; padding: 6px 6px 6px 5px; margin: 4px 0 22px; gap: 10px; border-radius: 11px }
+    .brand:hover { background: rgb(15 20 32 / 4%) }
+    .brandIcon { width: 32px; height: 32px; border-radius: 8px; box-shadow: 0 2px 6px rgb(12 20 44 / 18%); flex-shrink: 0 }
+    .wordmark { width: clamp(128px, calc(var(--side) - 82px), 156px); height: auto; display: block; margin-top: 1px }
+
+    .nav-item, .server { width: 100%; justify-content: flex-start; height: 35px; gap: 10px; border-radius: 10px; padding: 0 10px; font-size: 13.5px; font-weight: 450; margin: 1.5px 0; color: #2b303a }
+    .nav-item:hover, .server:hover { background: rgb(15 20 32 / 5%) }
+    .nav-item .ic { color: #545b68; width: 17px; height: 17px }
+    .nav-item[aria-current] {
+      background: rgb(255 255 255 / 72%); font-weight: 580; color: var(--ink);
+      box-shadow: inset 0 .75px 0 #fff, 0 0 0 .5px rgb(15 20 32 / 6%), 0 2px 6px -2px rgb(15 20 32 / 10%);
+    }
+    .nav-item[aria-current] .ic { color: var(--accent) }
+    .nav-item[aria-current] .solid { fill: currentColor }
+    .nav-item small { margin-left: auto; color: var(--text-3); font-size: 11.5px; font-weight: 480; font-variant-numeric: tabular-nums }
+    nav h3 { font-size: 11px; font-weight: 580; color: var(--text-3); letter-spacing: .04em; margin: 18px 10px 6px }
+
+    .foot { margin-top: auto; padding: 8px 0 10px; border-top: .5px solid var(--hairline) }
+    .server { height: 50px; text-align: left; margin-top: 6px; padding: 0 8px; font-weight: 540; gap: 10px; border-radius: 11px }
+    .server small { display: block; font-size: 11px; color: var(--text-3); margin-top: 1px; font-weight: 440; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    .server [data-icon="more"] { margin-left: auto; color: var(--text-3) }
+    .serverArt { display: grid; place-items: center; width: 30px; height: 30px; background: rgb(255 255 255 / 80%); border-radius: 8px; position: relative; color: #363c48; box-shadow: inset 0 .5px 0 #fff, 0 0 0 .5px rgb(15 20 32 / 8%) }
+    .serverArt::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border: 1.5px solid #f7f8fb; border-radius: 50%; background: #26b75e }
+    .reveal, .veil { display: none }
+    .collapsed { --offset: 0px }
+    .collapsed :is(.sidebar, .ambient) { transform: translateX(-115%); visibility: hidden }
+    .collapsed .reveal { display: flex }
+
+    /* Sticky frosted top bar */
+    main { margin-left: var(--offset); transition: margin .25s ease; position: relative; z-index: 1 }
+    header, .content { padding: 0 var(--inset); max-width: 1760px; margin: auto }
+    header { position: sticky; z-index: 3; top: 0; height: var(--bar); gap: 12px; -webkit-app-region: drag; transition: background .2s, box-shadow .2s }
+    .scrolled header { background: var(--glass-strong); backdrop-filter: var(--frost) brightness(1.06); box-shadow: inset 0 -.5px 0 rgb(15 20 32 / 8%) }
+    #topTitle { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap }
+    .homeArtWord { height:23px; width:auto; display:block; margin-left:2px }
+    .pageTitle { font-family: "STZhongsong", "Source Han Serif SC", "PingFang SC", serif; font-size: 21px; font-weight: 700; letter-spacing: .04em; color: var(--ink) }
+
+    .travel, .search, #refresh {
+      background: var(--glass-pill); backdrop-filter: var(--blur) brightness(1.05);
+      box-shadow: var(--spec);
+    }
+    .travel { border-radius: 99px; padding: 1px }
+    .travel .ic { width: 16px; stroke-width: 2 }
+    #refresh { margin-left: auto; color: #454b56 }
+    .search { width: clamp(206px, 16vw, 276px); gap: 7px; padding: 0 11px; height: 32px; border-radius: 99px; color: var(--text-3) }
+    .search .ic { width: 15px }
+    .search input { outline: none; font-size: 12.5px; min-width: 0; flex: 1; color: var(--ink) }
+    .search:focus-within { background: rgb(255 255 255 / 92%); box-shadow: 0 0 0 3px rgb(0 122 255 / 22%), inset 0 0 0 1px rgb(0 122 255 / 72%) }
+    kbd { font-size: 10.5px; font-weight: 500; color: var(--text-3); white-space: nowrap }
+    .search:focus-within kbd, input:not(:placeholder-shown) + kbd { display: none }
+    .content { padding-bottom: 108px }
+
+    /* Hero — pure photography, restrained editorial overlay */
+    .hero {
+      position: relative; isolation: isolate; overflow: hidden; border-radius: 20px;
+      height: clamp(336px, min(45vh, 32vw), 520px); color: #fff; background: #141923;
+      box-shadow: inset 0 0 0 .5px rgb(255 255 255 / 18%), 0 18px 42px -18px rgb(12 18 32 / 34%);
+    }
+    .hero > img { position: absolute; z-index: -2; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position:50% var(--focus, 50%) }
+    .hero::before {
+      content: ""; position: absolute; z-index: -1; inset: 0;
+      background: linear-gradient(90deg, #060a14bc 0%, #070c1852 46%, transparent 74%), linear-gradient(0deg, #04071072 0%, transparent 45%);
+    }
+    .feature { position: absolute; left: 4.2%; bottom: 13%; max-width: 60%; text-shadow: 0 2px 18px #0005 }
+    #originalTitle { font-size: clamp(10.5px, .76vw, 12.5px); font-weight: 560; letter-spacing: .34em; opacity: .86 }
+    h1 { font-size: clamp(40px, 3.65vw, 68px); line-height: 1.18; font-weight: 640; margin: 7px 0 11px; letter-spacing: -.025em }
+    .meta { flex-wrap: wrap; gap: 9px; font-size: 13px; font-weight: 440; color: rgb(255 255 255 / 92%) }
+    .meta i { width: 3px; height: 3px; background: currentColor; opacity: .55; border-radius: 50% }
+    .meta em { font-style: normal; font-weight: 580; font-size: 10.5px; line-height: 16px; border-radius: 4px; padding: 0 5px; box-shadow: inset 0 0 0 .8px rgb(255 255 255 / 66%); letter-spacing: .02em }
+    .meta em + em { margin-left: -4px }
+    #heroDesc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 10px; font-size: 13px; line-height: 1.6; max-width: 50ch; color: rgb(255 255 255 / 82%) }
+    .actions { margin-top: clamp(16px, 2.6vh, 26px); gap: 10px }
+    .play, .glass { height: 40px; border-radius: 99px }
+    .play { padding:0 22px; height:42px; font-size:14px; font-weight:600; gap:7px }
+    .play .ic { width:15px }
+    .glass { width: 40px; color: #fff; background: rgb(255 255 255 / 14%); backdrop-filter: var(--blur); box-shadow: inset 0 .75px 0 rgb(255 255 255 / 42%), 0 0 0 .5px rgb(255 255 255 / 24%) }
+    .glass .ic { width: 18px; height: 18px }
+    .glass:hover { background: rgb(255 255 255 / 28%) }
+    .glass[aria-pressed="true"] .ic { fill: #fff }
+    .dots, .arrows { position: absolute; bottom: 18px }
+    .dots { left: 50%; transform: translateX(-50%); padding: 0 7px; border-radius: 99px; background: rgb(0 0 0 / 26%); backdrop-filter: blur(14px); box-shadow: inset 0 .5px 0 rgb(255 255 255 / 26%) }
+    .dots button { width: 16px; height: 24px }
+    .dots button::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: rgb(255 255 255 / 46%); transition: width .2s, background .2s }
+    .dots button[aria-current]::after { width: 16px; border-radius: 99px; background: #fff }
+    .arrows { right: 20px; gap: 8px }
+    .arrows .glass { width: 32px; height: 32px }
+    .arrows .ic { width: 15px; stroke-width: 2.2 }
+
+    /* Shelves — pure unboxed Apple TV / Infuse gallery rhythm */
+    .shelf { margin-top: clamp(26px, 3.6vh, 42px) }
+    .shelfHead { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 14px; gap: 12px }
+    h2 { font-family: "MiSans", "PingFang SC", "Microsoft YaHei UI", sans-serif; font-size: clamp(17.5px, 1.3vw, 21px); line-height: 1.3; font-weight: 600; letter-spacing: -.015em; margin: 0 0 14px; color: var(--ink) }
+    .shelfHead h2 { margin: 0 }
+    h2 button { flex-direction: row-reverse; gap: 4px; letter-spacing: inherit }
+    h2 .ic { color: var(--text-3); stroke-width: 2.3; width: .8em; height: .8em; margin-top: 1px }
+    h2 button:hover .ic { color: var(--ink) }
+    .shelfNote { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums }
+    .paging { display: flex; align-items: center; padding: 2px; border-radius: 99px; background: var(--glass-pill); backdrop-filter: var(--blur); box-shadow: var(--spec) }
+    .paging button { width: 26px; height: 26px; border-radius: 50% }
+    .paging button:enabled:hover { background: rgb(15 20 32 / 6%) }
+    .paging .ic { width: 14px; stroke-width: 2.2 }
+
+    /* Quiet frosted genre rail */
+    .genreStrip { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 32px; padding-top: 20px; border-top: .5px solid var(--hairline) }
+    .genreLabel { font-size: 12px; color: var(--text-3); margin-right: 6px; font-weight: 500 }
+    .gPill {
+      height: 29px; padding: 0 12px; border-radius: 99px; font-size: 12px; font-weight: 480; color: #363c48;
+      background: var(--glass-pill); backdrop-filter: var(--blur); box-shadow: var(--spec);
+    }
+    .gPill:hover { background: rgb(255 255 255 / 90%); color: var(--ink) }
+    .gPill[aria-pressed="true"] { background: var(--ink); color: #fff; box-shadow: 0 2px 8px rgb(15 20 32 / 18%) }
+    .gPill em { font-style: normal; font-size: 11px; opacity: .5; margin-left: 3px; font-variant-numeric: tabular-nums }
+
+    .wideGrid, .posters { display: grid; grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); gap: 24px var(--gap) }
+    .posters { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 26px var(--gap) }
+    #moviesGrid { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: calc((100% - (var(--wide) - 1) * var(--gap)) / var(--wide)); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 4px 2px 12px; margin: -4px -2px -12px }
+    #moviesGrid .card { scroll-snap-align: start }
+
+    /* Pure edge-to-edge poster/still — ZERO clunky white card wrapper */
+    .card { min-width: 0; position: relative }
+    .cardMain { width: 100%; display: block; text-align: left; border-radius: 12px }
+    .art {
+      display: block; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; position: relative; background: #e6e8ed;
+      box-shadow: 0 2px 6px rgb(15 20 32 / 6%), 0 10px 24px -14px rgb(15 22 38 / 22%);
+      transition: transform .28s cubic-bezier(.22,.68,.18,1), box-shadow .28s ease;
+    }
+    .posters .art { aspect-ratio: 2/3; border-radius: 12px }
+    .art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 .5px rgb(0 0 0 / 10%), inset 0 .75px 0 rgb(255 255 255 / 22%); pointer-events: none }
+    .card:hover .art { transform: translateY(-2px); box-shadow: 0 8px 18px -6px rgb(15 20 32 / 14%), 0 22px 38px -18px rgb(15 22 38 / 32%) }
+    .art img { width: 100%; height: 100%; object-fit: cover; transition: transform .42s cubic-bezier(.22,.68,.18,1) }
+    .card:hover .art img { transform: scale(1.028) }
+
+    /* Subtle frosted hover action dock inside artwork */
+    .artActions {
+      position: absolute; inset: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: space-between; padding: 11px;
+      background: linear-gradient(180deg, transparent 48%, rgb(8 11 18 / 56%) 100%);
+      opacity: 0; transition: opacity .2s ease; pointer-events: none;
+    }
+    .card:hover .artActions, .card:focus-within .artActions { opacity: 1; pointer-events: auto }
+    .artActBtn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 30px; min-width: 30px; border-radius: 99px; color: #fff; cursor: pointer;
+      background: rgb(255 255 255 / 18%); backdrop-filter: blur(18px) saturate(160%);
+      box-shadow: inset 0 .75px 0 rgb(255 255 255 / 38%), 0 0 0 .5px rgb(255 255 255 / 20%);
+      transition: background .16s ease;
+    }
+    .artActBtn:hover { background: rgb(255 255 255 / 32%) }
+    .artActBtn.primary { padding:0 11px; font-size:12px; font-weight:590 }
+    .artActBtn .ic { width: 13px; height: 13px }
+    .artActRight { display: flex; gap: 6px }
+    .artActBtn[data-fav][aria-pressed="true"] .ic { fill: #fff }
+    .artActBtn[data-watch][aria-pressed="true"] { background: rgb(255 255 255 / 92%); color: #111318 }
+
+    /* Minimal corner marks only when meaningful */
+    .watchedMark {
+      position: absolute; top: 9px; right: 9px; z-index: 2; width: 21px; height: 21px; border-radius: 50%;
+      display: grid; place-items: center; color: #fff; background: rgb(16 19 26 / 54%); backdrop-filter: blur(12px);
+      box-shadow: inset 0 .5px 0 rgb(255 255 255 / 36%);
+    }
+    .watchedMark .ic { width: 12px; height: 12px; stroke-width: 2.8 }
+    .progress { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 1; background: rgb(255 255 255 / 34%); backdrop-filter: blur(6px); border-radius: 99px; height: 3px; overflow: hidden; transition: opacity .18s }
+    .card:hover .progress { opacity: 0 }
+    .progress i { display: block; height: 100%; background: var(--accent); border-radius: inherit }
+
+    .cardText { display: block; padding: 9px 1px 0 }
+    .cardTitleRow { display: flex; align-items: baseline; justify-content: space-between; gap: 8px }
+    .card b { font-size: 13.5px; line-height: 19px; font-weight: 560; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+    .card .cardRate { font-size: 11.5px; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; flex-shrink: 0 }
+    .card small { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 17px; color: var(--text-2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums }
+    .specDot { font-size: 10px; font-weight: 600; color: var(--text-3); letter-spacing: .02em; padding: 0 4px; line-height: 15px; border-radius: 3.5px; box-shadow: inset 0 0 0 .6px var(--hairline-strong); flex-shrink: 0 }
+
+    /* Library View — clean editorial gallery + single floating glass filter bar */
+    .libIntro { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 2px 0 16px; border-bottom: .5px solid var(--hairline) }
+    .libIntro p { font-size: 12.5px; color: var(--text-2); margin: 0; font-variant-numeric: tabular-nums }
+    .libMetaRight { display: flex; align-items: center; gap: 18px; flex-shrink: 0; font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums }
+    .libMetaRight b { display: block; font-size: 16px; font-weight: 600; color: var(--ink); line-height: 1.2 }
+
+    .libBar {
+      position: sticky; top: calc(var(--bar) + 8px); z-index: 2;
+      margin: 16px 0 22px; padding: 7px 10px; border-radius: 14px; gap: 10px; flex-wrap: wrap;
+      background: var(--glass-strong); backdrop-filter: var(--frost) brightness(1.06);
+      box-shadow: var(--spec), 0 8px 24px -16px rgb(15 24 44 / 20%);
+    }
+    .segment { padding: 2px; background: rgb(15 20 32 / 5.5%); border-radius: 9px; gap: 1px }
+    .segment button { font-size: 12px; font-weight: 480; padding: 4.5px 11px; border-radius: 7px; color: #434955 }
+    .segment button[aria-pressed="true"] { background: rgb(255 255 255 / 92%); color: var(--ink); font-weight: 580; box-shadow: 0 1px 3px rgb(15 20 32 / 12%), inset 0 .5px 0 #fff }
+    .barSep { width: .5px; height: 18px; background: var(--hairline-strong) }
+    .libBarRight { margin-left: auto; display: flex; align-items: center; gap: 8px }
+    #libCount { font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; margin-right: 4px }
+    select {
+      padding: 4.5px 9px; border-radius: 8px; font-size: 12px; font-weight: 490; color: #2b303a;
+      background: rgb(255 255 255 / 72%); box-shadow: inset 0 .5px 0 #fff, 0 0 0 .5px var(--hairline-strong); border: 0;
+    }
+    .resetLink { font-size: 12px; color: #0066cc; padding: 4px 6px }
+    .resetLink:hover { text-decoration: underline }
+    .viewSwitch { display: flex; padding: 2px; border-radius: 8px; background: rgb(15 20 32 / 5.5%) }
+    .viewSwitch button { width: 26px; height: 24px; border-radius: 6px; color: var(--text-2) }
+    .viewSwitch button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgb(15 20 32 / 12%) }
+    .viewSwitch .ic { width: 14px; height: 14px }
+
+    /* Compact hairline list view */
+    .libList { border-top: .5px solid var(--hairline) }
+    .libListRow {
+      display: grid; grid-template-columns: 96px minmax(0, 1.5fr) minmax(0, 1fr) 82px 32px; gap: 16px; align-items: center;
+      width: 100%; text-align: left; padding: 10px 8px; border-radius: 10px; border-bottom: .5px solid var(--hairline);
+    }
+    .libListRow:hover { background: var(--glass); backdrop-filter: var(--blur) }
+    .libListThumb { position: relative; aspect-ratio: 16/9; border-radius: 7px; overflow: hidden; background: #e6e8ed }
+    .libListThumb img { width: 100%; height: 100%; object-fit: cover; display: block }
+    .libListTitle b { display: block; font-size: 13.5px; font-weight: 560; color: var(--ink) }
+    .libListTitle small { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px }
+    .libListMeta { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+    .libListSize { font-size: 12px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums }
+    .rowPlay { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; color: var(--text-2); cursor: pointer }
+    .rowPlay:hover { background: rgb(15 20 32 / 8%); color: var(--ink) }
+    .rowPlay .ic { width: 13px; height: 13px }
+
+    /* Quiet gallery colophon */
+    .colophon {
+      margin-top: 34px; padding-top: 16px; border-top: .5px solid var(--hairline);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums;
+    }
+    .empty { grid-column: 1 / -1; text-align: center; padding: 14vh 20px; color: var(--text-2) }
+    .empty .ic { width: 32px; height: 32px; margin: 0 auto 12px; color: var(--text-3) }
+
+    /* History view — clean macOS table rows */
+    .histHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0 18px; flex-wrap: wrap }
+    .histList { border-top: .5px solid var(--hairline) }
+    .historyRow {
+      justify-content: flex-start; width: 100%; text-align: left; padding: 12px 10px; gap: 16px; border-radius: 11px; border-bottom: .5px solid var(--hairline);
+    }
+    .historyRow:hover { background: var(--glass); backdrop-filter: var(--blur) }
+    .historyThumb { position: relative; width: 112px; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; flex-shrink: 0; background: #e6e8ed }
+    .historyThumb img { width: 100%; height: 100%; object-fit: cover; display: block }
+    .historyRow .hMain { flex: 1; min-width: 0 }
+    .historyRow b { display: block; font-size: 14px; font-weight: 560; color: var(--ink) }
+    .historyRow small { display: block; font-size: 12px; color: var(--text-2); margin-top: 2px; font-variant-numeric: tabular-nums }
+    .historyRow .hSrc { font-size: 12px; color: var(--text-2); text-align: right; min-width: 150px }
+    .historyRow .hSrc small { color: var(--text-3) }
+    .historyRow time { font-size: 12px; color: var(--text-3); min-width: 72px; text-align: right; font-variant-numeric: tabular-nums }
+
+    /* Detail View */
+    body.inDetail { --scene-h: clamp(410px, 52vh, 660px) }
+    .inDetail:not(.scrolled) header { color: #fff }
+    .inDetail #topTitle { visibility: hidden }
+    .inDetail.scrolled #topTitle { visibility: visible }
+    .inDetail:not(.scrolled) header :is(.travel, .search, #refresh, .reveal) {
+      color: #fff; background: var(--smoke); backdrop-filter: var(--blur) brightness(.88); box-shadow: var(--spec-dark);
+    }
+    .inDetail:not(.scrolled) .search input, .inDetail:not(.scrolled) .search input::placeholder, .inDetail:not(.scrolled) .search .ic, .inDetail:not(.scrolled) #refresh, .inDetail:not(.scrolled) kbd { color: rgb(255 255 255 / 90%) }
+    .inDetail .content { max-width: none }
+    #detail > :not(.detailHero), .detailHero > :not(.dScene) { width: 100%; max-width: calc(1760px - 2 * var(--inset)); margin-inline: auto }
+    .detailHero { position:relative; display:flex; flex-direction:column; justify-content:flex-end;
+      min-height:calc(var(--scene-h) - var(--bar)); color:white; padding:40px 0 54px }
+    .dScene { position:absolute; inset:calc(-1 * var(--bar)) calc(-1 * var(--inset)) -22px calc(-1 * var(--inset) - var(--offset));
+      z-index:-1; pointer-events:none; overflow:hidden; background:#141923;
+      mask-image:linear-gradient(#000 calc(100% - 94px),#000e calc(100% - 72px),#0006 calc(100% - 44px),#0001 calc(100% - 16px),transparent) }
+    .dScene img { width:100%; height:100%; object-fit:cover }
+    .dScene::after { content:""; position:absolute; inset:0;
+      background:linear-gradient(90deg,#080d1855,#080d18a8 22%,#080d1877 46%,transparent 79%),
+                 linear-gradient(#060a142e,transparent 20%,#060a1420 50%,#060a1466 85%) }
+    .dFade { position:absolute; inset:auto 0 0; height:102px; backdrop-filter:blur(14px) saturate(120%);
+      mask-image:linear-gradient(transparent,#000 75%) }
+    .inDetail #detail > .shelf:first-of-type { margin-top:clamp(22px,3.2vh,34px) }
+    .dText { text-shadow:0 2px 14px #0005 }
+    .dCaption { max-width:min(38em,62%); font-size:14px; line-height:1.7; margin-top:14px; color:#fffffff5; text-wrap:balance; text-shadow:0 1px 6px #0007 }
+    .dCaption strong { font-weight:600; display:block; margin-bottom:3px; color:white }
+    .dDock { margin-top:22px; gap:12px }
+    .dDock .play { height:42px; padding:0 20px }
+    .dDock time { font-size:12.5px; font-weight:520; font-variant-numeric:tabular-nums; border-left:1px solid #27201c33; margin-left:3px; padding-left:10px }
+    .dDock .toolGlass .glass { width:38px }
+    .dDock #watched[aria-pressed=true] .ic { color:#137541; stroke-width:2.6 }
+    .international { font-size: clamp(11px, .82vw, 13.5px); letter-spacing: .38em; font-weight: 540; opacity: .88 }
+    .dText h1 { font-size: clamp(44px, 3.85vw, 72px); font-weight: 640; letter-spacing: -.022em; margin: 7px 0 13px }
+    .dText .meta { gap: 11px; font-size: 14px }
+    .rating { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-variant-numeric: tabular-nums }
+    .rating .ic { color: #ffb434; width: 14px; height: 14px }
+    .pTools, #transport::before, #playerMenu, #mpvStatsOverlay {
+      backdrop-filter: var(--blur) brightness(.82); background: var(--smoke); box-shadow: var(--spec-dark);
+    }
+    .seasonHeader { display: flex; align-items: center; gap: 12px; margin-bottom: 14px }
+    .seasonHeader h2 { margin: 0 }
+    .seasonChoice { position: relative; display: flex; align-items: center }
+    .seasonChoice select { appearance: none; padding: 5px 28px 5px 12px; font-weight: 540; border-radius: 99px; background: var(--glass-pill); backdrop-filter: var(--blur); box-shadow: var(--spec) }
+    .seasonChoice svg { position: absolute; right: 9px; pointer-events: none; width: 13px }
+    .episode small { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5 }
+    .episode time, .seen { position: absolute; z-index: 2; color: #fff; backdrop-filter: blur(12px); background: rgb(16 19 26 / 62%); box-shadow: inset 0 .5px 0 rgb(255 255 255 / 42%), 0 0 0 .5px rgb(0 0 0 / 24%); border-radius: 6px; display: grid; place-items: center }
+    .episode time { right: 8px; bottom: 13px; font-size: 10.5px; padding: 2px 6px; font-weight: 540 }
+    .seen { top: 8px; right: 8px; width: 20px; height: 20px }
+    .seen svg { width: 12px; stroke-width: 2.8 }
+
+    /* Two compact credits columns keep the related shelf close to the hero. */
+    .filmInfo { display:grid; grid-template-columns:minmax(0, .86fr) minmax(0, 1.45fr); gap:clamp(24px,4vw,72px) }
+    .cast, .inspGrid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px var(--gap) }
+    .filmInfo h2 { margin-bottom:16px }
+    .cast { align-content:start }
+    .cast div, .inspGrid div { min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px }
+    .cast b, .inspGrid b { font-size:13.5px; font-weight:530; color:var(--ink); overflow-wrap:anywhere }
+    .cast small, .inspGrid span { font-size:12px; color:var(--text-2) }
+    .inspGrid { grid-template-columns:repeat(3,minmax(0,1fr)); font-variant-numeric:tabular-nums }
+    .filmInfo + .shelf { border-top:1px solid var(--hairline); padding-top:24px }
+    .menuItem { margin-bottom:10px }
+
+    /* Capsule, Dialog, Toast */
+    #mpvCapWrap, dialog, #toast, .compare {
+      background: var(--glass-strong); backdrop-filter: var(--frost) brightness(1.08);
+      box-shadow: var(--spec), 0 18px 46px -14px rgb(15 22 40 / 28%); border-radius: 20px; border: 0;
+    }
+    #mpvCapWrap, #toast, .compare { position: fixed; bottom: 22px; left: calc(50% + var(--offset)/2); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; z-index: 4; padding: 9px 13px }
+    #mpvCapWrap { width: min(540px, 94vw); padding-left: 9px }
+    #capThumb { width: 82px; height: 52px; border-radius: 12px; object-fit: cover }
+    .timeline { min-width: 0; flex: 1; padding: 0 7px }
+    .timeline b { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 580 }
+    .timeline div { margin-top: 4px; gap: 5px; font-size: 11px; color: var(--text-2); font-variant-numeric: tabular-nums }
+    #scrub { min-width: 0; flex: 1; margin: 0 5px; height: 18px; cursor: pointer; appearance: none; accent-color: var(--accent) }
+    #scrub::-webkit-slider-runnable-track { height: 3.5px; border-radius: 4px; background: linear-gradient(to right, var(--accent) var(--fill), rgb(15 20 32 / 14%) var(--fill)) }
+    #scrub::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 28%) }
+    #toast { bottom: 100px; padding: 9px 18px; font-size: 12.5px; font-weight: 500 }
+    dialog { width: min(416px, 92vw); padding: 24px; color: inherit }
+    dialog::backdrop { background: rgb(14 18 28 / 24%); backdrop-filter: blur(8px) }
+    dialog .close { position: absolute; top: 18px; right: 18px }
+    dialog h2 { font-size: 17px; margin-bottom: 14px }
+    dialog label { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; border-top: .5px solid var(--hairline); font-size: 13px }
+    dialog p { line-height: 1.8; color: var(--text-2) }
+    dialog a { display: block; padding-top: 14px; text-decoration: none; color: #0066cc; border-top: .5px solid var(--hairline); font-size: 13px }
+    #clarity { flex: 1; min-width: 0; height: 22px; appearance: none; cursor: pointer; accent-color: var(--accent) }
+    #clarity::-webkit-slider-runnable-track { height: 4px; border-radius: 8px; background: linear-gradient(to right, var(--accent) calc(100% * var(--clarity)), rgb(15 20 32 / 16%) 0) }
+    #clarity::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -5.5px; background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgb(0 0 0 / 26%) }
+    #preferences input[type=checkbox] { appearance: none; margin: 0; width: 34px; height: 20px; border-radius: 99px; cursor: pointer; background: rgb(15 20 32 / 16%) }
+    #preferences input[type=checkbox]::after { content: ""; display: block; width: 16px; height: 16px; margin: 2px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 22%); transition: transform .16s }
+    #preferences input:checked { background: var(--accent) }
+    #preferences input:checked::after { transform: translateX(14px) }
+    output[for=clarity] { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2) }
+
+    /* Standalone player */
+    body.cinema { overflow: hidden }
+    #player { position: fixed; inset: 0; z-index: 20; background: #030406; color: #fff; outline: none; user-select: none }
+    #frame { width: 100%; height: 100%; object-fit: contain; display: block }
+    #player::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#0007, transparent 24%, transparent 69%, #0005) }
+    .pTop, .pTools, .pRow, .sound, .centerKeys, .pOptions, .seekRow { display: flex; align-items: center }
+    .pTop { position: absolute; inset: 24px 28px auto; gap: 16px; text-shadow: 0 1px 8px #0006 }
+    #pTitle { font-weight: 580; font-size: 16px; letter-spacing: -.015em }
+    #pTitle small { display: block; font-size: 12.5px; color: rgb(255 255 255 / 78%); margin-top: 2px; font-weight: 440 }
+    .pTools { margin-left: auto; border-radius: 99px; padding: 3px 5px }
+    #player button { width: 38px; height: 38px; border-radius: 50% }
+    #player .ic { width: 20px; height: 20px }
+    #player button:is(:hover, [aria-pressed="true"]) { background: rgb(255 255 255 / 16%) }
+    #player .pTop .glass { background: var(--smoke) }
+    #transport::before { content: ""; position: absolute; pointer-events: none; inset: 0; border-radius: inherit; z-index: -1 }
+    #transport { position: absolute; bottom: 7vh; left: 50%; transform: translateX(-50%); width: min(680px, 90vw); padding: 13px 22px 14px; border-radius: 26px }
+    .pRow { justify-content: space-between; position: relative }
+    .centerKeys { position: absolute; left: 50%; transform: translateX(-50%); gap: 8px }
+    #player #pNext { position: absolute; left: calc(100% + 4px) }
+    #player .centerKeys .ic { width: 24px; height: 24px }
+    #player #pNext svg { width: 18px }
+    #player #oscPlayToggle { width: 48px; height: 48px }
+    #player #oscSpeedBtn { font: 600 14px "Segoe UI", sans-serif; min-width: 42px; border-radius: 12px }
+    #player input { appearance: none; height: 22px; accent-color: #fff; cursor: pointer; margin: 0 }
+    #player input::-webkit-slider-runnable-track { height: 4px; border-radius: 6px; background: linear-gradient(to right, #fff var(--fill), rgb(255 255 255 / 30%) var(--fill)) }
+    #player input::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -3px; border-radius: 50%; background: #fff }
+    #volume { width: 80px }
+    .seekRow { gap: 12px; font-size: 12.5px; margin-top: 8px; font-variant-numeric: tabular-nums }
+    #oscSeek { flex: 1; min-width: 0 }
+    #playerMenu, #mpvStatsOverlay { position: absolute; border-radius: 18px; background: var(--smoke); padding: 15px; width: min(320px, 88vw); font-size: 13.5px }
+    #playerMenu { right: 0; bottom: calc(100% + 12px); max-height: calc(82vh - 120px); overflow: auto; z-index: 2 }
+    #playerMenu label, #playerMenu button, #mpvStatsOverlay div { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 8px; border-radius: 8px; height: auto; text-align: left }
+    #playerMenu h3 { margin: 2px 8px 9px; font-size: 15px }
+    #playerMenu select { color: #fff; background: rgb(255 255 255 / 14%); border: .5px solid rgb(255 255 255 / 20%); border-radius: 10px; font-size: 12.5px }
+    #playerMenu option { background: #22262e }
+    #mpvStatsOverlay { top: 92px; left: 28px }
+    #mpvStatsOverlay span { color: rgb(255 255 255 / 72%) }
+    .pTop, #transport, #player::before { transition: opacity .22s }
+    .idle :is(.pTop, #transport), #player.idle::before { opacity: 0; pointer-events: none }
+    #player.idle { cursor: none }
+    #openFull { width: auto; height: auto; position: relative; border-radius: 12px; overflow: hidden }
+    #openFull .ic { position: absolute; color: #fff; filter: drop-shadow(0 1px 3px #000) }
+
+    /* Layout comparison controls */
+    .compare { padding: 4px 8px; background: rgb(20 22 28 / 82%); color: #fff; font-size: 12.5px }
+    body:has(#mpvCapWrap:not([hidden])) .compare { display: none }
+    /* Warm transmitted colour, a bright top rim and a shallow contact shadow. */
+    .play, .artActBtn.primary, .rowPlay, .episodePlay, .menuItem[data-play],
+    #capPlayBtn, #player #oscPlayToggle, .toolGlass, .travel, .paging, .arrows {
+      --pearl: var(--ivory);
+      --pearl-shadow: inset 0 1px 1px #fffffff5, inset 1px 0 .7px #ffffff80,
+        inset -1px -1px 2px #8e82651a, inset 0 0 0 .6px #ffffffe0, inset 0 -1px 4px #65533d0b,
+        0 0 0 .5px #41382d0f, 0 2px 4px #392f210c, 0 6px 14px -8px #211c1828;
+      color: #30333a;
+      background: linear-gradient(128deg,#fff5,transparent 42%,#fff1 79%,#fff3), var(--pearl);
+      backdrop-filter: blur(calc(15px - 10px * var(--clarity))) var(--ivory-light);
+      box-shadow: var(--pearl-shadow);
+    }
+    .play, .artActBtn.primary, .episodePlay, #player #oscPlayToggle { --pearl: rgb(255 253 245 / calc(.75 - .35 * var(--clarity))) }
+    [data-variant=B] .feature .play, [data-variant=B] .feature .toolGlass, .travel, .paging, .rowPlay, #capPlayBtn {
+      --pearl:rgb(251 250 244 / calc(.82 - .5 * var(--clarity)));
+      backdrop-filter:blur(calc(15px - 10px * var(--clarity))) saturate(110%) brightness(1.03) }
+    .play:hover, .artActBtn.primary:hover, .rowPlay:hover, .menuItem[data-play]:hover,
+    #capPlayBtn:hover, #player #oscPlayToggle:hover {
+      background-color: rgb(255 254 251 / 93%); color: #101217;
+      box-shadow: var(--pearl-shadow), 0 5px 14px -5px #24232636;
+    }
+    .toolGlass { display: inline-flex; align-items: center; gap: 1px; padding: 3px 5px; border-radius: 99px; color: #40444c }
+    .arrows { padding:2px 4px; gap:0; border-radius:99px }
+    .arrows .glass, .toolGlass .glass { color: inherit; background: transparent; box-shadow: none; backdrop-filter: none }
+    .arrows .glass:hover { background:#ffffff8c }
+    .toolGlass .glass { width: 36px; height: 36px }
+    .toolGlass .ic { width: 19px; height: 19px; stroke-width: 1.85 }
+    .toolGlass .glass:is(:hover,:focus-visible,[aria-pressed=true]) { color: var(--ink); background: #ffffff78; box-shadow: inset 0 1px 1px white, 0 2px 7px #46382214 }
+    .toolGlass .glass[aria-pressed=true] .ic { fill: none }
+    .toolGlass [data-fav][aria-pressed=true] .ic { fill: var(--accent); stroke: var(--accent) }
+    .toolGlass #audioOptions { margin-left: 11px; position:relative }
+    .toolGlass #audioOptions::before { content:""; position:absolute; right:calc(100% + 5px); width:1px; height:19px; background:#20263228 }
+    .menuItem[data-play] { width: auto; border-radius: 30px; padding: 10px 16px; border: none }
+    .episodePlay { position:absolute; inset:0; margin:auto; display:grid; place-items:center; width:42px; height:42px;
+      border-radius:50%; opacity:0; transform:scale(.92); transition:opacity .18s, transform .18s }
+    .episode button:is(:hover,:focus-visible) .episodePlay { opacity:1; transform:scale(1) }
+    #player #oscPlayToggle svg { width: 23px; height: 23px }
+
+    /* Keep the scene behind the split pane, with its focal point in the clear area. */
+    [data-variant=B] .hero {
+      --split: 57%; --edge: clamp(10px, 1vw, 16px);
+      color: var(--ink); display:grid; grid-template-columns:var(--split) 1fr;
+      box-shadow: var(--spec), 0 16px 36px -18px #0c122044;
+    }
+    [data-variant=B] .hero::before {
+      inset:0 0 0 27%; z-index:-3; background:var(--photo) right var(--pane-position,60%) / cover;
+    }
+    [data-variant=B] .hero > img {
+      width:calc(var(--split) + 9%); mask-image:linear-gradient(to right,#000 88%,transparent);
+    }
+    [data-variant=B] .hero::after {
+      content:""; position:absolute; inset:var(--edge) var(--edge) var(--edge) var(--split);
+      z-index:-1; pointer-events:none; border-radius:16px;
+      background:var(--pane-fill);
+      backdrop-filter:var(--pane-filter);
+      box-shadow:var(--pane-edge);
+    }
+    [data-variant=B] .feature {
+      position:relative; inset:auto; grid-column:2; align-self:center; max-width:none;
+      margin:var(--edge); margin-left:0; padding:16px clamp(24px,3.2vw,58px); text-shadow:none;
+    }
+    [data-variant=B] .feature h1 { font-size:clamp(28px,2.3vw,40px); margin:8px 0 11px }
+    [data-variant=B] #originalTitle { color:#444951; font-weight:600; letter-spacing:.3em }
+    [data-variant=B] .feature .meta { color:#323742; gap:8px }
+    [data-variant=B] .feature .meta em { box-shadow:inset 0 0 0 .8px #0f142040; background:#ffffff4d }
+    [data-variant=B] #heroDesc { color:#363b45; font-size:13.5px; line-height:1.72; max-width:32em; -webkit-line-clamp:3; text-wrap:balance }
+    [data-variant=B] .arrows { right:calc(100% - var(--split) + 18px) }
+    [data-variant=B] .dots { left:calc(var(--split) / 2) }
+    @media (min-width:721px) and (max-width:1220px) {
+      [data-variant=B] .hero { --split:54%; min-height:320px }
+      [data-variant=B] .feature { padding:12px 22px }
+      [data-variant=B] .feature .meta { gap:6px; font-size:12px }
+      [data-variant=B] #heroDesc { font-size:13px; line-height:1.6 }
+    }
+    @media (min-width:721px) and (max-height:780px) {
+      [data-variant=B] #heroDesc { display:-webkit-box; font-size:13px; line-height:1.55 }
+    }
+    [data-variant=C] .hero { display: none }
+    [data-variant=C] #resumeShelf { margin-top: 8px }
+
+    /* Reduced transparency */
+    .opaque :is(.sidebar, .scrolled header, .travel, .search, #refresh, .gPill, .libBar, #mpvCapWrap, dialog, #toast, .paging, .seasonChoice select) { background: #f2f3f6; backdrop-filter: none; -webkit-backdrop-filter: none }
+    .opaque :is(.pTools, #playerMenu, #mpvStatsOverlay), .opaque #transport::before { background: #22252c; backdrop-filter: none }
+    .opaque :is(.play, .artActBtn.primary, .rowPlay, .episodePlay, .menuItem[data-play], #capPlayBtn, #oscPlayToggle, .toolGlass) { background:#faf9f6; backdrop-filter:none }
+    .opaque .arrows { background:#faf9f6; backdrop-filter:none }
+    .opaque .glass:not(.toolGlass .glass,.arrows .glass), .opaque.inDetail:not(.scrolled) header :is(.search, .travel, #refresh, .reveal) { background: #363942; backdrop-filter: none }
+    .opaque .page-ambient::before { opacity: .04 }
+    .opaque[data-variant=B] .hero::after { background: #f8f7f2; backdrop-filter: none }
+    .opaque .toolGlass .glass { color:#353940 }
+    .opaque .dFade { backdrop-filter: none; -webkit-backdrop-filter: none }
+    @media (prefers-reduced-transparency: reduce) {
+      :is(.sidebar, .scrolled header, .travel, .search, #refresh, .gPill, .libBar, #mpvCapWrap, dialog) { background: #f2f3f6; backdrop-filter: none }
+      :is(.pTools, #playerMenu, #mpvStatsOverlay), #transport::before { background: #22252c; backdrop-filter: none }
+      :is(.play, .artActBtn.primary, .rowPlay, .episodePlay, .menuItem[data-play], #capPlayBtn, #oscPlayToggle, .toolGlass) { background:#faf9f6; backdrop-filter:none }
+      [data-variant=B] .hero::after { background: #f8f7f2; backdrop-filter: none }
+      .dFade { backdrop-filter: none }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+
+    /* Responsive */
+    @media (max-height: 780px) {
+      :root { --bar: 62px }
+      .hero { height: clamp(290px, 44vh, 360px) }
+      h1 { font-size: 42px }
+      #heroDesc { display: none }
+      .shelf { margin-top: 24px }
+    }
+    @media (max-width: 1220px) {
+      :root { --cols: 4; --gap: 16px; --inset: 22px }
+      .inspGrid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    }
+    @media (max-width: 1000px) {
+      body { --offset: 0px }
+      .reveal { display: flex }
+      .sidebar, .ambient { transform: translateX(-115%); visibility: hidden }
+      .drawer :is(.sidebar, .ambient) { transform: none; visibility: visible }
+      .drawer .veil { display: block; position: fixed; inset: 0; background: rgb(14 18 28 / 26%); z-index: 5 }
+      .libIntro { flex-direction: column; align-items: flex-start }
+      .historyRow .hSrc { display: none }
+      .libListRow { grid-template-columns: 80px minmax(0, 1fr) 32px }
+      .libListMeta, .libListSize { display: none }
+    }
+    @media (max-width: 720px) {
+      :root { --cols: 2; --wide: 2; --bar: 60px; --inset: 14px; --gap: 12px }
+      header { gap: 6px }
+      #refresh, #forwardBtn, kbd, #capThumb, #heroDesc { display: none }
+      .homeArtWord { height: 22px }
+      .search { width: 46%; margin-left: auto }
+      .hero { height: 340px; border-radius: 16px }
+      .feature { max-width: 90%; left: 6%; bottom: 18% }
+      h1 { font-size: 32px }
+      .dots { left: 6%; transform: none }
+      .arrows { right: 5%; bottom: 16px }
+      .artActions { display: none }
+      .libBar { position: static }
+      .barSep { display: none }
+      .libBarRight { margin-left: 0; width: 100%; justify-content: space-between }
+      .inspGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+      [data-variant=B] .hero { display:flex; align-items:end; height:auto; min-height:416px; padding:10px; --split:0% }
+      [data-variant=B] .hero::after { content:none }
+      [data-variant=B] .hero::before { content:none }
+      [data-variant=B] .hero > img { width:100%; height:100%; mask-image:none }
+      [data-variant=B] .feature { width:100%; padding:18px 19px; margin:205px 0 0; align-self:end; border-radius:15px;
+        backdrop-filter:var(--pane-filter); background:var(--pane-fill); box-shadow:var(--pane-edge) }
+      [data-variant=B] .arrows { right:22px; top:164px; bottom:auto }
+      [data-variant=B] .dots { top:168px; left:22px; bottom:auto }
+      [data-variant=B] .feature .meta { font-size:12px; gap:6px }
+      [data-variant=B] .feature h1 { font-size:26px }
+      [data-variant=B] .actions { margin-top:15px }
+      .opaque[data-variant=B] .feature { background:#f8f7f3; backdrop-filter:none }
+      .filmInfo { grid-template-columns:1fr; gap:24px }
+      .dCaption { max-width:36em; font-size:13px; line-height:1.6 }
+      .dText h1 { font-size:36px }
+      .dText .meta { gap:8px; font-size:13px }
+      .dScene::after { background:linear-gradient(#0002 10%,#060a14aa 72%) }
+      .dDock { gap:8px; flex-wrap:wrap }
+      .dDock .play { padding:0 14px }
+      .dDock .toolGlass .glass { width:32px }
+      .dDock .toolGlass #audioOptions { margin-left:6px }
+      .dDock .toolGlass #audioOptions::before { right:calc(100% + 3px) }
+      #player #oscPlayToggle { width:38px; height:38px }
+      #player #oscPlayToggle svg { width:20px; height:20px }
+      #volume { width:clamp(26px,10vw,66px) }
+      #player button { width:30px; height:32px }
+      .centerKeys { left:42%; gap:2px }
+      #player #pNext { left:100% }
+      #transport { width:96vw; padding:10px 12px; border-radius:21px }
+      #player #oscSpeedBtn { min-width:32px; font-size:12px }
+      .seekRow { gap:6px; font-size:11px }
+      .seekRow input { min-width:0 }
+
+    }
+    @media (max-width:390px) {
+      .dDock time { display:none }
+      .dDock .play, .feature .play { padding:0 12px; gap:4px; font-size:13px }
+      .feature .actions { gap:7px }
+      .toolGlass .glass { width:32px }
+      .feature .meta { font-size:12px }
+    }
+    @media (max-width:350px) {
+      [data-variant=B] .feature { padding-inline:12px }
+      .dDock .toolGlass .glass { width:30px }
+      .dDock .toolGlass { padding-inline:3px }
+      #player #oscSpeedBtn { min-width:26px }
+      .centerKeys { left:40% }
+      #volume { width:22px }
+      #player button { width:26px }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-ambient" aria-hidden="true"></div>
+  <button class="veil" aria-label="收起侧栏" tabindex="-1" data-toggle></button>
+  <div class="ambient" aria-hidden="true"></div>
+  <aside class="sidebar" id="sidebar" aria-label="导航">
+    <div class="window">
+      <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+      <button class="iconBtn" data-toggle title="收起侧栏" data-icon="sidebar"></button>
+    </div>
+    <div class="side-scroll">
+      <button class="brand" data-page="首页" aria-label="Adolescence">
+        <img class="brandIcon" width="32" height="32" src="./assets/adolescence-128.png?v=2" alt="">
+        <img class="wordmark" width="472" height="73" src="./assets/adolescence-wordmark.svg" alt="Adolescence">
+      </button>
+      <nav id="navigation" aria-label="浏览"></nav>
+    </div>
+    <div class="foot">
+      <button class="nav-item" id="settings"><span data-icon="gear"></span>设置与外观</button>
+      <button class="server" id="server" aria-label="家庭 NAS，查看连接信息">
+        <span class="serverArt" data-icon="drive"></span>
+        <span style="min-width:0">家庭 NAS<small>Emby · 已连接</small></span><span data-icon="more"></span>
+      </button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button class="iconBtn reveal" data-toggle title="显示侧栏" data-icon="sidebar"></button>
+      <div class="travel">
+        <button class="iconBtn" id="backBtn" title="后退" data-icon="left"></button>
+        <button class="iconBtn" id="forwardBtn" title="前进" data-icon="right"></button>
+      </div>
+      <strong id="topTitle"></strong>
+      <button class="iconBtn" id="refresh" title="刷新媒体库" data-icon="refresh"></button>
+      <label class="search" data-icon="search">
+        <input type="search" id="searchInput" placeholder="搜索片名、演员" aria-label="搜索片名、演员">
+        <kbd>Ctrl K</kbd>
+      </label>
+    </header>
+    <div class="content">
+      <section class="view" id="home">
+        <article id="hero" class="hero">
+          <img id="heroImg" src="./assets/still-orbit.jpg" alt="" fetchpriority="high">
+          <div class="feature">
+            <div id="originalTitle"></div>
+            <h1><button id="heroTitle"></button></h1>
+            <div id="heroMeta" class="meta"></div>
+            <p id="heroDesc"></p>
+            <div class="actions">
+              <button class="play" id="heroPlayBtn" data-icon="play"><span></span></button>
+              <div class="toolGlass">
+                <button class="glass" id="heroDetailBtn" data-icon="info" title="查看详情"></button>
+                <button class="glass" id="heroFav" data-icon="heart" title="收藏"></button>
+              </div>
+            </div>
+          </div>
+          <div class="dots" id="heroBars" aria-label="精选推荐"></div>
+          <div class="arrows">
+            <button class="glass" id="heroPrev" title="上一部" data-icon="left"></button>
+            <button class="glass" id="heroNext" title="下一部" data-icon="right"></button>
+          </div>
+        </article>
+        <section class="shelf" id="resumeShelf">
+          <div class="shelfHead">
+            <h2><button data-page="继续观看" data-icon="right">继续观看</button></h2>
+            <span class="shelfNote" id="resumeNote"></span>
+          </div>
+          <div class="wideGrid" id="cwGrid"></div>
+        </section>
+        <section class="shelf">
+          <div class="shelfHead">
+            <h2><button data-page="全部片库" data-icon="right">最近添加</button></h2>
+            <div class="paging">
+              <button id="recentPrev" title="上一页" data-icon="left"></button>
+              <button id="recentNext" title="下一页" data-icon="right"></button>
+            </div>
+          </div>
+          <div class="wideGrid" id="moviesGrid" aria-label="最近添加"></div>
+        </section>
+        <section class="shelf">
+          <div class="shelfHead">
+            <h2><button data-page="全部片库" data-icon="right">高分馆藏</button></h2>
+            <span class="shelfNote">按评分排序</span>
+          </div>
+          <div class="posters" id="topRatedGrid"></div>
+        </section>
+        <div class="genreStrip" id="homeGenres" aria-label="按类型浏览"></div>
+      </section>
+      <section class="view" id="library" hidden>
+        <div class="libIntro" id="libIntro"></div>
+        <div class="libBar">
+          <div class="segment" id="qualityPills">
+            <button data-q="all">全部</button><button data-q="4K">4K</button><button data-q="DV">杜比视界</button><button data-q="ASS">ASS</button>
+          </div>
+          <span class="barSep" aria-hidden="true"></span>
+          <div class="segment" id="statusPills">
+            <button data-st="all">全部状态</button><button data-st="unwatched">未看</button><button data-st="watching">观看中</button><button data-st="watched">已看</button>
+          </div>
+          <div class="libBarRight">
+            <span id="libCount" aria-live="polite"></span>
+            <button class="resetLink" id="libReset" hidden>重置</button>
+            <select id="libGenre" aria-label="类型"></select>
+            <select id="libSort" aria-label="排序">
+              <option value="added">最近添加</option><option value="rating">评分最高</option><option value="year">发行年份</option><option value="runtimeMin">片长</option>
+            </select>
+            <div class="viewSwitch" role="group" aria-label="视图模式">
+              <button data-vmode="grid" title="海报墙" aria-pressed="true" data-icon="grid"></button>
+              <button data-vmode="list" title="列表" aria-pressed="false" data-icon="list"></button>
+            </div>
+          </div>
+        </div>
+        <div id="libContainer"></div>
+        <div class="colophon" id="libColophon"></div>
+      </section>
+      <section class="view" id="detail" hidden></section>
+      <section class="view" id="history" hidden></section>
+    </div>
+  </main>
+  <aside id="mpvCapWrap" hidden aria-label="模拟播放控制">
+    <button id="openFull" title="打开播放器" data-icon="expand"><img id="capThumb" alt=""></button>
+    <div class="timeline">
+      <b id="capTitle"></b>
+      <div><time id="capTime"></time><input type="range" id="scrub" aria-label="播放进度" min="0"><time id="capDur"></time></div>
+    </div>
+    <button class="iconBtn" id="capPlayBtn" title="暂停"></button>
+    <button class="iconBtn" id="capNextBtn" title="下一部" data-icon="next"></button>
+    <button class="iconBtn" id="capStopBtn" title="停止播放" data-icon="close"></button>
+  </aside>
+  <section id="player" hidden aria-label="播放器" tabindex="-1">
+    <img id="frame" alt="">
+    <div class="pTop">
+      <button class="glass" title="停止并返回" id="oscBackBtn" data-icon="left"></button>
+      <div id="pTitle"></div>
+      <div class="pTools">
+        <button title="迷你播放器" id="mini" data-icon="pip"></button>
+        <button title="播放信息 (I)" id="oscStatsToggleBtn" data-icon="info"></button>
+        <button title="全屏 (F)" id="oscFullscreenBtn" data-icon="expand"></button>
+      </div>
+    </div>
+    <div id="mpvStatsOverlay" hidden></div>
+    <div id="transport">
+      <div id="playerMenu" hidden></div>
+      <div class="pRow">
+        <div class="sound">
+          <button id="mute" title="静音" data-icon="volume"></button>
+          <input type="range" aria-label="音量" id="volume" min="0" max="100" value="75">
+        </div>
+        <div class="centerKeys">
+          <button id="rewind" title="后退 10 秒" data-icon="rewind"></button>
+          <button id="oscPlayToggle" title="暂停"></button>
+          <button id="skip" title="前进 10 秒" data-icon="skip"></button>
+          <button id="pNext" title="下一部" data-icon="next"></button>
+        </div>
+        <div class="pOptions">
+          <button id="oscSpeedBtn" title="播放速度">1×</button>
+          <button id="queueBtn" title="播放列表" data-icon="list"></button>
+          <button id="oscTrackBtn" title="音轨与字幕" data-icon="tracks"></button>
+        </div>
+      </div>
+      <div class="seekRow">
+        <time id="elapsed"></time>
+        <input id="oscSeek" type="range" min="0" step="1" aria-label="调整播放位置">
+        <time id="remaining"></time>
+      </div>
+    </div>
+  </section>
+  <dialog>
+    <button class="iconBtn close" title="关闭" data-icon="close"></button>
+    <h2 id="dialogTitle"></h2>
+    <div id="dialogBody"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script>
+    const MEDIA = [
+      { id: "orbit", title: "苍穹观测窗", type: "剧集", genre: "科幻", year: 2024, rating: 9.1, dur: "54 分钟", runtimeMin: 432, ep: "S2 E4", epShort: "第 2 季 · 第 4 集", epTitle: "越过静海", prog: 70, pos: "38:14", rem: "剩余 16 分钟", still: "./assets/still-orbit.jpg", tag: "4K 杜比视界", badge: "DV", quality: ["4K", "DV"], codec: "HEVC 10-bit", audio: "TrueHD Atmos 7.1", sub: "简繁双语 ASS", bitrate: "28.4 Mbps", size: "11.2 GB", route: "OpenList 302 · 百度 UA", ua: "pan.baidu.com 校验头", lastPlayed: "今天 21:40", desc: "近地轨道观察站失联第七十二小时，值守工程师林屿从穹顶舷窗捕获到周期性蓝移脉冲。推进剂告急之际，乘组必须重新校对航道。", cast: [["陈屿","饰 林屿"],["周安琪","饰 苏衡"],["陆沉","饰 贺川"],["高航","饰 程拓"]] },
+      { id: "neon", title: "青石雨巷", type: "电影", genre: "剧情", year: 2023, rating: 8.6, dur: "118 分钟", runtimeMin: 118, ep: "", epShort: "", epTitle: "", prog: 65, pos: "01:16:40", rem: "剩余 41 分钟", still: "./assets/still-neon.jpg", tag: "4K 杜比视界", badge: "DV", quality: ["4K", "DV"], codec: "HEVC 10-bit", audio: "DTS-HD MA 5.1", sub: "简体中文 SRT", bitrate: "24.8 Mbps", size: "21.9 GB", route: "OpenList 302 · 夸克", ua: "Quark 直链透传", lastPlayed: "昨天 23:12", desc: "连绵梅雨季的老城青石巷里，即将拆迁的暗房冲印店收到一卷没有署名日期的黑白胶片，三代街坊的旧事逐渐浮现。", cast: [["顾行舟","饰 徐默"],["许晚宁","饰 叶禾"],["林既白","摄影指导"]] },
+      { id: "nordic", title: "寒雾灯塔", type: "剧集", genre: "悬疑", year: 2024, rating: 8.9, dur: "52 分钟", runtimeMin: 208, ep: "S1 E3", epShort: "第 1 季 · 第 3 集", epTitle: "北岬雾钟", prog: 39, pos: "20:10", rem: "剩余 32 分钟", still: "./assets/still-nordic.jpg", tag: "4K HDR10", badge: "HDR", quality: ["4K"], codec: "HEVC 10-bit", audio: "DTS-HD 5.1", sub: "简繁中文 SRT", bitrate: "19.6 Mbps", size: "7.4 GB", route: "OpenList 302 · 百度 UA", ua: "pan.baidu.com 校验头", lastPlayed: "12月17日", desc: "蓝调时刻的北欧峡湾被厚重海雾封锁，停摆十余年的玄武岩灯塔突然在午夜重新亮起，日志停留在三天前。", cast: [["艾瑞克","饰 亨利克"],["芙蕾雅","饰 索菲娅"]] },
+      { id: "kyoto", title: "晚钟小站", type: "动画", genre: "治愈", year: 2024, rating: 9.0, dur: "24 分钟", runtimeMin: 288, ep: "S1 E8", epShort: "第 1 季 · 第 8 集", epTitle: "秋雨末班车", prog: 68, pos: "16:20", rem: "剩余 8 分钟", still: "./assets/still-kyoto.jpg", tag: "1080p ASS", badge: "ASS", quality: ["ASS"], codec: "H.264 Hi10P", audio: "FLAC 2.0", sub: "简繁特效 ASS", bitrate: "11.2 Mbps", size: "1.9 GB", route: "RaiDrive 直连", ua: "默认直链", lastPlayed: "12月16日", desc: "山间废弃支线每逢秋雨黄昏便会亮起暖色纸灯，返乡少女在站台重逢了停留在那年雨季的少年列车长。", cast: [["早川凛","配音 茜"],["藤井航","配音 律"]] },
+      { id: "dune", title: "日蚀沙原", type: "电影", genre: "科幻", year: 2025, rating: 8.8, dur: "148 分钟", runtimeMin: 148, ep: "", epShort: "", epTitle: "", prog: 38, pos: "56:50", rem: "剩余 91 分钟", still: "./assets/still-dune.jpg", tag: "4K HDR10", badge: "HDR", quality: ["4K"], codec: "HEVC Remux", audio: "TrueHD Atmos 7.1", sub: "简体中文 ASS", bitrate: "58.2 Mbps", size: "64.6 GB", route: "OpenList 302 · 夸克", ua: "Quark 直链透传", lastPlayed: "12月15日", desc: "百年一遇的日全蚀掠过琥珀色沙海，旧时代留下的地下气象站重启运转，独行勘探员必须在沙暴前找回最后一枚信标。", cast: [["沈牧","饰 裴野"],["林知意","饰 温序"],["周启","剪辑"]] },
+      { id: "noir", title: "雨窗暗影", type: "电影", genre: "犯罪", year: 2023, rating: 8.4, dur: "126 分钟", runtimeMin: 126, ep: "", epShort: "", epTitle: "", prog: 0, pos: "00:00", rem: "126 分钟", still: "./assets/still-noir.jpg", tag: "4K HDR10", badge: "HDR", quality: ["4K"], codec: "HEVC 10-bit", audio: "EAC3 5.1", sub: "简体中文 SRT", bitrate: "16.4 Mbps", size: "15.5 GB", route: "RaiDrive 直连", ua: "默认直链", lastPlayed: "未观看", desc: "暴雨夜的旧公寓里，始终未灭的台灯映出失踪证人的最后剪影，退役调查员顺着一张旧汇款单重回迷雾港湾。", cast: [["贺野","饰 程砚"],["唐黎","饰 阮宁"]] },
+      { id: "train", title: "山峡夜行", type: "动画", genre: "奇幻", year: 2022, rating: 8.7, dur: "102 分钟", runtimeMin: 102, ep: "", epShort: "", epTitle: "", prog: 0, pos: "00:00", rem: "102 分钟", still: "./assets/still-train.jpg", tag: "4K 杜比视界", badge: "DV", quality: ["4K", "DV", "ASS"], codec: "HEVC 10-bit", audio: "DTS-HD 5.1", sub: "简繁特效 ASS", bitrate: "29.1 Mbps", size: "22.3 GB", route: "RaiDrive 直连", ua: "默认直链", lastPlayed: "未观看", desc: "穿越杉木深谷的老式单节列车只在蓝调黄昏发车，载着旅人们驶过铁桥与河湾，在黎明前抵达记忆中的站台。", cast: [["佐藤遥","配音 晴"],["白川澈","配音 司"]] },
+      { id: "alpine", title: "孤峰黎明", type: "纪录片", genre: "自然", year: 2025, rating: 9.2, dur: "89 分钟", runtimeMin: 89, ep: "", epShort: "", epTitle: "", prog: 0, pos: "00:00", rem: "89 分钟", still: "./assets/still-alpine.jpg", tag: "4K HDR10", badge: "HDR", quality: ["4K"], codec: "HEVC Remux", audio: "FLAC 5.1", sub: "简体中文 SRT", bitrate: "46.5 Mbps", size: "31.0 GB", route: "RaiDrive 直连", ua: "默认直链", lastPlayed: "未观看", desc: "历时三年跟拍高海拔无氧攀登小队，记录暴风雪散去后花岗岩刀锋山脊上的第一缕日照金山。", cast: [["赵明川","导演 / 摄影"],["阿旺","高山向导"]] },
+      { id: "concert", title: "最后的独奏", type: "电影", genre: "音乐", year: 2024, rating: 8.5, dur: "114 分钟", runtimeMin: 114, ep: "", epShort: "", epTitle: "", prog: 0, pos: "00:00", rem: "114 分钟", still: "./assets/still-concert.jpg", tag: "4K 杜比视界", badge: "DV", quality: ["4K", "DV"], codec: "HEVC Remux", audio: "FLAC 5.1", sub: "中英双语 ASS", bitrate: "49.0 Mbps", size: "41.8 GB", route: "OpenList 302 · 夸克", ua: "Quark 直链透传", lastPlayed: "未观看", desc: "拥有百年历史的老剧院正式闭馆前夜，一位隐退钢琴家独自回到聚光灯下，为七位听众完成未尽的奏鸣曲。", cast: [["林致远","饰 顾声"],["苏叶","饰 沈音"]] },
+      { id: "lighthouse-doc", title: "北岬守塔记", type: "纪录片", genre: "人文", year: 2023, rating: 8.3, dur: "56 分钟", runtimeMin: 56, ep: "", epShort: "", epTitle: "", prog: 0, pos: "00:00", rem: "56 分钟", still: "./assets/still-lighthouse.jpg", tag: "4K HDR10", badge: "HDR", quality: ["4K"], codec: "HEVC 10-bit", audio: "AAC 2.0", sub: "简体中文 SRT", bitrate: "14.2 Mbps", size: "5.9 GB", route: "RaiDrive 直连", ua: "默认直链", lastPlayed: "未观看", desc: "沿北大西洋沿岸记录最后三位值守自动化灯塔的老船长，在银灰海雾与巨浪声中讲述五十年的航标往事。", cast: [["陈北","摄影 / 录音"]] }
+    ];
+    const HERO_IDS = ["orbit", "dune", "alpine"];
+    const CW_IDS = ["neon", "nordic", "kyoto", "dune"];
+    const HIST_IDS = ["orbit", "neon", "nordic", "kyoto"];
+    const seasons = {
+      1: [
+        { code: "S01E01", title: "未知呼唤", dur: "48 分钟", prog: 100, desc: "深空观测阵列首次录得来自轨道背面的周期性低频脉冲信号。", img: "./assets/ep-orbit-1.jpg" },
+        { code: "S01E02", title: "视界之外", dur: "45 分钟", prog: 100, desc: "乘组决定调整太阳翼倾角，进入通讯盲区进行十二小时静默测绘。", img: "./assets/ep-orbit-2.jpg" },
+        { code: "S01E03", title: "零点漂移", dur: "50 分钟", prog: 100, desc: "主陀螺仪读数出现细微偏差，舱内时间同步系统被迫切换备用基准。", img: "./assets/ep-orbit-3.jpg" },
+        { code: "S01E04", title: "沉寂回响", dur: "47 分钟", prog: 100, desc: "地面中继站恢复短促通话，却传回了一段不属于本次任务的日志。", img: "./assets/still-orbit.jpg" }
+      ],
+      2: [
+        { code: "S02E01", title: "晨昏线", dur: "51 分钟", prog: 100, desc: "新的补给舱比预定轨迹提前两天抵达外轨，却保持着完全静默。", img: "./assets/ep-orbit-2.jpg" },
+        { code: "S02E02", title: "冷光源", dur: "49 分钟", prog: 100, desc: "观测窗玻璃内侧凝结出规则霜纹，光学传感器锁定了新的坐标点。", img: "./assets/ep-orbit-1.jpg" },
+        { code: "S02E03", title: "雨季回传", dur: "53 分钟", prog: 100, desc: "解码后的旧磁带音频揭示了早期极地试验与当前脉冲信号的关联。", img: "./assets/ep-orbit-3.jpg" },
+        { code: "S02E04", title: "越过静海", dur: "54 分钟", prog: 70, desc: "推进剂余量逼近警戒线，林屿必须决定是即刻返航还是再绕飞一圈。", img: "./assets/still-orbit.jpg" }
+      ]
+    };
+
+    const $ = s => document.querySelector(s);
+    const $$ = s => [...document.querySelectorAll(s)];
+    const byId = id => MEDIA.find(m => m.id === id);
+    const icons = {
+      home: '<path class="solid" d="M3.9 10.4v9c0 1 .6 1.6 1.6 1.6h4.1v-6.1c0-.6.4-1 1-1h2.8c.6 0 1 .4 1 1V21h4.1c1 0 1.6-.6 1.6-1.6v-9L12 3.5z"/><path d="M1.8 12 11 3.6q1-1 2 0l9.2 8.4"/>',
+      sidebar: '<rect x="1.8" y="3.9" width="20.4" height="16.2" rx="3.4"/><path d="M9.4 4v16M5 8h1.2M5 11h1.2M5 14h1.2"/>',
+      library: '<rect x="2" y="5.6" width="5" height="15" rx="1.4"/><rect x="9" y="3.5" width="5" height="17.1" rx="1.4"/><rect x="16.8" y="5" width="4.6" height="15.5" rx="1.4" transform="rotate(-11 19 13)"/>',
+      movie: '<rect x="2.2" y="4" width="19.6" height="16" rx="2.4"/><path d="M6.5 4v16m11-16v16m-15-12h4m-4 4h19m-19 4h4m11-8h4m-4 8h4"/>',
+      history: '<path d="M2 5.2v5h5M2.3 10a9.4 9.4 0 1 1 1.4 7M12 6.6v5.6l3.5 2.1"/>',
+      heart: '<path d="M12 20.6c-.9 0-9.8-6.2-9.8-12 0-5.7 6.8-7.1 9.8-2.4 3-4.7 9.8-3.3 9.8 2.4 0 5.8-8.9 12-9.8 12Z"/>',
+      gear: '<circle cx="12" cy="12" r="3.3"/><path d="M10.1 2.3h3.8l.5 2.1 2.1.9 1.9-1.1 2.4 2.6-1 1.9.7 1.9 1.9.5v3l-2.2.6-.8 1.9 1.1 1.9-2.6 2.3-1.8-1.1-2 .8-.6 1.9h-3l-.6-2-2-.8-1.8 1-2.4-2.4 1-1.9-.8-2-2-.6v-3.3l2-.6.8-2-1-1.8 2.5-2.4 1.9 1 1.9-.7Z" transform="translate(.6 .5) scale(.95)"/>',
+      play: '<path fill="currentColor" stroke="none" d="M5 4.3c0-1.8 1.3-2.5 2.9-1.6l13 7.7c1.4.9 1.4 2.3 0 3.2l-13 7.7C6.3 22.2 5 21.5 5 19.7Z"/>',
+      pause: '<g fill="currentColor" stroke="none"><rect x="4.5" y="3" width="5.5" height="18" rx="1.5"/><rect x="14" y="3" width="5.5" height="18" rx="1.5"/></g>',
+      next: '<path fill="currentColor" d="M4 5v14l11-7Z"/><path d="M18.5 6v12" stroke-width="3.5"/>',
+      volume: '<path fill="currentColor" d="M2 9h4l5-4v14l-5-4H2Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+      mute: '<path fill="currentColor" d="M2 9h4l5-4v14l-5-4H2Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+      tracks: '<path d="M5 4h14q3 0 3 3v8q0 3-3 3h-7l-5 4v-4H5q-3 0-3-3V7q0-3 3-3Z"/><path d="M6 10h3m3 0h6M6 14h7m3 0h2"/>',
+      expand: '<path d="M14 4h6v6M10 20H4v-6M20 4l-6 6M4 20l6-6" stroke-width="2.2"/>',
+      shrink: '<path d="M20 10h-6V4m-10 10h6v6M20 4l-6 6M4 20l6-6" stroke-width="2.2"/>',
+      pip: '<rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx=".8" fill="currentColor" stroke="none"/><path d="M5 7l3 3M5 10h3V7"/>',
+      dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.6"/>',
+      rewind: '<path d="M11 4a9 9 0 1 0 5 1M11 1 7.7 4 11 7"/><text x="12" y="16.4" fill="currentColor" stroke="none" font-size="10" text-anchor="middle" font-weight="650">10</text>',
+      skip: '<path d="M13 4a9 9 0 1 1-5 1m5-4 3.3 3L13 7"/><text x="12" y="16.4" fill="currentColor" stroke="none" font-size="10" text-anchor="middle" font-weight="650">10</text>',
+      list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.2M3 12h.2M3 18h.2" stroke-width="2.1"/>',
+      grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+      down: '<path d="m6 9 6 6 6-6" stroke-width="2.2"/>',
+      replay: '<path d="M6 7a8.5 8.5 0 1 1-2 8M6 2v5h5"/><path d="m10 9 5 3-5 3Z" fill="currentColor"/>',
+      score: '<path stroke="none" fill="currentColor" d="m12 1 3.2 7.1 7.6.9-5.6 5.4 1.5 7.4-6.7-3.7-6.7 3.7 1.5-7.4L1.2 9l7.6-.9Z"/>',
+      tv: '<rect x="2" y="4" width="20" height="14" rx="2.5"/><path d="M8 21h8"/>',
+      star: '<path d="m12 2 3 6.5 7 1-5 5 .99 7-6-3.4-6 3.4 1-7-5-5 7-1Z"/>',
+      globe: '<circle cx="12" cy="12" r="9.5"/><ellipse rx="4" ry="9.5" cx="12" cy="12"/><path d="M3 9h18M3 15h18"/>',
+      drive: '<path d="M2 15 5 5q.3-1 2-1h10q1.7 0 2 1l3 10"/><rect x="2" y="13" width="20" height="7" rx="2"/><path d="M6 16.5h.1m3 0h.1"/>',
+      more: '<path d="m9 9 3-3 3 3m-6 6 3 3 3-3"/>',
+      left: '<path d="m15 5-7 7 7 7"/>',
+      right: '<path d="m9 5 7 7-7 7"/>',
+      refresh: '<path d="M19 8A8 8 0 1 0 20 14M19 3v5h-5"/>',
+      search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
+      info: '<circle cx="12" cy="12" r="9.5"/><path d="M11 11h1v6m-1.5 0h3M12 7.5v.1" stroke-width="2"/>',
+      check: '<path d="m5 12 5 5 9-10"/>',
+      close: '<path d="m6 6 12 12M6 18 18 6"/>'
+    };
+    const icon = key => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${icons[key]}</svg>`;
+    $$("[data-icon]").forEach(el => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
+
+    const features = { orbit: "ORBITAL WINDOW", dune: "SOLAR ECLIPSE", alpine: "ALPINE DAWN" };
+    const originals = { ...features, neon: "RAIN ON STONE", nordic: "THE FOG SIGNAL", kyoto: "THE LAST STOP", noir: "BEHIND THE GLASS", train: "NIGHT CROSSING", concert: "THE LAST RECITAL", "lighthouse-doc": "KEEPERS OF THE CAPE" };
+    const posterIndex = { orbit: 4, neon: 8, nordic: 9, kyoto: 10, dune: 1, noir: 2, train: 5, alpine: 6, concert: 7, "lighthouse-doc": 3 };
+    const poster = m => `./assets/poster-${posterIndex[m.id]}.jpg`;
+    const recent = ["noir", "alpine", "concert", "train", "lighthouse-doc", "dune", "kyoto", "orbit", "nordic", "neon"];
+    const favorites = new Set(["orbit", "alpine"]), watched = new Set();
+    const tracks = {};
+    const ALL_GENRES = [...new Set(MEDIA.map(m => m.genre))];
+    const LIB_NOTE = {
+      "全部片库": "OpenList 302 与 RaiDrive 挂载 · 独立 mpv 直链",
+      "电影": "长片与 Remux 原盘 · HDR10 / 杜比视界",
+      "剧集": "分季分集切换 · 进度回传与自动连播",
+      "动画": "libass 原生渲染 · ASS 特效字幕",
+      "纪录片": "自然、音乐与人文影像典藏",
+      "我的收藏": "来自卡片或详情页的收藏清单",
+      "继续观看": "与 Emby 播放进度同步",
+      "搜索结果": "匹配片名、类型、单集标题与演职人员"
+    };
+
+    const navGroups = [
+      ["", ["首页", "home"], ["我的收藏", "heart"], ["播放记录", "history"]],
+      ["媒体库", ["全部片库", "library"], ["电影", "movie"], ["剧集", "tv"], ["动画", "star"], ["纪录片", "globe"]]
+    ];
+    function renderNav() {
+      $("#navigation").innerHTML = navGroups.map(([label, ...entries]) =>
+        (label ? `<h3>${label}</h3>` : "") + entries.map(([name, key]) => {
+          const count = name === "我的收藏" ? favorites.size : name === "播放记录" ? HIST_IDS.length : (name === "首页" ? 0 : MEDIA.filter(m => name === "全部片库" || m.type === name).length);
+          return `<button class="nav-item" data-page="${name}">${icon(key)}${name}${count ? `<small>${count}</small>` : ""}</button>`;
+        }).join("")).join("");
+    }
+
+    const defaultPage = { page: "首页", query: "", sort: "added", quality: "all", status: "all", genre: "all", vmode: "grid", histFilter: "all", id: null, y: 0 };
+    // The preview opens directly on the split mountain scene. Explicit layout links still win.
+    const splitPreview = location.pathname.endsWith("/glass-preview.html");
+    const initialLayout = splitPreview ? "B" : "A";
+    let state = { ...defaultPage }, heroIndex = splitPreview ? HERO_IDS.indexOf("alpine") : 0;
+    const past = [], future = [];
+    const variant = new URLSearchParams(location.search).get("variant");
+    document.body.dataset.variant = variant || initialLayout;
+    const smallScreen = matchMedia("(max-width:1000px)");
+    const reduce = matchMedia("(prefers-reduced-motion:reduce)");
+    const fade = el => { if (!reduce.matches && el) el.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 240 }) };
+    const status = (el, val) => el && el.setAttribute("aria-pressed", String(val));
+    const active = (el, val) => el && (val ? el.setAttribute("aria-current", "true") : el.removeAttribute("aria-current"));
+
+    function updateFavorite(el, id) {
+      status(el, favorites.has(id));
+      el.title = favorites.has(id) ? "取消收藏" : "收藏";
+      el.dataset.fav = id;
+    }
+    function formats(m) { return m.tag.split(" ").map(t => `<em>${t}</em>`).join("") }
+    function renderHeaderTitle() {
+      const el = $("#topTitle");
+      if (state.id) el.innerHTML = `<span class="pageTitle">${byId(state.id).title}</span>`;
+      else if (state.page === "首页") el.innerHTML = `<img class="homeArtWord" width="205" height="100" src="./assets/home-wordmark.svg?v=2" alt="首页">`;
+      else el.innerHTML = `<span class="pageTitle">${state.page}</span>`;
+    }
+    function renderHero() {
+      const m = byId(HERO_IDS[heroIndex]);
+      document.documentElement.style.setProperty("--photo", `url("${m.still}")`);
+      if ($("#heroImg").getAttribute("src") !== m.still) $("#heroImg").src = m.still;
+      $("#heroImg").style.setProperty("--focus", ["48%", "0%", "0%"][heroIndex]);
+      $("#hero").style.setProperty("--pane-position", m.id === "dune" ? "100%" : "60%");
+      $("#originalTitle").textContent = features[m.id];
+      $("#heroTitle").textContent = m.title;
+      $("#heroTitle").dataset.open = $("#heroDetailBtn").dataset.open = m.id;
+      $("#heroMeta").innerHTML = (m.ep ? [m.epShort, m.epTitle] : [m.year, m.genre, m.dur]).join("<i></i>") + formats(m);
+      $("#heroDesc").textContent = m.desc;
+      $("#heroPlayBtn").dataset.play = m.id;
+      $("#heroPlayBtn span").textContent = m.prog && !watched.has(m.id) ? "继续播放" : "播放";
+      updateFavorite($("#heroFav"), m.id);
+      $$(".dots button").forEach((btn, i) => active(btn, i === heroIndex));
+    }
+    $("#heroBars").innerHTML = HERO_IDS.map(id => `<button aria-label="${byId(id).title}"></button>`).join("");
+    function slide(index) {
+      heroIndex = (index + HERO_IDS.length) % HERO_IDS.length;
+      renderHero(); fade($("#heroImg")); fade($(".feature"));
+    }
+    $$(".dots button").forEach((el, i) => el.onclick = () => slide(i));
+    $("#heroPrev").onclick = () => slide(heroIndex - 1);
+    $("#heroNext").onclick = () => slide(heroIndex + 1);
+
+    function progress(n) { return n > 0 && n < 100 ? `<span class="progress"><i style="width:${n}%"></i></span>` : "" }
+    function card(m, mode = "poster") {
+      const isWide = mode === "wide" || mode === "resume";
+      const isResume = mode === "resume";
+      const isWatched = watched.has(m.id);
+      const isFav = favorites.has(m.id);
+      const sub = isResume
+        ? [m.ep || m.genre, m.rem].filter(Boolean).join(" · ")
+        : `${m.year} · ${m.genre}`;
+      return `<article class="card">
+        <button class="cardMain" data-open="${m.id}">
+          <span class="art">
+            <img src="${isWide ? m.still : poster(m)}" alt="" loading="lazy">
+            ${isWatched ? `<span class="watchedMark" title="已看完">${icon("check")}</span>` : ""}
+            ${isResume || (m.prog > 0 && m.prog < 100 && !isWatched) ? progress(m.prog) : ""}
+            <span class="artActions">
+              <span class="artActBtn primary" role="button" tabindex="0" data-play="${m.id}" title="播放${m.title}">${icon("play")}<span>${m.prog > 0 && !isWatched ? "续播" : "播放"}</span></span>
+              <span class="artActRight">
+                <span class="artActBtn" role="button" tabindex="0" data-fav="${m.id}" aria-pressed="${isFav}" title="${isFav ? "取消收藏" : "收藏"}">${icon("heart")}</span>
+                <span class="artActBtn" role="button" tabindex="0" data-watch="${m.id}" aria-pressed="${isWatched}" title="${isWatched ? "标记未看" : "标记已看"}">${icon("check")}</span>
+              </span>
+            </span>
+          </span>
+          <span class="cardText">
+            <span class="cardTitleRow"><b>${m.title}</b><span class="cardRate">${m.rating.toFixed(1)}</span></span>
+            <small>${sub}<span class="specDot">${m.badge}</span></small>
+          </span>
+        </button>
+      </article>`;
+    }
+    const unfinished = () => [...new Set([...CW_IDS, ...HIST_IDS])].map(byId).filter(m => m.prog && !watched.has(m.id));
+    function home() {
+      renderHero();
+      const list = unfinished().filter(m => document.body.dataset.variant === "C" || m.id !== "orbit");
+      $("#resumeShelf").hidden = !list.length;
+      $("#resumeNote").textContent = list.length ? `${list.length} 部未完结` : "";
+      $("#cwGrid").innerHTML = list.slice(0, 4).map(m => card(m, "resume")).join("");
+      $("#moviesGrid").innerHTML = recent.map(id => card(byId(id), "wide")).join("");
+      $("#topRatedGrid").innerHTML = [...MEDIA].sort((a, b) => b.rating - a.rating).slice(0, 5).map(m => card(m, "poster")).join("");
+      $("#homeGenres").innerHTML = `<span class="genreLabel">按类型浏览</span>` + ALL_GENRES.map(g => `<button class="gPill" data-goto-genre="${g}">${g}<em>${MEDIA.filter(m => m.genre === g).length}</em></button>`).join("");
+      requestAnimationFrame(updatePaging);
+    }
+    const rail = $("#moviesGrid");
+    function updatePaging() {
+      $("#recentPrev").disabled = rail.scrollLeft <= 1;
+      $("#recentNext").disabled = rail.scrollWidth - rail.clientWidth - rail.scrollLeft <= 1;
+    }
+    function shiftRail(direction) {
+      if (rail.children.length < 2) return;
+      const step = rail.children[1].offsetLeft - rail.children[0].offsetLeft;
+      rail.scrollBy({ left: direction * step * Math.round(rail.clientWidth / step), behavior: reduce.matches ? "instant" : "smooth" });
+    }
+    $("#recentPrev").onclick = () => shiftRail(-1);
+    $("#recentNext").onclick = () => shiftRail(1);
+    rail.addEventListener("scroll", updatePaging, { passive: true });
+    new ResizeObserver(updatePaging).observe(rail);
+
+    function filterLibraryList() {
+      const q = state.query.trim().toLowerCase();
+      let list = state.page === "继续观看" ? unfinished() : recent.map(byId);
+      if (state.page === "我的收藏") list = list.filter(m => favorites.has(m.id));
+      if (MEDIA.some(m => m.type === state.page)) list = list.filter(m => m.type === state.page);
+      if (q) list = list.filter(m => [m.title, m.type, m.genre, m.epTitle, ...m.cast.flat()].some(v => v.toLowerCase().includes(q)));
+      if (state.quality !== "all") list = list.filter(m => m.quality.includes(state.quality));
+      if (state.genre !== "all") list = list.filter(m => m.genre === state.genre);
+      if (state.status === "unwatched") list = list.filter(m => !watched.has(m.id) && m.prog === 0);
+      if (state.status === "watching") list = list.filter(m => !watched.has(m.id) && m.prog > 0 && m.prog < 100);
+      if (state.status === "watched") list = list.filter(m => watched.has(m.id));
+      if (state.sort !== "added") list.sort((a, b) => b[state.sort] - a[state.sort]);
+      return list;
+    }
+    function library() {
+      const list = filterLibraryList();
+      const dv = list.filter(m => m.quality.includes("DV")).length;
+      const hdr = list.filter(m => m.quality.includes("4K") && !m.quality.includes("DV")).length;
+      const totalGb = list.reduce((s, m) => s + parseFloat(m.size), 0).toFixed(1);
+      const hours = Math.round(list.reduce((s, m) => s + m.runtimeMin, 0) / 60 * 10) / 10;
+      const avg = list.length ? (list.reduce((s, m) => s + m.rating, 0) / list.length).toFixed(1) : "—";
+      $("#libIntro").innerHTML = `
+        <p>${LIB_NOTE[state.page] || "按当前条件筛选馆藏"}</p>
+        <div class="libMetaRight">
+          <div><b>${list.length}</b>馆藏</div>
+          <div><b>${avg}</b>均分</div>
+          <div><b>${hours}h</b>时长</div>
+          <div><b>${dv} DV / ${hdr} HDR</b>画质</div>
+        </div>`;
+      $("#libSort").value = state.sort;
+      $("#libGenre").innerHTML = `<option value="all">全部类型</option>` + ALL_GENRES.map(g => `<option value="${g}" ${state.genre === g ? "selected" : ""}>${g}</option>`).join("");
+      $$("[data-q]").forEach(b => status(b, b.dataset.q === state.quality));
+      $$("[data-st]").forEach(b => status(b, b.dataset.st === state.status));
+      $$("[data-vmode]").forEach(b => status(b, b.dataset.vmode === state.vmode));
+      const hasFilter = state.quality !== "all" || state.status !== "all" || state.genre !== "all" || state.query.trim();
+      $("#libReset").hidden = !hasFilter;
+      $("#libCount").textContent = `${list.length} 部`;
+      const blank = state.page === "我的收藏" && !favorites.size;
+      if (!list.length) {
+        $("#libContainer").innerHTML = `<div class="empty">${icon(blank ? "heart" : "search")}${blank ? "在影片封面上点按收藏即可加入" : "没有符合条件的影片"}</div>`;
+      } else if (state.vmode === "list") {
+        $("#libContainer").innerHTML = `<div class="libList">${list.map(m => {
+          const isWatched = watched.has(m.id);
+          return `<button class="libListRow" data-open="${m.id}">
+            <span class="libListThumb"><img src="${m.still}" alt="" loading="lazy">${!isWatched ? progress(m.prog) : ""}</span>
+            <span class="libListTitle"><b>${m.title}</b><small>${m.year} · ${m.type} · ${m.genre} · ${m.dur} · ★ ${m.rating.toFixed(1)}</small></span>
+            <span class="libListMeta">${m.tag} · ${m.codec} · ${m.route}</span>
+            <span class="libListSize">${isWatched ? "已看" : m.size}</span>
+            <span class="rowPlay" role="button" tabindex="0" data-play="${m.id}" title="播放${m.title}">${icon("play")}</span>
+          </button>`;
+        }).join("")}</div>`;
+      } else {
+        $("#libContainer").innerHTML = `<div class="posters">${list.map(m => card(m, "poster")).join("")}</div>`;
+      }
+      $("#libColophon").innerHTML = `<span>${list.length} 部影片 · 合计约 ${totalGb} GB</span><span>OpenList 302 · RaiDrive · mpv vo=gpu-next</span>`;
+    }
+
+    function trackChoice(m, label, values) {
+      const selected = tracks[m.id]?.[label];
+      return `<select aria-label="${label}" data-track="${label}">${values.map(v => `<option ${v === selected ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+    }
+    const orbit = byId("orbit");
+    const orbitEpisodes = Object.values(seasons).flat();
+    orbitEpisodes[7].position = 2294;
+    orbit.current = 7;
+    function parts(m) {
+      if (m === orbit) return orbitEpisodes;
+      if (!m.ep) return [];
+      return [{ title: m.epTitle, code: m.ep.replace(" ", ""), dur: m.dur, img: m.still, desc: m.desc, prog: m.prog }];
+    }
+    function trackOptions(m) {
+      return { "版本": m.quality.includes("4K") ? [m.tag, "1080p"] : ["1080p"], "音轨": [m.audio, "立体声下混"], "字幕": [m.sub, "简体中文 SRT", "关闭字幕"] };
+    }
+    function choice(m, key) { return tracks[m.id]?.[key] || trackOptions(m)[key][0] }
+    function mediaOptions(m) { return Object.entries(trackOptions(m)).map(([k, v]) => `<label>${k}${trackChoice(m, k, v)}</label>`).join("") }
+    function detail(m) {
+      document.documentElement.style.setProperty("--photo", `url("${m.still}")`);
+      const episodes = parts(m), current = m.current ?? 0;
+      const season = state.season ?? (current < 4 ? 1 : 2);
+      const watchedNow = watched.has(m.id);
+      const resume = m.prog && m.prog < 100 && !watchedNow;
+      const related = recent.filter(id => id !== m.id).map(byId).sort((a, b) => Number(b.type === m.type) - Number(a.type === m.type)).slice(0, 4);
+      $("#detail").innerHTML = `
+        <article class="detailHero">
+          <div class="dScene"><img src="${m.still}" alt="" style="object-position:50% ${m.id === "alpine" ? 0 : m.id === "dune" ? 8 : 47}%"><div class="dFade" aria-hidden="true"></div></div>
+          <div class="dText">
+            <div class="international">${originals[m.id]}</div>
+            <h1>${m.title}</h1>
+            <div class="meta"><span class="rating">${icon("score")}${m.rating.toFixed(1)}</span><i></i>${m.year}<i></i>${m.genre}<i></i>${m === orbit ? "2 季" : m.dur} ${formats(m)}</div>
+            <div class="dCaption">${episodes.length ? `<strong>${m.epShort}　${episodes[current].title}</strong>` : ""}<p>${m.desc}</p></div>
+          </div>
+          <div class="actions dDock">
+            <button class="play" id="dPlayBtn" data-play="${m.id}">${icon("play")}${resume ? "继续播放" : "播放"}${resume ? `<time>${m.pos}</time>` : ""}</button>
+            <div class="toolGlass">
+              <button class="glass" id="dFav">${icon("heart")}</button>
+              <button class="glass" id="watched" aria-pressed="${watchedNow}" title="${watchedNow ? "标记未看" : "标记已看"}">${icon("check")}</button>
+              <button class="glass" id="audioOptions" title="版本、音轨与字幕">${icon("tracks")}</button>
+              <button class="glass" id="moreOptions" title="更多选项">${icon("dots")}</button>
+            </div>
+          </div>
+        </article>
+        ${episodes.length ? `<section class="shelf">
+          <div class="seasonHeader"><h2>剧集</h2>
+            ${m === orbit ? `<label class="seasonChoice"><select aria-label="选择季" id="season"><option value="1">第 1 季</option><option value="2">第 2 季</option></select>${icon("down")}</label>` : ""}
+          </div>
+          <div class="wideGrid">${episodes.map((e, i) => {
+            if (m === orbit && Math.floor(i / 4) + 1 !== season) return "";
+            const num = Number(e.code.split("E")[1]);
+            return `<article class="card episode"><button class="cardMain" data-play="${m.id}" data-episode="${i}"><span class="art"><img src="${e.img}" alt=""><span class="episodePlay" aria-hidden="true">${icon("play")}</span><time>${e.dur}</time>${e.prog === 100 ? `<span class="seen">${icon("check")}</span>` : progress(e.prog)}</span><span class="cardText"><b>第 ${num} 集 · ${e.title}</b><small>${e.desc}</small></span></button></article>`;
+          }).join("")}</div>
+        </section>` : ""}
+        <section class="filmInfo shelf">
+          <div><h2>演职人员</h2><div class="cast">${m.cast.map(([n, r]) => `<div><b>${n}</b><small>${r}</small></div>`).join("")}</div></div>
+          <div><h2>媒体信息</h2><div class="inspGrid">
+          <div><span>视频编码</span><b>${m.codec}</b></div>
+          <div><span>码率</span><b>${m.bitrate}</b></div>
+          <div><span>体积</span><b>${m.size}</b></div>
+          <div><span>音轨</span><b>${m.audio}</b></div>
+          <div><span>字幕</span><b>${m.sub}</b></div>
+          <div><span>直链渠道</span><b>${m.route}</b></div>
+          </div></div>
+        </section>
+        <section class="shelf"><h2>相关影片</h2><div class="wideGrid">${related.map(x => card(x, "wide")).join("")}</div></section>`;
+      updateFavorite($("#dFav"), m.id);
+      if ($("#season")) {
+        $("#season").value = season;
+        $("#season").onchange = e => { state.season = Number(e.target.value); detail(m); $("#season").focus({ preventScroll: true }) };
+      }
+      $("#watched").onclick = () => {
+        watchedNow ? watched.delete(m.id) : watched.add(m.id);
+        detail(m); $("#watched").focus({ preventScroll: true });
+        toast(watchedNow ? "已标记为未看" : "已标记为看过");
+      };
+      $("#audioOptions").onclick = () => showMediaDialog(m, true);
+      $("#moreOptions").onclick = () => showMediaDialog(m, false);
+    }
+    function showMediaDialog(m, audio) {
+      $("#preferences").hidden = $("#connection").hidden = true;
+      $("#dialogTitle").textContent = audio ? "播放选项" : m.title;
+      const pane = $("#mediaPane"); pane.hidden = false;
+      pane.innerHTML = audio ? mediaOptions(m) : `<button class="menuItem" data-play="${m.id}" data-reset>${icon("replay")}从头播放</button><p>${m.codec} · ${m.audio}</p><p>${m.route} · ${m.ua}</p>`;
+      dialog.showModal();
+    }
+    document.addEventListener("change", e => {
+      if (!e.target.matches("[data-track]")) return;
+      const id = e.target.closest("#player") ? playing.m.id : state.id;
+      (tracks[id] ??= {})[e.target.dataset.track] = e.target.value;
+      if (playing?.m.id === id) updateStats();
+    });
+
+    function renderHistory() {
+      const all = HIST_IDS.map(byId);
+      const watching = all.filter(m => !watched.has(m.id) && m.prog > 0 && m.prog < 100);
+      const done = all.filter(m => watched.has(m.id) || m.prog === 100);
+      const list = state.histFilter === "watching" ? watching : state.histFilter === "done" ? done : all;
+      $("#history").innerHTML = `
+        <div class="histHead">
+          <div class="segment">
+            <button data-hf="all" aria-pressed="${state.histFilter === "all"}">全部</button>
+            <button data-hf="watching" aria-pressed="${state.histFilter === "watching"}">观看中</button>
+            <button data-hf="done" aria-pressed="${state.histFilter === "done"}">已看完</button>
+          </div>
+          <span class="shelfNote">${list.length} 条记录 · 与 Emby 同步</span>
+        </div>
+        <div class="histList">${list.length ? list.map(m => `
+          <button class="historyRow" data-play="${m.id}">
+            <span class="historyThumb"><img src="${m.still}" alt="">${progress(m.prog)}</span>
+            <span class="hMain"><b>${m.title}</b><small>${m.ep || m.genre} · ${m.pos} / ${m.dur}</small></span>
+            <span class="hSrc">${m.codec}<small>${m.route}</small></span>
+            <time>${m.lastPlayed}</time>
+            <span class="rowPlay">${icon("play")}</span>
+          </button>`).join("") : `<div class="empty">${icon("history")}暂无匹配记录</div>`}</div>`;
+    }
+
+    function render() {
+      $("#toast").hidden = true;
+      renderNav();
+      const view = state.id ? "detail" : state.page === "首页" ? "home" : state.page === "播放记录" ? "history" : "library";
+      document.body.classList.toggle("inDetail", view === "detail");
+      $$(".view").forEach(v => v.hidden = v.id !== view);
+      $$("nav button").forEach(el => active(el, el.dataset.page === state.page));
+      $("#backBtn").disabled = !past.length;
+      $("#forwardBtn").disabled = !future.length;
+      renderHeaderTitle();
+      if ($("#searchInput").value !== state.query) $("#searchInput").value = state.query;
+      if (view === "home") home();
+      if (view === "library") library();
+      if (view === "history") renderHistory();
+      if (view === "detail") detail(byId(state.id));
+      else document.documentElement.style.setProperty("--photo", `url("${byId(HERO_IDS[heroIndex]).still}")`);
+      window.scrollTo(0, state.y);
+    }
+    function snapshot() { return { ...state, y: scrollY } }
+    function go(page, overrides = {}) {
+      document.body.classList.remove("drawer");
+      if (page !== state.page || state.id || overrides.id) { past.push(snapshot()); future.length = 0 }
+      state = { ...defaultPage, page, ...overrides };
+      render();
+    }
+    function travel(from, to) { if (!from.length) return; to.push(snapshot()); state = from.pop(); render() }
+    $("#backBtn").onclick = () => travel(past, future);
+    $("#forwardBtn").onclick = () => travel(future, past);
+    $("#libSort").onchange = e => { state.sort = e.target.value; library() };
+    $("#libGenre").onchange = e => { state.genre = e.target.value; library() };
+    $("#libReset").onclick = () => { state.quality = "all"; state.status = "all"; state.genre = "all"; state.query = ""; $("#searchInput").value = ""; library() };
+    $("#searchInput").oninput = e => {
+      const query = e.target.value;
+      if (query) { if (state.id && state.page === "搜索结果") travel(past, future); go("搜索结果", { query }) }
+      else if (state.page === "搜索结果") travel(past, future);
+    };
+    document.addEventListener("click", e => {
+      const playEl = e.target.closest("[data-play]");
+      if (playEl) {
+        e.stopPropagation(); e.preventDefault();
+        startPlay(playEl.dataset.play, "reset" in playEl.dataset, playEl.dataset.episode); return;
+      }
+      const favEl = e.target.closest("[data-fav]");
+      if (favEl) {
+        e.stopPropagation(); e.preventDefault();
+        const id = favEl.dataset.fav;
+        favorites.has(id) ? favorites.delete(id) : favorites.add(id);
+        updateFavorite(favEl, id); renderNav();
+        if (!$("#library").hidden && state.page === "我的收藏") library();
+        toast(favorites.has(id) ? "已添加到我的收藏" : "已取消收藏"); return;
+      }
+      const watchEl = e.target.closest("[data-watch]");
+      if (watchEl) {
+        e.stopPropagation(); e.preventDefault();
+        const id = watchEl.dataset.watch;
+        watched.has(id) ? watched.delete(id) : watched.add(id);
+        toast(watched.has(id) ? "已标记为看过" : "已标记为未看");
+        state.y = scrollY; render(); return;
+      }
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const data = btn.dataset;
+      if (data.page) go(data.page);
+      if (data.gotoGenre) go("全部片库", { genre: data.gotoGenre });
+      if (data.open) go(state.page, { id: data.open });
+      if (data.q) { state.quality = data.q; library() }
+      if (data.st) { state.status = data.st; library() }
+      if (data.vmode) { state.vmode = data.vmode; library() }
+      if (data.hf) { state.histFilter = data.hf; renderHistory() }
+      if ("toggle" in data) document.body.classList.toggle(smallScreen.matches ? "drawer" : "collapsed");
+    });
+
+    /* Playback simulation */
+    const player = $("#player"), menu = $("#playerMenu"), stats = $("#mpvStatsOverlay");
+    const parseTime = text => text.split(":").reduce((sum, x) => sum * 60 + Number(x), 0);
+    const clock = s => [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s % 60)].slice(s >= 3600 ? 0 : 1).map(x => String(x).padStart(2, "0")).join(":");
+    let playing, timer, notifyTimer, idleTimer, returnFocus, speed = 1;
+    function toast(text) { clearTimeout(notifyTimer); $("#toast").textContent = text; $("#toast").hidden = false; notifyTimer = setTimeout(() => $("#toast").hidden = true, 1650) }
+    function updateTime() {
+      const { at, length } = playing;
+      $("#capTime").textContent = $("#elapsed").textContent = clock(at);
+      $("#remaining").textContent = "−" + clock(length - at);
+      for (const control of [$("#scrub"), $("#oscSeek")]) {
+        control.value = Math.floor(at); control.style.setProperty("--fill", 100 * at / length + "%");
+        control.setAttribute("aria-valuetext", clock(at));
+      }
+    }
+    function updatePlayer() {
+      updateTime();
+      for (const el of [$("#capPlayBtn"), $("#oscPlayToggle")]) {
+        el.title = playing.paused ? "继续播放" : "暂停";
+        el.innerHTML = icon(playing.paused ? "play" : "pause");
+      }
+    }
+    function updateStats() {
+      const m = playing.m;
+      stats.innerHTML = [["播放内核", "mpv · vo=gpu-next"], ["视频编码", m.codec], ...Object.keys(trackOptions(m)).map(k => [k, choice(m, k)]), ["直链路由", m.route], ["速度", speed + "×"]].map(([k, v]) => `<div><span>${k}</span>${v}</div>`).join("");
+    }
+    function savePlayback() {
+      if (!playing) return;
+      const { m, at, length, episode, part } = playing;
+      m.prog = at === length ? 100 : Math.min(99, Math.ceil(at / length * 100));
+      m.pos = clock(at); m.rem = "剩余 " + Math.ceil((length - at) / 60) + " 分钟";
+      if (m === orbit) {
+        if (state.id === m.id) state.season = Math.floor(episode / 4) + 1;
+        part.position = at; part.prog = m.prog; m.current = episode;
+        m.ep = part.code.replace(/0(\d)/g, "$1").replace("E", " E");
+        m.epShort = "第 " + (episode < 4 ? 1 : 2) + " 季 · 第 " + (episode % 4 + 1) + " 集";
+        m.epTitle = part.title;
+      }
+      m.lastPlayed = "刚刚";
+      if (at === length) watched.add(m.id);
+      const prev = HIST_IDS.indexOf(m.id); if (prev >= 0) HIST_IDS.splice(prev, 1); HIST_IDS.unshift(m.id);
+    }
+    function showPlayer(full) {
+      clearTimeout(idleTimer); closeMenu();
+      if (full && player.hidden) returnFocus = document.activeElement;
+      if (!full && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      document.body.classList.remove("drawer");
+      player.hidden = !full; stats.hidden = true; status($("#oscStatsToggleBtn"), false);
+      $("#mpvCapWrap").hidden = full || !playing;
+      document.body.classList.toggle("cinema", full);
+      for (const el of $$("main,.sidebar,.veil")) el.inert = full;
+      if (full) { player.focus({ preventScroll: true }); wake() }
+      else if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    }
+    function stop() { clearInterval(timer); savePlayback(); playing = null; showPlayer(false); state.y = scrollY; render() }
+    function startPlay(id, reset = false, ep, full = true) {
+      if (dialog.open) dialog.close();
+      clearInterval(timer); savePlayback();
+      const m = byId(id), episode = Number(ep ?? m.current ?? 0), part = parts(m)[episode];
+      const length = parseInt(part?.dur || m.dur) * 60;
+      let at = m === orbit ? part.position ?? 0 : parseTime(m.pos);
+      if (reset || at >= length || (ep == null && watched.has(id))) at = 0;
+      playing = { m, episode, part, length, at, paused: false }; watched.delete(id);
+      $("#frame").src = $("#capThumb").src = part?.img || m.still;
+      $("#capTitle").textContent = [m.title, part?.code].filter(Boolean).join(" · ");
+      $("#pTitle").innerHTML = m.title + (part ? `<small>${part.code}　${part.title}</small>` : "");
+      $("#scrub").max = $("#oscSeek").max = length; $("#capDur").textContent = clock(length);
+      $("#capNextBtn").title = $("#pNext").title = episode + 1 < parts(m).length ? "下一集" : "下一部";
+      showPlayer(full); updatePlayer(); updateStats();
+      timer = setInterval(() => {
+        if (playing.paused) return;
+        playing.at = Math.min(length, playing.at + speed * .5);
+        if (playing.at === length) { if (episode + 1 < parts(m).length && $("#autoNext").checked) next(); else stop() }
+        else updateTime();
+      }, 500);
+    }
+    function next() {
+      const { m, episode } = playing;
+      if (episode + 1 < parts(m).length) startPlay(m.id, false, episode + 1, !player.hidden);
+      else startPlay(MEDIA[(MEDIA.indexOf(m) + 1) % MEDIA.length].id, false, null, !player.hidden);
+    }
+    function pause() { playing.paused = !playing.paused; updatePlayer(); wake() }
+    function seek(n) { playing.at = Math.max(0, Math.min(playing.length, n)); updateTime(); wake() }
+    function wake() {
+      clearTimeout(idleTimer); player.classList.remove("idle");
+      if (!player.hidden && !playing.paused && menu.hidden && stats.hidden) {
+        idleTimer = setTimeout(() => { if (!$("#transport").matches(":hover") && !$(".pTop").matches(":hover")) player.classList.add("idle") }, 3000);
+      }
+    }
+    function closeMenu() { menu.hidden = true; menu.replaceChildren(); for (const b of $$(".pOptions button,#oscFullscreenBtn")) status(b, false) }
+    function openMenu(btn, title, content) { const hide = btn.getAttribute("aria-pressed") === "true"; closeMenu(); if (!hide) { menu.innerHTML = `<h3>${title}</h3>${content}`; menu.hidden = false; status(btn, true) } wake() }
+    function menuChoice(label, key, value, selected) { return `<button data-${key}="${value}">${label}${selected ? icon("check") : ""}</button>` }
+    $("#oscTrackBtn").onclick = e => openMenu(e.currentTarget, "音轨与字幕", mediaOptions(playing.m));
+    $("#oscSpeedBtn").onclick = e => openMenu(e.currentTarget, "播放速度", [.5, .75, 1, 1.25, 1.5, 2].map(x => menuChoice(x + "×", "rate", x, x === speed)).join(""));
+    $("#queueBtn").onclick = e => { const { m, episode } = playing; const list = parts(m); openMenu(e.currentTarget, list.length ? m.title : "播放列表", list.length ? list.map((p, i) => menuChoice(p.code + "　" + p.title, "part", i, i === episode)).join("") : MEDIA.map(item => menuChoice(item.title, "item", item.id, item === m)).join("")) };
+    menu.onclick = e => { const btn = e.target.closest("button"); if (!btn) return; const { rate, part, item } = btn.dataset; if (rate) { speed = Number(rate); $("#oscSpeedBtn").textContent = speed + "×"; updateStats() } if (part != null) startPlay(playing.m.id, false, part); if (item) startPlay(item); closeMenu(); wake() };
+    $("#oscStatsToggleBtn").onclick = () => { closeMenu(); stats.hidden = !stats.hidden; status($("#oscStatsToggleBtn"), !stats.hidden); wake() };
+    const volume = $("#volume"); let previousVolume = 75;
+    volume.oninput = () => { volume.style.setProperty("--fill", volume.value + "%"); $("#mute").innerHTML = icon(volume.valueAsNumber ? "volume" : "mute"); $("#mute").title = volume.valueAsNumber ? "静音" : "取消静音"; if (volume.valueAsNumber) previousVolume = volume.valueAsNumber };
+    volume.oninput();
+    $("#mute").onclick = () => { volume.value = volume.valueAsNumber ? 0 : previousVolume; volume.oninput() };
+    player.onwheel = e => { if (e.target.closest("#playerMenu,#mpvStatsOverlay")) return; e.preventDefault(); volume.value = volume.valueAsNumber - Math.sign(e.deltaY) * 5; volume.oninput(); wake() };
+    async function fullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await player.requestFullscreen() } catch { openMenu($("#oscFullscreenBtn"), "无法进入全屏", "当前窗口不支持全屏。") } }
+    document.onfullscreenchange = () => { $("#oscFullscreenBtn").innerHTML = icon(document.fullscreenElement ? "shrink" : "expand"); $("#oscFullscreenBtn").title = document.fullscreenElement ? "退出全屏" : "全屏 (F)" };
+    $("#oscFullscreenBtn").onclick = $("#frame").ondblclick = fullscreen;
+    $("#frame").onclick = () => { closeMenu(); wake() };
+    player.onpointermove = player.onpointerdown = player.onfocusin = wake;
+    $("#mini").onclick = () => { savePlayback(); showPlayer(false); state.y = scrollY; render() };
+    $("#openFull").onclick = () => showPlayer(true);
+    $("#capPlayBtn").onclick = $("#oscPlayToggle").onclick = pause;
+    $("#scrub").oninput = $("#oscSeek").oninput = e => seek(e.target.valueAsNumber);
+    $("#capNextBtn").onclick = $("#pNext").onclick = next;
+    $("#capStopBtn").onclick = $("#oscBackBtn").onclick = stop;
+    $("#rewind").onclick = () => seek(playing.at - 10);
+    $("#skip").onclick = () => seek(playing.at + 10);
+    function playerKeys(e) {
+      wake();
+      if (e.key === "Escape") { if (!menu.hidden) closeMenu(); else if (!stats.hidden) $("#oscStatsToggleBtn").click(); else if (!document.fullscreenElement) stop(); return }
+      if (e.target.matches("select") || (e.target.matches("input") && e.key !== " ") || e.ctrlKey || e.metaKey || e.altKey) return;
+      const action = { " ": pause, arrowright: () => seek(playing.at + 10), arrowleft: () => seek(playing.at - 10), f: fullscreen, i: () => $("#oscStatsToggleBtn").click(), m: () => $("#mute").click() }[e.key.toLowerCase()];
+      if (typeof action === "function") { e.preventDefault(); action() }
+    }
+    $("#refresh").onclick = () => { if (!reduce.matches) $("#refresh svg").animate([{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], 350); state.y = scrollY; render(); toast("片库已刷新") };
+
+    const dialog = $("dialog"); dialog.setAttribute("aria-labelledby", "dialogTitle");
+    $("#dialogBody").innerHTML = `
+      <div id="preferences">
+        <label>自动连播下一集<input type="checkbox" id="autoNext" checked></label>
+        <label>玻璃通透度<input type="range" id="clarity" min="0" max="100" value="72"><output for="clarity">72%</output></label>
+        <label>减少透明度<input type="checkbox" id="opaque"></label>
+        <label>首页布局<select id="layout"><option value="A">全景精选</option><option value="B">图文并排</option><option value="C">片库优先</option></select></label>
+        <a href="./classic.html#settings" target="_blank">网络、字幕与内核设置 ↗</a>
+      </div>
+      <div id="mediaPane" hidden></div>
+      <div id="connection">
+        <label>服务器<span>家庭 NAS · 已连接</span></label>
+        <label>挂载方式<span>OpenList 302 · RaiDrive</span></label>
+        <label>自定义请求头<span>百度 / 夸克 UA</span></label>
+        <label>播放内核<span>mpv · vo=gpu-next</span></label>
+        <a href="./classic.html#auth" target="_blank">管理服务器 ↗</a>
+      </div>`;
+    const clarity = $("#clarity"), reducedGlass = matchMedia("(prefers-reduced-transparency: reduce)");
+    function syncGlass() {
+      const solid = $("#opaque").checked || reducedGlass.matches;
+      document.body.classList.toggle("opaque", solid); clarity.disabled = solid;
+      document.documentElement.style.setProperty("--clarity", clarity.valueAsNumber / 100);
+      $("output[for=clarity]").value = solid ? "关闭" : clarity.value + "%";
+    }
+    $("#opaque").onchange = clarity.oninput = syncGlass;
+    reducedGlass.addEventListener("change", syncGlass); syncGlass();
+    function showPanel(settings) {
+      $("#mediaPane").hidden = true; $("#preferences").hidden = !settings; $("#connection").hidden = settings;
+      $("#dialogTitle").textContent = settings ? "设置与外观" : "连接信息"; dialog.showModal();
+    }
+    $("#settings").onclick = () => showPanel(true);
+    $("#server").onclick = () => showPanel(false);
+    $(".close").onclick = () => dialog.close();
+    dialog.onclick = e => { if (e.target === dialog && !e.target.matches(":hover")) dialog.close() };
+    addEventListener("scroll", () => document.body.classList.toggle("scrolled", scrollY > 4), { passive: true });
+    function updateSearchHint() { $("#searchInput").placeholder = innerWidth < 460 ? "搜索" : "搜索片名、演员" }
+    updateSearchHint(); addEventListener("resize", updateSearchHint);
+
+    const layouts = ["A", "B", "C"]; $("#layout").value = layouts.includes(variant) ? variant : initialLayout;
+    function changeLayout(key) {
+      const url = new URL(location.href); url.searchParams.set("variant", key); history.replaceState(null, "", url);
+      document.body.dataset.variant = key; $("#layout").value = key;
+      if ($(".compare")) $(".compare span").textContent = key + " · " + $("#layout").selectedOptions[0].text;
+      if (!$("#home").hidden) home();
+    }
+    $("#layout").onchange = e => changeLayout(e.target.value);
+    function cycle(dir) { changeLayout(layouts[($("#layout").selectedIndex + 3 + dir) % 3]) }
+    if (layouts.includes(variant)) {
+      document.body.insertAdjacentHTML("beforeend", `<div class="compare"><button class="iconBtn" title="上一种布局">${icon("left")}</button><span></span><button class="iconBtn" title="下一种布局">${icon("right")}</button><button class="iconBtn" title="隐藏对比栏">${icon("close")}</button></div>`);
+      $$(".compare button").forEach((btn, i) => btn.onclick = () => i === 2 ? $(".compare").remove() : cycle(i ? 1 : -1));
+      changeLayout(variant);
+    }
+    addEventListener("keydown", e => {
+      if (dialog.open) return; if (!player.hidden) return playerKeys(e);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#searchInput").focus(); $("#searchInput").select(); return }
+      if (e.target.closest("input,textarea,select,[contenteditable]")) { if (e.key === "Escape" && !e.target.value) e.target.blur(); return }
+      if (e.key === "Escape") { if (document.body.classList.contains("drawer")) document.body.classList.remove("drawer"); else travel(past, future) }
+      if ((e.key === "Enter" || e.key === " ") && e.target.matches("[role=button]")) { e.preventDefault(); e.target.click(); return }
+      if (e.key === " " && playing && !e.target.closest("button")) { e.preventDefault(); $("#capPlayBtn").click() }
+      if (e.altKey || e.metaKey || e.ctrlKey || $("#home").hidden) return;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { if (e.target.closest("#moviesGrid")) return; const dir = e.key === "ArrowLeft" ? -1 : 1; if ($(".compare")) cycle(dir); else if (document.body.dataset.variant !== "C") slide(heroIndex + dir) }
+    });
+    render();
+    const preview = new URLSearchParams(location.search);
+    const film = preview.get("detail") || preview.get("play");
+    if (MEDIA.some(m => m.id === film)) { go("首页", { id: film }); if (preview.has("play")) startPlay(film) }
+  </script>
+</body>
+</html>

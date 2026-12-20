@@ -1,0 +1,38 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { Desktop, Operations, Result } from '../shared/types'
+
+function call<K extends keyof Operations>(key: K) {
+  return async (...args: Parameters<Operations[K]>): Promise<Awaited<ReturnType<Operations[K]>>> => {
+    const result: Result<Awaited<ReturnType<Operations[K]>>> = await ipcRenderer.invoke(
+      'app:' + key,
+      ...args,
+    )
+    if (!result.ok) throw new Error(result.error)
+    return result.value
+  }
+}
+const desktop: Desktop = {
+  session: call('session'),
+  probe: call('probe'),
+  login: call('login'),
+  select: call('select'),
+  remove: call('remove'),
+  browse: call('browse'),
+  detail: call('detail'),
+  episodes: call('episodes'),
+  setPlayed: call('setPlayed'),
+  image: call('image'),
+  play: call('play'),
+  local: call('local'),
+  control: call('control'),
+  playerWindow: call('playerWindow'),
+  window: call('window'),
+  subscribe(fn) {
+    const listener = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
+    ipcRenderer.on('playback', listener)
+    return () => {
+      ipcRenderer.removeListener('playback', listener)
+    }
+  },
+}
+contextBridge.exposeInMainWorld('desktop', desktop)

@@ -1,0 +1,95 @@
+import { z } from 'zod'
+
+export class UserError extends Error {}
+export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/)
+export const endpoint = z.object({
+  url: z.string().trim().max(2048),
+  userAgent: z
+    .string()
+    .trim()
+    .regex(/^[ -~]{0,512}$/),
+  referer: z.union([
+    z.literal(''),
+    z
+      .url({ protocol: /^https?$/ })
+      .regex(/^[!-~]+$/)
+      .max(2048),
+  ]),
+})
+export const login = endpoint.extend({
+  username: z.string().trim().min(1).max(256),
+  password: z.string().max(4096),
+})
+export const browse = z.object({
+  library: z.union([z.literal(''), id]),
+  search: z.string().trim().max(128),
+  offset: z.int().min(0),
+})
+export const playInput = z.union([
+  id,
+  z.object({ id, fromStart: z.boolean().optional() }),
+])
+export const episodesInput = z.object({
+  seriesId: id,
+  seasonId: id,
+})
+export const setPlayedInput = z.object({
+  id,
+  played: z.boolean(),
+})
+export const control = z.union([
+  z.object({ action: z.enum(['pause', 'stop', 'fullscreen', 'audio', 'subtitle', 'mute', 'focus']) }),
+  z.object({ action: z.literal('seek'), time: z.number().finite().min(0) }),
+  z.object({ action: z.literal('seekBy'), delta: z.number().finite().min(-3600).max(3600) }),
+  z.object({ action: z.literal('volume'), value: z.number().finite().min(0).max(150) }),
+  z.object({ action: z.literal('speed'), value: z.number().finite().min(0.25).max(4) }),
+  z.object({ action: z.literal('setAudio'), id: z.int().min(1) }),
+  z.object({ action: z.literal('setSubtitle'), id: z.int().min(0) }),
+])
+export const playerWindowCommand = z.union([
+  z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'wake']) }),
+  z.object({ action: z.literal('pin'), pinned: z.boolean() }),
+  z.object({
+    action: z.literal('drag'),
+    dx: z.number().finite().min(-4000).max(4000),
+    dy: z.number().finite().min(-4000).max(4000),
+  }),
+])
+export const ticks = (time: number) => Math.round(time * 10_000_000)
+export const seconds = (n = 0) => n / 10_000_000
+
+export function normalize(value: string) {
+  const url = URL.parse(value.trim())
+  if (
+    !url ||
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new UserError('请填写完整的 HTTP 或 HTTPS 服务器地址，可包含 /emby 等子路径。')
+  return url.href.replace(/\/+$/, '')
+}
+
+export function mediaURL(base: string, path: string, token: string) {
+  const prefix = new URL(base)
+  const route = path.replace(/^\/+/, '')
+  const full =
+    /^https?:\/\//i.test(path) || path.startsWith('//')
+      ? new URL(path, base)
+      : new URL(
+          route.startsWith(prefix.pathname.slice(1) + '/')
+            ? prefix.origin + '/' + route
+            : base + '/' + route,
+        )
+  if (
+    full.origin !== prefix.origin ||
+    full.username ||
+    full.password ||
+    (prefix.pathname !== '/' && !full.pathname.startsWith(prefix.pathname + '/'))
+  )
+    throw new UserError('媒体地址超出服务器路径。')
+  full.searchParams.set('api_key', token)
+  return full.href
+}

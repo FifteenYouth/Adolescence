@@ -1,0 +1,3875 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adolescence — 桌面端影院原型</title>
+  <style>
+    :root {
+      --bg-canvas: #0B0D12;
+      --bg-elevated: #11141C;
+      --bg-card: #151822;
+      --bg-card-hover: #1C202E;
+      --bg-glass: rgba(20, 24, 34, 0.78);
+      --bg-glass-strong: rgba(18, 22, 31, 0.88);
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-specular: rgba(255, 255, 255, 0.14);
+      --text-1: #F4F6FA;
+      --text-2: #A6AFC4;
+      --text-3: #7A849D;
+      --play-bg: #F4F6FA;
+      --play-fg: #0B0D12;
+      --accent: #5B9BFF;
+      --accent-soft: rgba(91, 155, 255, 0.16);
+      --ok: #34D399;
+      --ok-soft: rgba(52, 211, 153, 0.14);
+      --warn: #EAB308;
+      --warn-soft: rgba(234, 179, 8, 0.14);
+      --err: #F87171;
+      --err-soft: rgba(248, 113, 113, 0.15);
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 16px;
+      --radius-pill: 9999px;
+      --font-ui: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+      --font-mono: "Cascadia Mono", "Consolas", "SFMono-Regular", monospace;
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-press: cubic-bezier(0.2, 0.8, 0.2, 1);
+      --topbar-h: 60px;
+      --container-max: 1680px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-1);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .num {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    /* Custom subtle dark scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 99px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.24);
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+
+    /* Icon helper */
+    .icon {
+      width: 16px;
+      height: 16px;
+      display: inline-block;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-sm { width: 14px; height: 14px; }
+    .icon-lg { width: 18px; height: 18px; }
+    .icon-fill { fill: currentColor; stroke: none; }
+
+    /* App Shell */
+    .app-root {
+      min-height: 100vh;
+      position: relative;
+      background: var(--bg-canvas);
+    }
+
+    /* Top Bar — pure gradient scrim, NO full-width backdrop blur */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--topbar-h);
+      z-index: 60;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 20px;
+      background: linear-gradient(180deg, rgba(11, 13, 18, 0.88) 0%, rgba(11, 13, 18, 0.42) 64%, rgba(11, 13, 18, 0) 100%);
+      pointer-events: none;
+      transition: background 240ms var(--ease-spring);
+    }
+    .topbar.solid-scrim {
+      background: linear-gradient(180deg, rgba(11, 13, 18, 0.96) 0%, rgba(11, 13, 18, 0.84) 76%, rgba(11, 13, 18, 0) 100%);
+    }
+    .topbar > * {
+      pointer-events: auto;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--text-1);
+      font-weight: 650;
+      font-size: 14.5px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      padding: 6px 4px;
+      transition: opacity 150ms ease;
+    }
+    .brand:hover { opacity: 0.88; }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: linear-gradient(145deg, #242B3D 0%, #141822 100%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      display: grid;
+      place-items: center;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+
+    .glass-pill {
+      background: var(--bg-glass);
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      border: 1px solid var(--border-hairline);
+      box-shadow: inset 0 1px 0 var(--border-specular), 0 8px 24px rgba(0, 0, 0, 0.28);
+    }
+
+    .server-chip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      color: var(--text-2);
+      white-space: nowrap;
+      max-width: 240px;
+      transition: border-color 180ms ease, color 180ms ease, transform 120ms var(--ease-press);
+    }
+    .server-chip:hover {
+      border-color: rgba(255, 255, 255, 0.18);
+      color: var(--text-1);
+    }
+    .server-chip:active { transform: scale(0.97); }
+    .server-chip-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+    }
+    .dot.warn {
+      background: var(--warn);
+      box-shadow: 0 0 8px rgba(234, 179, 8, 0.5);
+    }
+    .dot.err {
+      background: var(--err);
+      box-shadow: 0 0 8px rgba(248, 113, 113, 0.55);
+    }
+
+    .back-circle {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: var(--text-1);
+      transition: transform 140ms var(--ease-press), background 160ms ease, border-color 160ms ease;
+    }
+    .back-circle:hover {
+      background: rgba(34, 40, 56, 0.9);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    .back-circle:active { transform: scale(0.94); }
+
+    .back-context {
+      font-size: 13px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+
+    /* Segmented Nav Pill with moving thumb */
+    .seg-nav {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      height: 40px;
+      padding: 4px;
+      border-radius: var(--radius-pill);
+      gap: 2px;
+    }
+    .seg-thumb {
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      height: 32px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+      transition: transform 260ms var(--ease-spring), width 260ms var(--ease-spring);
+      pointer-events: none;
+    }
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      height: 32px;
+      padding: 0 20px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-2);
+      white-space: nowrap;
+      transition: color 180ms ease;
+    }
+    .seg-btn:hover { color: var(--text-1); }
+    .seg-btn.active {
+      color: var(--text-1);
+      font-weight: 600;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    .search-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 34px;
+      padding: 0 10px 0 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12.5px;
+      color: var(--text-2);
+      white-space: nowrap;
+      transition: color 160ms ease, border-color 160ms ease, transform 120ms var(--ease-press);
+    }
+    .search-trigger:hover {
+      color: var(--text-1);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    .search-trigger:active { transform: scale(0.97); }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1;
+      color: var(--text-2);
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: 5px;
+      padding: 3px 5px;
+    }
+
+    .win-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      margin-left: 4px;
+    }
+    .win-btn {
+      width: 30px;
+      height: 28px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      color: var(--text-2);
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .win-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-1);
+    }
+    .win-btn.close:hover {
+      background: rgba(232, 76, 65, 0.85);
+      color: #fff;
+    }
+
+    /* Server Quick-Switch Popover */
+    .popover-anchor {
+      position: relative;
+    }
+    .server-popover {
+      position: fixed;
+      top: 52px;
+      left: 146px;
+      width: 308px;
+      border-radius: var(--radius-lg);
+      padding: 10px;
+      z-index: 80;
+      display: none;
+      transform-origin: top left;
+    }
+    .server-popover.open {
+      display: block;
+      animation: popIn 180ms var(--ease-spring);
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(-6px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .pop-head {
+      padding: 4px 8px 8px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-3);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pop-item {
+      width: 100%;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      text-align: left;
+      transition: background 140ms ease;
+    }
+    .pop-item:hover { background: rgba(255, 255, 255, 0.06); }
+    .pop-item.active { background: rgba(91, 155, 255, 0.12); }
+    .pop-item-main { flex: 1; min-width: 0; }
+    .pop-item-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pop-item-sub {
+      margin-top: 2px;
+      font-size: 11.5px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pop-divider {
+      height: 1px;
+      background: var(--border-hairline);
+      margin: 8px 4px;
+    }
+    .pop-action {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      color: var(--text-1);
+      transition: background 140ms ease;
+    }
+    .pop-action:hover { background: rgba(255, 255, 255, 0.08); }
+
+    /* Non-blocking Alert Banner (302 / 403 error state) */
+    .alert-banner {
+      position: fixed;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 75;
+      min-width: 460px;
+      max-width: min(760px, calc(100vw - 40px));
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(38, 19, 22, 0.92);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(248, 113, 113, 0.34);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      display: none;
+      align-items: center;
+      gap: 12px;
+      animation: popIn 200ms var(--ease-spring);
+    }
+    .alert-banner.open { display: flex; }
+    .alert-banner-icon { color: var(--err); flex-shrink: 0; }
+    .alert-banner-text {
+      flex: 1;
+      min-width: 0;
+      font-size: 12.5px;
+      color: #FEE2E2;
+      line-height: 1.4;
+    }
+    .alert-banner-text strong {
+      font-weight: 650;
+      color: #fff;
+    }
+    .alert-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .btn-mini {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 550;
+      white-space: nowrap;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-1);
+      transition: background 140ms ease, transform 120ms var(--ease-press);
+    }
+    .btn-mini:hover { background: rgba(255, 255, 255, 0.15); }
+    .btn-mini:active { transform: scale(0.96); }
+    .btn-mini.primary {
+      background: var(--text-1);
+      color: var(--bg-canvas);
+      border-color: transparent;
+    }
+    .btn-mini.primary:hover { background: #fff; }
+
+    /* Views container */
+    .view {
+      display: none;
+      min-height: 100vh;
+      padding-bottom: 112px;
+    }
+    .view.active {
+      display: block;
+    }
+
+    /* Staggered initial entrance (only once on initial load) */
+    .boot-anim .stagger {
+      opacity: 0;
+      transform: translateY(10px);
+      animation: fadeUp 420ms var(--ease-spring) forwards;
+    }
+    .boot-anim .stagger-1 { animation-delay: 0ms; }
+    .boot-anim .stagger-2 { animation-delay: 55ms; }
+    .boot-anim .stagger-3 { animation-delay: 110ms; }
+    .boot-anim .stagger-4 { animation-delay: 165ms; }
+    @keyframes fadeUp {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Shared Buttons */
+    .btn-play {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 22px;
+      border-radius: var(--radius-pill);
+      background: var(--play-bg);
+      color: var(--play-fg);
+      font-size: 13.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+      transition: transform 140ms var(--ease-press), background 160ms ease, opacity 160ms ease;
+    }
+    .btn-play:hover { background: #FFFFFF; transform: translateY(-1px); }
+    .btn-play:active { transform: scale(0.97); }
+    .btn-play.loading {
+      background: #E5EBF7;
+      cursor: progress;
+    }
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid rgba(11, 13, 18, 0.22);
+      border-top-color: var(--bg-canvas);
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: var(--text-1);
+      font-size: 13.5px;
+      font-weight: 550;
+      white-space: nowrap;
+      transition: background 160ms ease, border-color 160ms ease, transform 140ms var(--ease-press);
+    }
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .btn-ghost:active { transform: scale(0.97); }
+    .btn-ghost.active-toggle {
+      background: var(--ok-soft);
+      border-color: rgba(52, 211, 153, 0.35);
+      color: var(--ok);
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      height: 21px;
+      padding: 0 7px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 550;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-1);
+      white-space: nowrap;
+    }
+    .badge-hdr {
+      color: #FDE047;
+      background: rgba(234, 179, 8, 0.14);
+      border-color: rgba(234, 179, 8, 0.32);
+    }
+    .badge-ok {
+      color: var(--ok);
+      background: var(--ok-soft);
+      border-color: rgba(52, 211, 153, 0.3);
+    }
+    .badge-blue {
+      color: #93C5FD;
+      background: var(--accent-soft);
+      border-color: rgba(91, 155, 255, 0.32);
+    }
+
+    /* =================== VIEW 1: HOME =================== */
+    .hero {
+      position: relative;
+      width: 100%;
+      height: clamp(380px, 56vh, 560px);
+      overflow: hidden;
+      background: #0D1017;
+    }
+    .hero-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 42%;
+      transition: opacity 420ms ease, transform 700ms var(--ease-spring);
+    }
+    .hero-scrim-left {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(11, 13, 18, 0.90) 0%, rgba(11, 13, 18, 0.62) 38%, rgba(11, 13, 18, 0.12) 72%, rgba(11, 13, 18, 0.08) 100%);
+    }
+    .hero-scrim-bottom {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(11, 13, 18, 0.25) 0%, rgba(11, 13, 18, 0) 40%, rgba(11, 13, 18, 0.72) 82%, var(--bg-canvas) 100%);
+    }
+    .hero-inner {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: 72px 44px 36px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+    }
+    .hero-content {
+      max-width: 560px;
+    }
+    .hero-badges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .hero-title {
+      margin: 0 0 8px;
+      font-size: clamp(30px, 3vw, 42px);
+      font-weight: 700;
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      color: var(--text-1);
+    }
+    .hero-sub {
+      margin: 0 0 14px;
+      font-size: 14px;
+      line-height: 1.55;
+      color: rgba(244, 246, 250, 0.80);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .hero-progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      max-width: 390px;
+    }
+    .progress-track {
+      flex: 1;
+      height: 3px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--accent);
+      transition: width 300ms ease;
+    }
+    .hero-progress-label {
+      font-size: 12px;
+      color: rgba(244, 246, 250, 0.82);
+      white-space: nowrap;
+    }
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .hero-dots {
+      position: absolute;
+      right: 44px;
+      bottom: 36px;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .hero-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.34);
+      transition: width 240ms var(--ease-spring), background 200ms ease;
+    }
+    .hero-dot:hover { background: rgba(255, 255, 255, 0.65); }
+    .hero-dot.active {
+      width: 24px;
+      background: var(--text-1);
+    }
+
+    /* Content Sections */
+    .section {
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: 20px 44px 0;
+    }
+    .section + .section {
+      margin-top: 22px;
+    }
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .section-title {
+      margin: 0;
+      font-size: 18.5px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      color: var(--text-1);
+    }
+    .section-link {
+      font-size: 12.5px;
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: color 150ms ease;
+    }
+    .section-link:hover { color: var(--text-1); }
+
+    /* Continue Watching 4-col 16:9 row */
+    .cw-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .cw-card {
+      text-align: left;
+      display: block;
+      width: 100%;
+      transition: transform 200ms var(--ease-spring);
+    }
+    .cw-card:hover { transform: translateY(-3px); }
+    .cw-thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      transition: border-color 180ms ease, box-shadow 200ms ease;
+    }
+    .cw-card:hover .cw-thumb-wrap {
+      border-color: rgba(255, 255, 255, 0.28);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+    }
+    .cw-thumb {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 320ms var(--ease-spring);
+    }
+    .cw-card:hover .cw-thumb { transform: scale(1.03); }
+    .cw-play-hover {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(11, 13, 18, 0.28);
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+    .cw-card:hover .cw-play-hover { opacity: 1; }
+    .cw-play-circle {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(244, 246, 250, 0.94);
+      color: var(--bg-canvas);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+    }
+    .cw-progress-bar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.22);
+    }
+    .cw-progress-fill {
+      height: 100%;
+      background: var(--accent);
+    }
+    .cw-meta {
+      padding-top: 8px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .cw-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-1);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cw-sub {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Poster Grid (solid cards for 60fps Windows scrolling) */
+    .poster-row {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .poster-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+      gap: 22px;
+    }
+    .poster-card {
+      text-align: left;
+      width: 100%;
+      display: block;
+      transition: transform 200ms var(--ease-spring);
+    }
+    .poster-card:hover { transform: translateY(-4px); }
+    .poster-frame {
+      position: relative;
+      aspect-ratio: 2 / 3;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      transition: border-color 180ms ease, box-shadow 200ms ease;
+    }
+    .poster-card:hover .poster-frame {
+      border-color: rgba(255, 255, 255, 0.34);
+      box-shadow: 0 14px 32px rgba(0, 0, 0, 0.48);
+    }
+    .poster-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 320ms var(--ease-spring);
+    }
+    .poster-card:hover .poster-img { transform: scale(1.03); }
+    .poster-watched {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(11, 13, 18, 0.78);
+      border: 1px solid rgba(52, 211, 153, 0.5);
+      color: var(--ok);
+      display: grid;
+      place-items: center;
+    }
+    .poster-title {
+      margin-top: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-1);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .poster-year {
+      margin-top: 1px;
+      font-size: 12px;
+      color: var(--text-3);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    /* =================== VIEW 2: LIBRARY =================== */
+    .lib-wrap {
+      max-width: var(--container-max);
+      margin: 0 auto;
+      padding: 76px 44px 0;
+    }
+    .lib-sticky-bar {
+      position: sticky;
+      top: var(--topbar-h);
+      z-index: 40;
+      background: var(--bg-canvas);
+      padding: 12px 0 16px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .tab-strip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      background: #131620;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-pill);
+      padding: 3px;
+      gap: 2px;
+    }
+    .tab-thumb {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      height: 30px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: transform 250ms var(--ease-spring), width 250ms var(--ease-spring);
+      pointer-events: none;
+    }
+    .tab-btn {
+      position: relative;
+      z-index: 1;
+      height: 30px;
+      padding: 0 15px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      color: var(--text-2);
+      white-space: nowrap;
+      transition: color 150ms ease;
+    }
+    .tab-btn:hover { color: var(--text-1); }
+    .tab-btn.active {
+      color: var(--text-1);
+      font-weight: 600;
+    }
+    .lib-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .select-pill {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-1);
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .select-pill option {
+      background: #151822;
+      color: var(--text-1);
+    }
+    .lib-count {
+      font-size: 12.5px;
+      color: var(--text-3);
+      padding-left: 6px;
+      white-space: nowrap;
+    }
+
+    /* =================== VIEW 3: DETAIL =================== */
+    .detail-backdrop {
+      position: relative;
+      overflow: hidden;
+      min-height: 460px;
+    }
+    .detail-bg-img {
+      position: absolute;
+      inset: -40px;
+      width: calc(100% + 80px);
+      height: calc(100% + 80px);
+      object-fit: cover;
+      filter: blur(26px) saturate(128%) brightness(0.62);
+      transform: scale(1.06);
+      pointer-events: none;
+    }
+    .detail-bg-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(11, 13, 18, 0.22) 0%, rgba(11, 13, 18, 0.56) 62%, var(--bg-canvas) 100%);
+      pointer-events: none;
+    }
+    .detail-hero {
+      position: relative;
+      z-index: 2;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 96px 44px 36px;
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 36px;
+      align-items: start;
+    }
+    .detail-poster {
+      width: 220px;
+      aspect-ratio: 2 / 3;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 24px 56px rgba(0, 0, 0, 0.56);
+      background: var(--bg-card);
+    }
+    .detail-poster img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .detail-title {
+      margin: 0;
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+    }
+    .detail-orig {
+      margin-top: 4px;
+      font-size: 13px;
+      color: var(--text-2);
+      letter-spacing: 0.04em;
+    }
+    .detail-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .detail-rating {
+      color: #FDE047;
+      font-weight: 650;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .detail-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 14px;
+    }
+    .detail-selectors {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 18px;
+    }
+    .selector-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .selector-label {
+      font-size: 11px;
+      color: var(--text-3);
+      padding-left: 4px;
+    }
+    .selector-pill {
+      appearance: none;
+      -webkit-appearance: none;
+      height: 36px;
+      padding: 0 34px 0 14px;
+      border-radius: var(--radius-pill);
+      background-color: rgba(20, 24, 34, 0.72);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23A6AFC4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 12px center;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-1);
+      font-size: 12.5px;
+      min-width: 170px;
+      cursor: pointer;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+    .selector-pill:hover {
+      border-color: rgba(255, 255, 255, 0.24);
+      background-color: rgba(28, 33, 46, 0.85);
+    }
+    .selector-pill option { background: #151822; }
+    .detail-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 22px;
+    }
+    .detail-overview {
+      margin: 16px 0 0;
+      max-width: 660px;
+      font-size: 14px;
+      line-height: 1.68;
+      color: rgba(244, 246, 250, 0.84);
+    }
+
+    .detail-body {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 8px 44px 0;
+    }
+    .episode-list {
+      margin-top: 16px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .ep-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 11px;
+      overflow: hidden;
+      text-align: left;
+      transition: transform 180ms var(--ease-spring), border-color 180ms ease;
+    }
+    .ep-card:hover {
+      transform: translateY(-3px);
+      border-color: rgba(255, 255, 255, 0.26);
+    }
+    .ep-thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      background: #0F121A;
+    }
+    .ep-thumb-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .ep-body {
+      padding: 10px 12px 12px;
+    }
+    .ep-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .ep-dur {
+      font-size: 11.5px;
+      color: var(--text-3);
+      flex-shrink: 0;
+    }
+    .ep-desc {
+      margin-top: 4px;
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--text-2);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .cast-row {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 14px;
+    }
+    .cast-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 6px 4px;
+    }
+    .cast-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 650;
+      color: #F4F6FA;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .cast-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .cast-role {
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    /* =================== VIEW 4: SPOTLIGHT SEARCH =================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: rgba(6, 8, 12, 0.62);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 11vh;
+    }
+    .modal-backdrop.open {
+      display: flex;
+      animation: fadeIn 160ms ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .spotlight {
+      width: min(640px, calc(100vw - 32px));
+      border-radius: 18px;
+      background: rgba(20, 24, 34, 0.90);
+      backdrop-filter: blur(26px) saturate(145%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 28px 72px rgba(0, 0, 0, 0.65);
+      overflow: hidden;
+      animation: popIn 200ms var(--ease-spring);
+    }
+    .spot-input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .spot-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      font-size: 15.5px;
+      color: var(--text-1);
+    }
+    .spot-input:focus-visible {
+      outline: none;
+    }
+    .spot-input::placeholder { color: var(--text-3); }
+    .spot-results {
+      max-height: 410px;
+      overflow-y: auto;
+      padding: 10px 10px 24px;
+      mask-image: linear-gradient(180deg, #000 0%, #000 88%, transparent 100%);
+      -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 88%, transparent 100%);
+    }
+    .spot-group-label {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 10px 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-3);
+    }
+    .spot-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      text-align: left;
+      transition: background 120ms ease;
+    }
+    .spot-row:hover, .spot-row.selected {
+      background: rgba(91, 155, 255, 0.16);
+    }
+    .spot-thumb {
+      width: 34px;
+      height: 50px;
+      border-radius: 5px;
+      object-fit: cover;
+      background: var(--bg-card);
+      flex-shrink: 0;
+    }
+    .spot-thumb.wide {
+      width: 64px;
+      height: 36px;
+    }
+    .spot-row-main { flex: 1; min-width: 0; }
+    .spot-row-title { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
+    .spot-row-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+    .spot-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 16px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: 11.5px;
+      color: var(--text-3);
+    }
+
+    /* =================== VIEW 5: AUTH / SERVERS =================== */
+    .auth-view {
+      position: relative;
+      min-height: 100vh;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 68px 24px 48px;
+      overflow: hidden;
+    }
+    .auth-view.active { display: flex; }
+    .auth-bg {
+      position: absolute;
+      inset: -30px;
+      width: calc(100% + 60px);
+      height: calc(100% + 60px);
+      object-fit: cover;
+      filter: blur(36px) brightness(0.32) saturate(110%);
+      pointer-events: none;
+    }
+    .auth-card {
+      position: relative;
+      z-index: 2;
+      width: 760px;
+      max-width: calc(100vw - 40px);
+      border-radius: 20px;
+      display: grid;
+      grid-template-columns: 240px 1fr;
+      overflow: hidden;
+      background: rgba(18, 22, 31, 0.86);
+      backdrop-filter: blur(24px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 32px 80px rgba(0, 0, 0, 0.62);
+    }
+    .auth-sidebar {
+      background: rgba(11, 13, 18, 0.45);
+      border-right: 1px solid var(--border-hairline);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+    }
+    .auth-side-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-3);
+      padding: 0 8px 12px;
+    }
+    .server-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .srv-card {
+      width: 100%;
+      padding: 10px;
+      border-radius: 11px;
+      text-align: left;
+      border: 1px solid transparent;
+      transition: background 150ms ease, border-color 150ms ease;
+    }
+    .srv-card:hover { background: rgba(255, 255, 255, 0.05); }
+    .srv-card.active {
+      background: rgba(91, 155, 255, 0.12);
+      border-color: rgba(91, 155, 255, 0.34);
+    }
+    .srv-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .srv-card-sub {
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: var(--text-2);
+      display: flex;
+      justify-content: space-between;
+    }
+    .auth-form-pane {
+      padding: 26px 28px;
+    }
+    .auth-title {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .auth-desc {
+      margin: 4px 0 20px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field.span-2 { grid-column: span 2; }
+    .field label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-2);
+    }
+    .input {
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 9px;
+      background: rgba(11, 13, 18, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text-1);
+      font-size: 13px;
+      transition: border-color 150ms ease;
+    }
+    .input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .adv-toggle {
+      margin-top: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 550;
+      color: var(--text-2);
+      transition: color 140ms ease;
+    }
+    .adv-toggle:hover { color: var(--text-1); }
+    .adv-panel {
+      margin-top: 12px;
+      padding: 14px 2px 4px;
+      border-top: 1px solid var(--border-hairline);
+      display: none;
+    }
+    .adv-panel.open { display: block; }
+    .ua-presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .chip-btn {
+      height: 26px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      font-size: 11.5px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      color: var(--text-2);
+      transition: all 140ms ease;
+    }
+    .chip-btn:hover { color: var(--text-1); border-color: rgba(255, 255, 255, 0.22); }
+    .chip-btn.active {
+      background: var(--accent-soft);
+      border-color: rgba(91, 155, 255, 0.45);
+      color: #BFDBFE;
+    }
+    .test-feedback {
+      margin-top: 14px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+    }
+    .test-feedback.open { display: flex; }
+    .test-feedback.ok {
+      background: var(--ok-soft);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      color: #A7F3D0;
+    }
+    .test-feedback.err {
+      background: var(--err-soft);
+      border: 1px solid rgba(248, 113, 113, 0.3);
+      color: #FECACA;
+    }
+    .auth-footer {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Switch toggle */
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 0;
+    }
+    .switch-row + .switch-row {
+      border-top: 1px solid var(--border-hairline);
+    }
+    .switch-label {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-1);
+    }
+    .switch-desc {
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--text-2);
+    }
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 38px;
+      height: 22px;
+      border-radius: 99px;
+      background: #272D3C;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      flex-shrink: 0;
+      transition: background 180ms ease, border-color 180ms ease;
+    }
+    .switch::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      right: auto;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #CBD5E1;
+      transition: transform 200ms var(--ease-spring), background 180ms ease;
+    }
+    .switch.on {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .switch.on::after {
+      background: #FFFFFF;
+      transform: translateX(16px);
+    }
+
+    /* =================== VIEW 6: SETTINGS =================== */
+    .settings-wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 88px 36px 0;
+      display: grid;
+      grid-template-columns: 220px 1fr;
+      gap: 32px;
+      align-items: start;
+    }
+    .settings-nav {
+      position: sticky;
+      top: 88px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .settings-nav-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      color: var(--text-2);
+      text-align: left;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .settings-nav-item:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-1);
+    }
+    .settings-nav-item.active {
+      background: rgba(255, 255, 255, 0.10);
+      color: var(--text-1);
+      font-weight: 600;
+    }
+    .settings-pane { display: none; }
+    .settings-pane.active { display: block; }
+    .settings-heading {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .settings-subhead {
+      margin: 0 0 20px;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .settings-group {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 4px 18px;
+      margin-bottom: 18px;
+    }
+    .sub-preview-box {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border-hairline);
+      background: #0D1017;
+      margin-bottom: 16px;
+    }
+    .sub-preview-box::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.52);
+      pointer-events: none;
+    }
+    .sub-preview-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: brightness(0.72);
+      display: block;
+    }
+    .sub-preview-text-wrap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 10%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 0 24px;
+      text-align: center;
+      pointer-events: none;
+    }
+    .sub-preview-line {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 5px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .range-row {
+      display: grid;
+      grid-template-columns: 120px 1fr 56px;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 0;
+    }
+    .range-row + .range-row { border-top: 1px solid var(--border-hairline); }
+    input[type="range"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* =================== VIEW 7: MPV OSC PREVIEW =================== */
+    .osc-view {
+      position: fixed;
+      inset: 0;
+      z-index: 70;
+      background: #050608;
+      display: none;
+    }
+    .osc-view.active { display: block; }
+    .osc-video-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .osc-top {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 20px 26px 48px;
+      background: linear-gradient(180deg, rgba(5, 6, 8, 0.85) 0%, rgba(5, 6, 8, 0) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .osc-top-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .osc-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-1);
+    }
+    .osc-bottom-wrap {
+      position: absolute;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%);
+      width: min(860px, calc(100vw - 48px));
+    }
+    .osc-bar {
+      padding: 14px 20px 12px;
+      border-radius: 18px;
+      background: rgba(16, 19, 27, 0.80);
+      backdrop-filter: blur(22px) saturate(140%);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 18px 48px rgba(0, 0, 0, 0.6);
+    }
+    .osc-seek-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .osc-range {
+      flex: 1;
+      height: 5px;
+      accent-color: var(--accent);
+    }
+    .osc-time {
+      font-size: 12px;
+      color: var(--text-2);
+      min-width: 58px;
+    }
+    .osc-controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .osc-btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .osc-icon-btn {
+      height: 34px;
+      min-width: 34px;
+      padding: 0 9px;
+      border-radius: 9px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      color: var(--text-1);
+      font-size: 12.5px;
+      transition: background 140ms ease;
+    }
+    .osc-icon-btn:hover { background: rgba(255, 255, 255, 0.12); }
+    .osc-play-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--text-1);
+      color: var(--bg-canvas);
+      display: grid;
+      place-items: center;
+    }
+    .osc-play-btn:hover { background: #fff; }
+
+    /* mpv stats.lua overlay */
+    .mpv-stats {
+      position: absolute;
+      top: 86px;
+      left: 26px;
+      width: 360px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: rgba(9, 11, 16, 0.80);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.65;
+      color: #D8E0F0;
+      display: none;
+    }
+    .mpv-stats.open { display: block; }
+    .mpv-stats-head {
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .mpv-stats-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .mpv-stats-k { color: var(--text-3); }
+
+    /* Track drawer inside OSC */
+    .osc-drawer {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 12px);
+      width: 310px;
+      padding: 14px;
+      border-radius: 14px;
+      background: rgba(16, 19, 27, 0.90);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: none;
+    }
+    .osc-drawer.open { display: block; animation: popIn 180ms var(--ease-spring); }
+    .osc-drawer-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-3);
+      margin: 6px 0 6px;
+    }
+    .osc-drawer-opt {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      text-align: left;
+      font-size: 12.5px;
+      color: var(--text-2);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .osc-drawer-opt:hover { background: rgba(255, 255, 255, 0.08); color: var(--text-1); }
+    .osc-drawer-opt.active { background: var(--accent-soft); color: #BFDBFE; }
+
+    /* =================== FLOATING MPV CAPSULE =================== */
+    .mpv-capsule-wrap {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translate(-50%, 96px);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 65;
+      transition: transform 320ms var(--ease-spring), opacity 240ms ease;
+    }
+    .mpv-capsule-wrap.open {
+      transform: translate(-50%, 0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .mpv-capsule-wrap.collapsed {
+      left: auto;
+      right: 22px;
+      transform: translate(0, 0);
+    }
+    .mpv-capsule {
+      width: 560px;
+      max-width: calc(100vw - 32px);
+      height: 60px;
+      padding: 8px 10px 8px 8px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      box-shadow: inset 0 1px 0 var(--border-specular), 0 18px 44px rgba(0, 0, 0, 0.72);
+    }
+    .mpv-capsule.warn-state {
+      border-color: rgba(234, 179, 8, 0.45);
+      background: rgba(34, 28, 16, 0.88);
+    }
+    .cap-thumb {
+      width: 68px;
+      height: 42px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #0D1017;
+      flex-shrink: 0;
+    }
+    .cap-info {
+      flex: 1;
+      min-width: 0;
+    }
+    .cap-title-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-1);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cap-sub-row {
+      margin-top: 3px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text-2);
+    }
+    .cap-progress {
+      flex: 1;
+      height: 3px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.18);
+      overflow: hidden;
+    }
+    .cap-progress-fill {
+      height: 100%;
+      background: var(--accent);
+    }
+    .cap-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .cap-btn {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: var(--text-2);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+      transition: background 140ms ease, color 140ms ease;
+    }
+    .cap-btn:hover { background: rgba(255, 255, 255, 0.11); color: var(--text-1); }
+    .cap-btn.danger:hover { background: rgba(248, 113, 113, 0.18); color: #FCA5A5; }
+    .cap-btn.warn {
+      background: var(--warn-soft);
+      color: #FDE047;
+    }
+
+    .mpv-mini-pill {
+      height: 40px;
+      padding: 0 14px;
+      border-radius: var(--radius-pill);
+      display: none;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-1);
+      white-space: nowrap;
+    }
+    .mpv-capsule-wrap.collapsed .mpv-capsule { display: none; }
+    .mpv-capsule-wrap.collapsed .mpv-mini-pill { display: inline-flex; }
+
+    /* Sync Failure Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      z-index: 88;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(22, 26, 36, 0.94);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--text-1);
+      animation: popIn 180ms var(--ease-spring);
+    }
+    .toast.open { display: flex; }
+    .toast.err {
+      background: rgba(40, 18, 22, 0.94);
+      border-color: rgba(248, 113, 113, 0.36);
+    }
+    .toast.ok {
+      border-color: rgba(52, 211, 153, 0.36);
+    }
+
+    /* Responsive tweaks for 1280x720 */
+    @media (max-width: 1320px) {
+      .hero-inner, .section, .lib-wrap, .detail-hero, .detail-body {
+        padding-left: 28px;
+        padding-right: 28px;
+      }
+      .hero-dots { right: 28px; }
+      .auth-card { width: 700px; grid-template-columns: 220px 1fr; }
+      .cw-grid { gap: 14px; }
+      .poster-row { gap: 14px; }
+      .server-popover { left: 132px; }
+      .server-chip { max-width: 196px; }
+    }
+
+    @media (max-width: 1100px) {
+      .cw-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .poster-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .episode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .detail-hero { grid-template-columns: 180px 1fr; }
+      .detail-poster { width: 180px; }
+      .settings-wrap { grid-template-columns: 180px 1fr; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="boot-anim">
+  <div class="app-root">
+    <!-- TOP BAR (pure scrim, blur only on floating pills) -->
+    <header class="topbar" id="topbar">
+      <div class="topbar-left" id="topbarLeft">
+        <button class="brand" id="brandBtn" title="返回首页">
+          <span class="brand-mark">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" style="color:#F4F6FA">
+              <polygon points="9 6 19 12 9 18 9 6" fill="currentColor" stroke="none"></polygon>
+            </svg>
+          </span>
+          <span>Adolescence</span>
+        </button>
+
+        <button class="server-chip glass-pill" id="serverChipBtn" aria-expanded="false" aria-controls="serverPopover">
+          <span class="dot" id="serverDot"></span>
+          <span class="server-chip-text" id="serverChipText">家庭 NAS · 302</span>
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+      </div>
+
+      <div class="topbar-left" id="topbarBack" style="display:none">
+        <button class="back-circle glass-pill" id="backBtn" aria-label="返回上一页">
+          <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+        <span class="back-context" id="backContext">影片详情</span>
+      </div>
+
+      <nav class="seg-nav glass-pill" id="mainSegNav" aria-label="主导航">
+        <span class="seg-thumb" id="mainSegThumb"></span>
+        <button class="seg-btn active" data-route="home">首页</button>
+        <button class="seg-btn" data-route="library">片库</button>
+        <button class="seg-btn" data-route="settings">设置</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button class="search-trigger glass-pill" id="searchOpenBtn" aria-label="打开全局搜索">
+          <svg class="icon icon-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line></svg>
+          <span>搜索</span>
+          <span class="kbd">Ctrl K</span>
+        </button>
+        <div class="win-controls" aria-label="窗口控制">
+          <button class="win-btn" title="最小化" aria-label="最小化">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="12" x2="18" y2="12"></line></svg>
+          </button>
+          <button class="win-btn" title="最大化" aria-label="最大化">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>
+          </button>
+          <button class="win-btn close" title="关闭" aria-label="关闭">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Server Quick Switch Popover -->
+    <div class="server-popover glass-pill" id="serverPopover" role="menu">
+      <div class="pop-head">
+        <span>已连接节点</span>
+        <span class="mono" style="color:var(--ok)">302 就绪</span>
+      </div>
+      <div id="popoverServerList"></div>
+      <div class="pop-divider"></div>
+      <button class="pop-action" id="manageServersBtn">
+        <span>管理服务器与登录…</span>
+        <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      </button>
+    </div>
+
+    <!-- Non-blocking Error Banner (302 / UA 403) -->
+    <div class="alert-banner" id="errorBanner" role="alert">
+      <svg class="icon icon-lg alert-banner-icon" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+      <div class="alert-banner-text" id="errorBannerText">
+        <strong>403 Forbidden</strong> · 百度网盘直链 User-Agent 校验失败，请检查当前服务器请求头配置。
+      </div>
+      <div class="alert-actions">
+        <button class="btn-mini primary" id="errRetryBtn">重新解析</button>
+        <button class="btn-mini" id="errFixUaBtn">检查 UA 设置</button>
+        <button class="btn-mini" id="errDismissBtn" aria-label="关闭提示">关闭</button>
+      </div>
+    </div>
+
+    <!-- ==================== VIEW 1: HOME ==================== -->
+    <main class="view active" id="view-home">
+      <section class="hero stagger stagger-1" id="heroSection">
+        <img class="hero-img" id="heroImg" src="./assets/still-orbit.jpg" alt="苍穹观测窗" />
+        <div class="hero-scrim-left"></div>
+        <div class="hero-scrim-bottom"></div>
+        <div class="hero-inner">
+          <div class="hero-content">
+            <div class="hero-badges" id="heroBadges"></div>
+            <h1 class="hero-title" id="heroTitle">苍穹观测窗</h1>
+            <p class="hero-sub" id="heroSub"></p>
+            <div class="hero-progress-wrap">
+              <div class="progress-track"><div class="progress-fill" id="heroProgressFill" style="width:70%"></div></div>
+              <span class="hero-progress-label num" id="heroProgressLabel">剩余 16 分钟 · S02E04</span>
+            </div>
+            <div class="hero-actions">
+              <button class="btn-play" id="heroPlayBtn">
+                <svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <span id="heroPlayLabel">继续播放 S02E04</span>
+              </button>
+              <button class="btn-ghost" id="heroDetailBtn">查看详情</button>
+            </div>
+          </div>
+        </div>
+        <div class="hero-dots" id="heroDots"></div>
+      </section>
+
+      <section class="section stagger stagger-2">
+        <div class="section-head">
+          <h2 class="section-title">继续观看</h2>
+          <button class="section-link" id="cwSeeAllBtn">
+            <span>前往片库</span>
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+        <div class="cw-grid" id="cwGrid"></div>
+      </section>
+
+      <section class="section stagger stagger-3">
+        <div class="section-head">
+          <h2 class="section-title">最新入库 · 电影与精选</h2>
+          <button class="section-link" data-lib-jump="电影">
+            <span>全部电影</span>
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+        <div class="poster-row" id="latestMoviesRow"></div>
+      </section>
+
+      <section class="section stagger stagger-4">
+        <div class="section-head">
+          <h2 class="section-title">剧集与纪录片</h2>
+          <button class="section-link" data-lib-jump="剧集">
+            <span>浏览全部</span>
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+        <div class="poster-row" id="latestSeriesRow"></div>
+      </section>
+    </main>
+
+    <!-- ==================== VIEW 2: LIBRARY ==================== -->
+    <main class="view" id="view-library">
+      <div class="lib-wrap">
+        <div class="lib-sticky-bar">
+          <div class="tab-strip" id="libTabStrip" role="tablist" aria-label="媒体库分类">
+            <span class="tab-thumb" id="libTabThumb"></span>
+            <button class="tab-btn active" data-lib="全部">全部</button>
+            <button class="tab-btn" data-lib="电影">电影</button>
+            <button class="tab-btn" data-lib="剧集">剧集</button>
+            <button class="tab-btn" data-lib="动画">动画</button>
+            <button class="tab-btn" data-lib="纪录片">纪录片</button>
+          </div>
+          <div class="lib-controls">
+            <select class="select-pill" id="libQualityFilter" aria-label="画质筛选">
+              <option value="all">全部画质</option>
+              <option value="4K">仅 4K</option>
+              <option value="DV">杜比视界</option>
+            </select>
+            <select class="select-pill" id="libSortSelect" aria-label="排序方式">
+              <option value="added">最近入库</option>
+              <option value="rating">评分最高</option>
+              <option value="year">发行年份</option>
+            </select>
+            <span class="lib-count num" id="libCount">10 部影片</span>
+          </div>
+        </div>
+        <div class="poster-grid" id="libraryGrid"></div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 3: DETAIL ==================== -->
+    <main class="view" id="view-detail">
+      <div class="detail-backdrop">
+        <img class="detail-bg-img" id="detailBgImg" src="./assets/still-orbit.jpg" alt="" />
+        <div class="detail-bg-scrim"></div>
+        <div class="detail-hero">
+          <div class="detail-poster">
+            <img id="detailPosterImg" src="./assets/poster-4.jpg" alt="" />
+          </div>
+          <div>
+            <h1 class="detail-title" id="detailTitle">苍穹观测窗</h1>
+            <div class="detail-orig mono" id="detailOrig">ORBITAL CUPOLA · 2024</div>
+            <div class="detail-stats" id="detailStats"></div>
+            <div class="detail-badges" id="detailBadges"></div>
+            <p class="detail-overview" id="detailOverview"></p>
+            <div class="detail-selectors">
+              <div class="selector-field">
+                <span class="selector-label">媒体版本</span>
+                <select class="selector-pill" id="detailVersionSelect">
+                  <option>2160p Remux · HEVC 10-bit</option>
+                  <option>1080p WebDL · H.264</option>
+                </select>
+              </div>
+              <div class="selector-field">
+                <span class="selector-label">音轨</span>
+                <select class="selector-pill" id="detailAudioSelect">
+                  <option>英语原声 · TrueHD Atmos</option>
+                  <option>国语配音 · AAC 5.1</option>
+                </select>
+              </div>
+              <div class="selector-field">
+                <span class="selector-label">字幕轨</span>
+                <select class="selector-pill" id="detailSubSelect">
+                  <option>简繁特效 · 外挂 ASS</option>
+                  <option>简体中文 · 内封 SRT</option>
+                  <option>关闭字幕</option>
+                </select>
+              </div>
+            </div>
+            <div class="detail-actions">
+              <button class="btn-play" id="detailPlayBtn">
+                <svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                <span id="detailPlayLabel">通过 mpv 播放</span>
+              </button>
+              <button class="btn-ghost" id="detailWatchedBtn">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                <span id="detailWatchedLabel">标记已看</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-body">
+        <div id="detailEpisodesSection">
+          <div class="section-head">
+            <div class="tab-strip" id="seasonTabStrip" role="tablist" aria-label="分季">
+              <span class="tab-thumb" id="seasonTabThumb"></span>
+              <button class="tab-btn active" data-season="1">第 1 季</button>
+              <button class="tab-btn" data-season="2">第 2 季</button>
+            </div>
+            <span class="mono" style="font-size:12px;color:var(--text-3)">OpenList · 302 直链</span>
+          </div>
+          <div class="episode-list" id="detailEpisodeList"></div>
+        </div>
+
+        <div style="margin-top:34px">
+          <div class="section-head">
+            <h2 class="section-title">演职人员</h2>
+          </div>
+          <div class="cast-row" id="detailCastRow"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 5: AUTH / SERVERS ==================== -->
+    <main class="auth-view" id="view-auth">
+      <img class="auth-bg" src="./assets/still-nordic.jpg" alt="" />
+      <div class="auth-card">
+        <aside class="auth-sidebar">
+          <div class="auth-side-title">Emby 服务器节点</div>
+          <div class="server-list" id="authServerList"></div>
+          <div style="margin-top:12px">
+            <button class="btn-ghost" style="width:100%;height:34px;font-size:12.5px;justify-content:center" id="authBackHomeBtn">返回影库</button>
+          </div>
+        </aside>
+        <section class="auth-form-pane">
+          <h1 class="auth-title" id="authFormTitle">连接 Emby 服务器</h1>
+          <p class="auth-desc">配置地址、反代子路径与网盘直链请求头，凭据经 Windows DPAPI 加密保存。</p>
+          <div class="form-grid">
+            <div class="field span-2">
+              <label for="srvUrlInput">服务器地址</label>
+              <input class="input mono" id="srvUrlInput" value="https://media.home.internal/emby" />
+            </div>
+            <div class="field">
+              <label for="srvUserInput">用户名</label>
+              <input class="input" id="srvUserInput" value="linzhou" />
+            </div>
+            <div class="field">
+              <label for="srvPassInput">密码</label>
+              <input class="input" id="srvPassInput" type="password" value="••••••••••" />
+            </div>
+          </div>
+
+          <button class="adv-toggle" id="advToggleBtn" aria-expanded="true">
+            <svg class="icon icon-sm" id="advChevron" viewBox="0 0 24 24" style="transform:rotate(90deg);transition:transform 160ms ease"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <span>高级网络与网盘 302 配置</span>
+          </button>
+
+          <div class="adv-panel open" id="advPanel">
+            <div class="form-grid">
+              <div class="field">
+                <label for="srvBasePath">反代子路径</label>
+                <input class="input mono" id="srvBasePath" value="/emby" placeholder="例如 /emby" />
+              </div>
+              <div class="field">
+                <label for="srvReferer">自定义 Referer</label>
+                <input class="input mono" id="srvReferer" placeholder="https://pan.baidu.com/" />
+              </div>
+              <div class="field span-2">
+                <label for="srvUaInput">自定义 User-Agent（透传至 mpv）</label>
+                <input class="input mono" id="srvUaInput" value="netdisk;P2SP;3.0.10.2" />
+                <div class="ua-presets" id="authUaPresets">
+                  <button class="chip-btn active" data-ua="netdisk;P2SP;3.0.10.2">百度网盘</button>
+                  <button class="chip-btn" data-ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuarkPC/2.1">夸克兼容</button>
+                  <button class="chip-btn" data-ua="Adolescence/1.0 (Windows NT 10.0)">默认标识</button>
+                </div>
+              </div>
+            </div>
+            <div class="switch-row" style="padding:10px 0 0;margin-top:8px">
+              <div>
+                <div class="switch-label" style="font-size:12.5px">允许局域网自签 HTTPS 证书</div>
+              </div>
+              <button class="switch" id="certSwitch" role="switch" aria-checked="false"></button>
+            </div>
+          </div>
+
+          <div class="test-feedback" id="testFeedback">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            <span id="testFeedbackText" class="mono"></span>
+          </div>
+
+          <div class="auth-footer">
+            <button class="btn-ghost" id="testConnBtn" style="height:38px;font-size:13px">测试连接</button>
+            <button class="btn-play" id="authLoginBtn" style="height:38px">登录并进入影库</button>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 6: SETTINGS ==================== -->
+    <main class="view" id="view-settings">
+      <div class="settings-wrap">
+        <aside class="settings-nav" id="settingsNav">
+          <button class="settings-nav-item active" data-spane="network">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><line x1="3" y1="12" x2="21" y2="12"></line><path d="M12 3a14.5 14.5 0 0 1 0 18 14.5 14.5 0 0 1 0-18z"></path></svg>
+            <span>网络与网盘 UA</span>
+          </button>
+          <button class="settings-nav-item" data-spane="mpv">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"></rect><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"></polygon></svg>
+            <span>mpv 播放内核</span>
+          </button>
+          <button class="settings-nav-item" data-spane="subtitle">
+            <svg class="icon" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="13" x2="12" y2="13"></line><line x1="15" y1="13" x2="18" y2="13"></line><line x1="6" y1="16" x2="16" y2="16"></line></svg>
+            <span>字幕外观</span>
+          </button>
+          <button class="settings-nav-item" data-spane="appearance">
+            <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span>外观与缓存</span>
+          </button>
+        </aside>
+
+        <div>
+          <!-- Network & UA -->
+          <section class="settings-pane active" id="spane-network">
+            <h1 class="settings-heading">网络与网盘 UA</h1>
+            <p class="settings-subhead">针对 OpenList + RaiDrive 挂载百度网盘 / 夸克网盘的 302 直链请求头配置，自动透传至 mpv。</p>
+            <div class="settings-group" style="padding:16px 18px">
+              <div class="field">
+                <label for="setUaInput">当前服务器 User-Agent</label>
+                <input class="input mono" id="setUaInput" value="netdisk;P2SP;3.0.10.2" />
+                <div class="ua-presets" id="setUaPresets" style="margin-top:8px">
+                  <button class="chip-btn active" data-ua="netdisk;P2SP;3.0.10.2">百度网盘 (pan.baidu.com)</button>
+                  <button class="chip-btn" data-ua="Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuarkPC/2.1">夸克兼容</button>
+                  <button class="chip-btn" data-ua="Adolescence/1.0 (Windows NT 10.0)">默认标识</button>
+                  <button class="chip-btn" data-ua="INVALID-UA-TEST" style="color:#FCA5A5">旧版不兼容 UA</button>
+                </div>
+              </div>
+              <div class="field" style="margin-top:14px">
+                <label for="setRefererInput">自定义 Referer（可选）</label>
+                <input class="input mono" id="setRefererInput" placeholder="https://pan.baidu.com/" />
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">302 失效后自动重拉 PlaybackInfo</div>
+                  <div class="switch-desc">长暂停导致直链返回 403 / 410 时自动获取新地址并续播至原进度。</div>
+                </div>
+                <button class="switch on" data-toggle="autoRenew"></button>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">拖拽进度条防抖（350 ms）</div>
+                  <div class="switch-desc">避免连续拖动触发网盘并发风控或频繁 403。</div>
+                </div>
+                <button class="switch on" data-toggle="seekDebounce"></button>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">模拟停止时回写 Emby 失败</div>
+                  <div class="switch-desc">用于检验网络中断时停止播放后的重试提示状态。</div>
+                </div>
+                <button class="switch" id="failSyncSwitch"></button>
+              </div>
+            </div>
+            <button class="btn-ghost" id="settingsOpenAuthBtn" style="height:36px;font-size:13px">前往多服务器管理页</button>
+          </section>
+
+          <!-- mpv Kernel -->
+          <section class="settings-pane" id="spane-mpv">
+            <h1 class="settings-heading">mpv 播放内核</h1>
+            <p class="settings-subhead">独立预编译 mpv 进程经 Windows Named Pipe JSON IPC 联动，直接开启 gpu-next 渲染管线。</p>
+            <div class="settings-group" style="padding:16px 18px">
+              <div class="field">
+                <label for="mpvPathInput">mpv.exe 路径</label>
+                <div style="display:flex;gap:8px">
+                  <input class="input mono" id="mpvPathInput" style="flex:1" value="D:\Codes\Adolensence\resources\mpv\mpv.exe" />
+                  <button class="btn-ghost" style="height:36px;font-size:12.5px" id="clearMpvPathBtn">清空</button>
+                  <button class="btn-ghost" style="height:36px;font-size:12.5px" id="restoreMpvPathBtn">恢复</button>
+                </div>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">硬件加速解码（hwdec）</div>
+                  <div class="switch-desc">优先使用 D3D11VA / NVDEC 降低 4K HEVC CPU 占用。</div>
+                </div>
+                <select class="select-pill" style="min-width:130px">
+                  <option>auto-safe</option>
+                  <option>d3d11va</option>
+                  <option>nvdec</option>
+                  <option>no（软解）</option>
+                </select>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">HDR 色调映射曲线（vo=gpu-next）</div>
+                  <div class="switch-desc">在 SDR 显示器上还原 HDR10 与杜比视界高光细节。</div>
+                </div>
+                <select class="select-pill" style="min-width:130px">
+                  <option>bt.2446a</option>
+                  <option>spline</option>
+                  <option>hable</option>
+                </select>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">网络缓存与 lavf 断线重连</div>
+                  <div class="switch-desc">启用 --cache=yes 与 reconnect=1，提升高延迟网盘稳健性。</div>
+                </div>
+                <button class="switch on" data-toggle="mpvReconnect"></button>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">观影期间阻止系统熄屏</div>
+                  <div class="switch-desc">联动 --stop-screensaver=yes 与系统防休眠锁。</div>
+                </div>
+                <button class="switch on" data-toggle="wakelock"></button>
+              </div>
+            </div>
+            <button class="btn-play" id="settingsOpenOscBtn" style="height:36px;font-size:13px">预览 mpv 极简 OSC 界面</button>
+          </section>
+
+          <!-- Subtitle Appearance -->
+          <section class="settings-pane" id="spane-subtitle">
+            <h1 class="settings-heading">字幕外观</h1>
+            <p class="settings-subhead">配置外挂 SRT 与内封纯文本字幕显示样式（ASS 特效字幕默认保留原始排版）。</p>
+            <div class="sub-preview-box">
+              <img src="./assets/still-kyoto.jpg" alt="字幕暗幕预览" />
+              <div class="sub-preview-text-wrap">
+                <span class="sub-preview-line" id="subPreviewZh">雨停之前，我们再坐一会儿吧。</span>
+                <span class="sub-preview-line" id="subPreviewEn" style="font-size:14px;opacity:0.9">Let's stay a little longer before the rain stops.</span>
+              </div>
+            </div>
+            <div class="settings-group">
+              <div class="range-row">
+                <span class="switch-label">字幕字号</span>
+                <input type="range" id="subSizeRange" min="16" max="34" value="22" />
+                <span class="mono" style="text-align:right;font-size:12.5px;color:var(--text-2)" id="subSizeVal">22 px</span>
+              </div>
+              <div class="range-row">
+                <span class="switch-label">描边粗细</span>
+                <input type="range" id="subStrokeRange" min="0" max="4" step="0.5" value="2" />
+                <span class="mono" style="text-align:right;font-size:12.5px;color:var(--text-2)" id="subStrokeVal">2.0 px</span>
+              </div>
+              <div class="range-row">
+                <span class="switch-label">底框透明度</span>
+                <input type="range" id="subBgRange" min="0" max="100" value="28" />
+                <span class="mono" style="text-align:right;font-size:12.5px;color:var(--text-2)" id="subBgVal">28%</span>
+              </div>
+              <div class="switch-row">
+                <span class="switch-label">字幕文字色彩</span>
+                <div class="ua-presets" style="margin:0" id="subColorBtns">
+                  <button class="chip-btn active" data-color="#F8FAFC">纯净白</button>
+                  <button class="chip-btn" data-color="#FDE68A">暖影黄</button>
+                  <button class="chip-btn" data-color="#CBD5E1">柔和灰</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Appearance & Cache -->
+          <section class="settings-pane" id="spane-appearance">
+            <h1 class="settings-heading">外观与缓存</h1>
+            <p class="settings-subhead">管理界面视觉密度与本地图片缓存目录（全部位于 D 盘数据区）。</p>
+            <div class="settings-group">
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">海报圆角与卡片动效</div>
+                  <div class="switch-desc">遵循系统「减少动态效果」选项自动降级过渡。</div>
+                </div>
+                <button class="switch on" data-toggle="motionFx"></button>
+              </div>
+              <div class="switch-row">
+                <div>
+                  <div class="switch-label">本地海报磁盘缓存</div>
+                  <div class="switch-desc mono" id="cacheSizeText">248.6 MB · maxWidth=400, quality=85</div>
+                </div>
+                <button class="btn-ghost" id="clearCacheBtn" style="height:34px;font-size:12.5px">清理缓存</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 7: MPV OSC PREVIEW ==================== -->
+    <div class="osc-view" id="view-osc" aria-label="mpv 极简 OSC 界面预览">
+      <img class="osc-video-img" id="oscVideoImg" src="./assets/still-orbit.jpg" alt="" />
+      <div class="osc-top">
+        <div class="osc-top-left">
+          <button class="back-circle glass-pill" id="oscBackBtn" aria-label="退出 OSC 预览">
+            <svg class="icon" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div>
+            <div class="osc-title" id="oscTitle">苍穹观测窗 · S02E04 越过静海</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span class="badge badge-hdr">4K · 杜比视界</span>
+          <span class="badge badge-ok">DirectPlay · gpu-next</span>
+          <button class="btn-mini" id="oscStatsToggleBtn" title="快捷键 I">统计信息 (I)</button>
+        </div>
+      </div>
+
+      <!-- mpv stats.lua overlay -->
+      <div class="mpv-stats" id="mpvStatsOverlay">
+        <div class="mpv-stats-head">
+          <span>mpv · stats.lua</span>
+          <span>vo=gpu-next</span>
+        </div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Video</span><span>HEVC Main 10 (3840×2160)</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">HWDec</span><span>d3d11va (active)</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">HDR / Tone</span><span>Dolby Vision P8 · bt.2446a</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Bitrate</span><span>24.8 Mbps · 23.976 fps</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Dropped</span><span>0 frames (0.0%)</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Audio</span><span>TrueHD Atmos 7.1 (48 kHz)</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Source</span><span>302 · OpenList Direct</span></div>
+        <div class="mpv-stats-row"><span class="mpv-stats-k">Cache</span><span>142 MB / 48.2 sec ahead</span></div>
+      </div>
+
+      <div class="osc-bottom-wrap">
+        <div class="osc-drawer" id="oscTrackDrawer">
+          <div class="osc-drawer-title">音轨</div>
+          <button class="osc-drawer-opt active" data-audio="英语原声 TrueHD Atmos"><span>英语原声 · TrueHD Atmos</span><span>●</span></button>
+          <button class="osc-drawer-opt" data-audio="国语配音 AAC 5.1"><span>国语配音 · AAC 5.1</span><span></span></button>
+          <div class="osc-drawer-title" style="margin-top:12px">字幕</div>
+          <button class="osc-drawer-opt active" data-sub="简繁特效 ASS"><span>简繁特效 · 外挂 ASS</span><span>●</span></button>
+          <button class="osc-drawer-opt" data-sub="简体中文 SRT"><span>简体中文 · 内封 SRT</span><span></span></button>
+          <button class="osc-drawer-opt" data-sub="关闭"><span>关闭字幕</span><span></span></button>
+        </div>
+        <div class="osc-bar">
+          <div class="osc-seek-row">
+            <span class="osc-time mono" id="oscCurrTime">00:38:14</span>
+            <input class="osc-range" type="range" id="oscSeekRange" min="0" max="3260" value="2294" />
+            <span class="osc-time mono" style="text-align:right" id="oscDurTime">00:54:20</span>
+          </div>
+          <div class="osc-controls-row">
+            <div class="osc-btn-group">
+              <button class="osc-play-btn" id="oscPlayToggle" aria-label="播放或暂停">
+                <svg class="icon icon-fill" id="oscPlayIcon" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>
+              </button>
+              <button class="osc-icon-btn" id="oscNextBtn" title="下一集">
+                <svg class="icon" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" stroke="none"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+              </button>
+              <button class="osc-icon-btn" aria-label="音量">
+                <svg class="icon" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.5 8.5a5 5 0 0 1 0 7"></path></svg>
+                <span class="mono" style="font-size:12px">82%</span>
+              </button>
+            </div>
+            <div class="osc-btn-group">
+              <button class="osc-icon-btn mono" id="oscSpeedBtn">1.0x</button>
+              <button class="osc-icon-btn" id="oscTrackBtn">
+                <svg class="icon icon-sm" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"></rect><line x1="6" y1="13" x2="12" y2="13"></line><line x1="6" y1="16" x2="16" y2="16"></line></svg>
+                <span>音轨 / 字幕</span>
+              </button>
+              <button class="osc-icon-btn" id="oscFullscreenBtn" aria-label="全屏">
+                <svg class="icon" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== SPOTLIGHT SEARCH MODAL ==================== -->
+    <div class="modal-backdrop" id="searchModal" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div class="spotlight">
+        <div class="spot-input-row">
+          <svg class="icon icon-lg" style="color:var(--text-2)" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="20" y1="20" x2="16.2" y2="16.2"></line></svg>
+          <input class="spot-input" id="spotInput" placeholder="搜索影片、剧集、单集或演职员…" autocomplete="off" />
+          <span class="kbd">ESC</span>
+        </div>
+        <div class="spot-results" id="spotResults"></div>
+        <div class="spot-foot">
+          <span>↑↓ 选择 · Enter 打开详情</span>
+          <span class="mono" id="spotTotal">10 条结果</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== FLOATING MPV CAPSULE ==================== -->
+    <div class="mpv-capsule-wrap" id="mpvCapsuleWrap">
+      <div class="mpv-capsule glass-pill" id="mpvCapsule">
+        <img class="cap-thumb" id="capThumb" src="./assets/still-orbit.jpg" alt="" />
+        <div class="cap-info">
+          <div class="cap-title-row">
+            <span class="dot" id="capDot"></span>
+            <span id="capTitle">苍穹观测窗 · S02E04</span>
+          </div>
+          <div class="cap-sub-row">
+            <span id="capStatusLabel" class="mono">mpv · 00:38:14</span>
+            <div class="cap-progress"><div class="cap-progress-fill" id="capProgFill" style="width:70%"></div></div>
+            <span id="capDurLabel" class="mono">00:54:20</span>
+          </div>
+        </div>
+        <div class="cap-actions" id="capActions">
+          <button class="cap-btn" id="capOscBtn" title="查看 OSC 画面">OSC</button>
+          <button class="cap-btn" id="capNextBtn" title="下一集">下一集</button>
+          <button class="cap-btn" id="capDisconnectBtn" title="测试 IPC 断连">断连</button>
+          <button class="cap-btn danger" id="capStopBtn" title="停止并回写进度">停止</button>
+          <button class="cap-btn" id="capCollapseBtn" title="收起至右下角" aria-label="收起放映胶囊">
+            <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>
+        </div>
+      </div>
+
+      <button class="mpv-mini-pill glass-pill" id="mpvExpandBtn" aria-label="展开放映胶囊">
+        <span class="dot" id="miniDot"></span>
+        <span class="mono" id="miniText">mpv · 38:14</span>
+      </button>
+    </div>
+
+    <!-- TOAST (Sync failure / status feedback) -->
+    <div class="toast" id="toast" role="status">
+      <span id="toastText">已同步播放进度</span>
+      <button class="btn-mini primary" id="toastActionBtn" style="display:none">重试回写</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const SERVERS = [
+        { id: "home-nas", name: "家庭 NAS · OpenList 302", url: "https://media.home.internal/emby", basePath: "/emby", latency: "28 ms", ua: "netdisk;P2SP;3.0.10.2", uaShort: "百度网盘 UA", status: "ok" },
+        { id: "quark-node", name: "夸克云盘直链服", url: "https://emby.quark-home.local", basePath: "", latency: "41 ms", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) QuarkPC/2.1", uaShort: "夸克兼容 UA", status: "ok" },
+        { id: "baidu-bak", name: "百度网盘挂载备用服", url: "https://bd-backup.internal/emby", basePath: "/emby", latency: "67 ms", ua: "netdisk;P2SP;3.0.10.2", uaShort: "百度网盘 UA", status: "ok" }
+      ];
+
+      const MEDIA = [
+        {
+          id: "orbit",
+          title: "苍穹观测窗",
+          orig: "ORBITAL CUPOLA",
+          type: "剧集",
+          year: 2024,
+          rating: 9.1,
+          duration: "54 分钟 / 集",
+          durationSec: 3260,
+          progressSec: 2294,
+          episodeCode: "S02E04",
+          episodeTitle: "越过静海",
+          still: "./assets/still-orbit.jpg",
+          poster: "./assets/poster-4.jpg",
+          badges: ["4K", "DV", "HEVC", "302 直链"],
+          quality: ["4K", "DV"],
+          watched: false,
+          overview: "近地轨道观察站失联第七十二小时，值守工程师林屿从穹顶舷窗捕获到周期性蓝移脉冲。推进剂告急之际，乘组必须重新校对航道。",
+          cast: [
+            { name: "陈屿", role: "饰 林屿", color: "#2D4263" },
+            { name: "周安琪", role: "饰 苏衡博士", color: "#443A59" },
+            { name: "陆沉", role: "饰 贺川", color: "#2B4A4A" },
+            { name: "高航", role: "饰 程拓", color: "#523B35" }
+          ]
+        },
+        {
+          id: "dune",
+          title: "日蚀沙原",
+          orig: "ECLIPSE OF DUNE",
+          type: "电影",
+          year: 2025,
+          rating: 8.8,
+          duration: "148 分钟",
+          durationSec: 8880,
+          progressSec: 3410,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-dune.jpg",
+          poster: "./assets/poster-1.jpg",
+          badges: ["4K", "HDR10", "TrueHD", "DirectPlay"],
+          quality: ["4K"],
+          watched: false,
+          overview: "百年一遇的日全蚀掠过琥珀色沙海，旧时代留下的地下气象站重启运转。独行的勘探员穿越无风裂谷，在沙暴合围之前寻回最后一枚气候信标。",
+          cast: [
+            { name: "沈牧", role: "饰 裴野", color: "#5B4631" },
+            { name: "林知意", role: "饰 温序", color: "#3D495C" },
+            { name: "宋泽", role: "饰 梁策", color: "#4A3A3A" }
+          ]
+        },
+        {
+          id: "neon",
+          title: "青石雨巷",
+          orig: "RAIN IN OLD ALLEY",
+          type: "电影",
+          year: 2023,
+          rating: 8.6,
+          duration: "118 分钟",
+          durationSec: 7080,
+          progressSec: 4620,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-neon.jpg",
+          poster: "./assets/poster-8.jpg",
+          badges: ["4K", "DV", "HEVC", "302 直链"],
+          quality: ["4K", "DV"],
+          watched: false,
+          overview: "连绵梅雨季的老城青石巷里，一家即将拆迁的暗房冲印店收到一卷没有署名日期的黑白胶片。三代街坊的旧事在潮湿灯光与底片显影液里逐渐浮现。",
+          cast: [
+            { name: "顾行舟", role: "饰 徐默", color: "#274147" },
+            { name: "许晚宁", role: "饰 叶禾", color: "#4B3B4F" },
+            { name: "方伯", role: "饰 老周", color: "#3F3D39" }
+          ]
+        },
+        {
+          id: "nordic",
+          title: "寒雾灯塔",
+          orig: "THE FJORD LIGHTHOUSE",
+          type: "剧集",
+          year: 2024,
+          rating: 8.9,
+          duration: "52 分钟 / 集",
+          durationSec: 3120,
+          progressSec: 1210,
+          episodeCode: "S01E03",
+          episodeTitle: "北岬雾钟",
+          still: "./assets/still-nordic.jpg",
+          poster: "./assets/poster-3.jpg",
+          badges: ["4K", "HDR10", "DTS-HD", "302 直链"],
+          quality: ["4K"],
+          watched: false,
+          overview: "蓝调时刻的北欧峡湾被厚重海雾封锁，停摆十余年的玄武岩灯塔突然在午夜重新亮起。年轻的气象记录员渡海登岛，却发现值班日志停留在三天前。",
+          cast: [
+            { name: "艾瑞克", role: "饰 亨利克", color: "#2E3D4B" },
+            { name: "芙蕾雅", role: "饰 索菲娅", color: "#414A54" },
+            { name: "马丁", role: "饰 尼尔斯", color: "#3B3745" }
+          ]
+        },
+        {
+          id: "kyoto",
+          title: "晚钟小站",
+          orig: "LAST BELL AT DUSK",
+          type: "动画",
+          year: 2024,
+          rating: 9.0,
+          duration: "24 分钟 / 集",
+          durationSec: 1440,
+          progressSec: 980,
+          episodeCode: "S01E08",
+          episodeTitle: "秋雨末班车",
+          still: "./assets/still-kyoto.jpg",
+          poster: "./assets/poster-10.jpg",
+          badges: ["1080p", "Hi10P", "ASS 特效", "DirectPlay"],
+          quality: [],
+          watched: false,
+          overview: "山间废弃支线每逢秋雨黄昏便会亮起暖色纸灯。返乡整理外公木工坊的少女，在站台重逢了同样停留在那年雨季的少年列车长。",
+          cast: [
+            { name: "早川凛", role: "配音 茜", color: "#4F3F34" },
+            { name: "藤井航", role: "配音 律", color: "#2F434A" }
+          ]
+        },
+        {
+          id: "noir",
+          title: "雨窗暗影",
+          orig: "WINDOW IN THE RAIN",
+          type: "电影",
+          year: 2023,
+          rating: 8.4,
+          duration: "126 分钟",
+          durationSec: 7560,
+          progressSec: 0,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-neon.jpg",
+          poster: "./assets/poster-2.jpg",
+          badges: ["4K", "HDR10", "EAC3"],
+          quality: ["4K"],
+          watched: true,
+          overview: "暴雨夜的旧公寓里，一盏始终未灭的台灯映出失踪证人的最后剪影。退役调查员顺着三年前的一张汇款回单，重新走入迷雾笼罩的港湾。",
+          cast: [
+            { name: "贺野", role: "饰 程砚", color: "#2C3B47" },
+            { name: "唐黎", role: "饰 阮宁", color: "#4B3A42" }
+          ]
+        },
+        {
+          id: "train",
+          title: "山峡夜行",
+          orig: "NIGHT VIADUCT",
+          type: "动画",
+          year: 2022,
+          rating: 8.7,
+          duration: "102 分钟",
+          durationSec: 6120,
+          progressSec: 0,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-kyoto.jpg",
+          poster: "./assets/poster-5.jpg",
+          badges: ["4K", "DV", "ASS 特效"],
+          quality: ["4K", "DV"],
+          watched: false,
+          overview: "穿越杉木深谷的老式单节列车只在蓝调黄昏发车，载着没来得及道别的旅人们驶过铁桥与河湾，在黎明前抵达记忆中的站台。",
+          cast: [
+            { name: "佐藤遥", role: "配音 晴", color: "#2D423A" },
+            { name: "白川澈", role: "配音 司", color: "#363D4E" }
+          ]
+        },
+        {
+          id: "alpine",
+          title: "孤峰黎明",
+          orig: "DAWN ON THE RIDGE",
+          type: "纪录片",
+          year: 2025,
+          rating: 9.2,
+          duration: "89 分钟",
+          durationSec: 5340,
+          progressSec: 0,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-alpine.jpg",
+          poster: "./assets/poster-6.jpg",
+          badges: ["4K", "HDR10", "DirectPlay"],
+          quality: ["4K"],
+          watched: false,
+          overview: "历时三年跟拍高海拔无氧攀登小队，记录暴风雪散去后花岗岩刀锋山脊上的第一缕日照金山，以及人与极端自然之间克制的敬畏。",
+          cast: [
+            { name: "赵明川", role: "导演 / 摄影", color: "#4C443B" },
+            { name: "阿旺", role: "高山向导", color: "#523535" }
+          ]
+        },
+        {
+          id: "concert",
+          title: "最后的独奏",
+          orig: "THE LAST RECITAL",
+          type: "电影",
+          year: 2024,
+          rating: 8.5,
+          duration: "114 分钟",
+          durationSec: 6840,
+          progressSec: 0,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-nordic.jpg",
+          poster: "./assets/poster-7.jpg",
+          badges: ["4K", "DV", "FLAC 5.1"],
+          quality: ["4K", "DV"],
+          watched: true,
+          overview: "在拥有百年历史的老剧院正式闭馆前夜，一位不再公开演出的钢琴家独自回到聚光灯下，为仅有的七位听众完成未尽的奏鸣曲。",
+          cast: [
+            { name: "林致远", role: "饰 顾声", color: "#4E3436" },
+            { name: "苏叶", role: "饰 沈音", color: "#423D4A" }
+          ]
+        },
+        {
+          id: "fjord-doc",
+          title: "北方静海志",
+          orig: "NOTES OF SILENT FJORD",
+          type: "纪录片",
+          year: 2023,
+          rating: 8.3,
+          duration: "56 分钟",
+          durationSec: 3360,
+          progressSec: 0,
+          episodeCode: "",
+          episodeTitle: "",
+          still: "./assets/still-nordic.jpg",
+          poster: "./assets/poster-9.jpg",
+          badges: ["4K", "HDR10", "DirectPlay"],
+          quality: ["4K"],
+          watched: false,
+          overview: "沿极圈海岸线走访十二座人口不足百人的冬季渔村，用长镜头记录冰封峡湾、旧木屋微光与漫长极夜里的日常声音。",
+          cast: [
+            { name: "陈北", role: "录音 / 剪辑", color: "#2D3C47" }
+          ]
+        }
+      ];
+
+      const HERO_SLIDES = ["orbit", "dune", "alpine"];
+      const CW_IDS = ["neon", "nordic", "kyoto", "dune"];
+      const LATEST_MOVIES = ["dune", "noir", "train", "alpine", "concert", "nordic"];
+      const LATEST_SERIES = ["orbit", "neon", "fjord-doc", "kyoto", "dune", "train"];
+
+      const EPISODES_BY_SEASON = {
+        1: [
+          { code: "S01E01", title: "未知呼唤", dur: "48 分钟", prog: 100, desc: "深空观测阵列首次录得来自轨道背面的周期性低频脉冲信号。", img: "./assets/ep-orbit-1.jpg" },
+          { code: "S01E02", title: "视界之外", dur: "45 分钟", prog: 100, desc: "乘组决定调整太阳翼倾角，进入通讯盲区进行十二小时静默测绘。", img: "./assets/ep-orbit-2.jpg" },
+          { code: "S01E03", title: "零点漂移", dur: "50 分钟", prog: 100, desc: "主陀螺仪读数出现细微偏差，舱内时间同步系统被迫切换备用基准。", img: "./assets/ep-orbit-3.jpg" },
+          { code: "S01E04", title: "沉寂回响", dur: "47 分钟", prog: 100, desc: "地面中继站恢复短促通话，却传回了一段不属于本次任务的日志。", img: "./assets/still-orbit.jpg" }
+        ],
+        2: [
+          { code: "S02E01", title: "晨昏线", dur: "51 分钟", prog: 100, desc: "新的补给舱比预定轨迹提前两天抵达外轨，却保持着完全静默。", img: "./assets/ep-orbit-2.jpg" },
+          { code: "S02E02", title: "冷光源", dur: "49 分钟", prog: 100, desc: "观测窗玻璃内侧凝结出规则霜纹，光学传感器锁定了新的坐标点。", img: "./assets/ep-orbit-1.jpg" },
+          { code: "S02E03", title: "雨季回传", dur: "53 分钟", prog: 100, desc: "解码后的旧磁带音频揭示了早期极地试验与当前脉冲信号的关联。", img: "./assets/ep-orbit-3.jpg" },
+          { code: "S02E04", title: "越过静海", dur: "54 分钟", prog: 70, desc: "推进剂余量逼近警戒线，林屿必须决定是即刻返航还是再绕飞一圈。", img: "./assets/still-orbit.jpg" }
+        ]
+      };
+
+      const state = {
+        route: "home",
+        prevRoute: "home",
+        heroIndex: 0,
+        activeServerId: "home-nas",
+        libFilter: "全部",
+        libQuality: "all",
+        libSort: "added",
+        detailId: "orbit",
+        detailSeason: 2,
+        searchSelectedIdx: 0,
+        activeUa: "netdisk;P2SP;3.0.10.2",
+        mpvPath: "D:\\Codes\\Adolensence\\resources\\mpv\\mpv.exe",
+        failSync: false,
+        playing: null, // { item, posSec, durSec, paused, disconnected, collapsed, speed }
+        tickTimer: null,
+        toastTimer: null,
+        spotMatches: []
+      };
+
+      const $ = (s) => document.querySelector(s);
+      const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+      function fmtTime(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const r = s % 60;
+        const pad = (n) => String(n).padStart(2, "0");
+        return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `00:${pad(m)}:${pad(r)}`;
+      }
+      function fmtRemain(item) {
+        if (!item.progressSec) return `${item.duration}`;
+        const min = Math.max(1, Math.round((item.durationSec - item.progressSec) / 60));
+        return `剩余 ${min}\u00A0分钟`;
+      }
+      function getMedia(id) {
+        return MEDIA.find((m) => m.id === id) || MEDIA[0];
+      }
+      function getServer() {
+        return SERVERS.find((s) => s.id === state.activeServerId) || SERVERS[0];
+      }
+
+      /* Sliding thumb helper */
+      function moveThumb(stripEl, thumbEl, activeBtn) {
+        if (!stripEl || !thumbEl || !activeBtn) return;
+        const sRect = stripEl.getBoundingClientRect();
+        const bRect = activeBtn.getBoundingClientRect();
+        if (bRect.width === 0) return;
+        thumbEl.style.width = `${bRect.width}px`;
+        thumbEl.style.transform = `translateX(${bRect.left - sRect.left - (parseFloat(getComputedStyle(stripEl).paddingLeft) || 0)}px)`;
+      }
+
+      function syncMainNavThumb() {
+        const strip = $("#mainSegNav");
+        const active = strip.querySelector(".seg-btn.active");
+        if (active) moveThumb(strip, $("#mainSegThumb"), active);
+      }
+
+      /* Toast */
+      function showToast(text, kind = "ok", actionLabel = "", onAction = null) {
+        const t = $("#toast");
+        const btn = $("#toastActionBtn");
+        $("#toastText").textContent = text;
+        t.className = `toast open ${kind}`;
+        if (actionLabel && onAction) {
+          btn.style.display = "inline-flex";
+          btn.textContent = actionLabel;
+          btn.onclick = onAction;
+        } else {
+          btn.style.display = "none";
+          btn.onclick = null;
+        }
+        clearTimeout(state.toastTimer);
+        if (!actionLabel) {
+          state.toastTimer = setTimeout(() => t.classList.remove("open"), 3000);
+        }
+      }
+
+      /* Navigation */
+      function navigate(route, opts = {}) {
+        const prev = state.route;
+        if (route !== "detail" && route !== "osc" && route !== "auth") {
+          state.prevRoute = route;
+        } else if (prev !== "osc" && prev !== "detail" && prev !== "auth") {
+          state.prevRoute = prev;
+        }
+        state.route = route;
+
+        $$(".view, .auth-view, .osc-view").forEach((el) => el.classList.remove("active"));
+        const target = $(`#view-${route}`);
+        if (target) target.classList.add("active");
+
+        const isSecondary = route === "detail" || route === "auth";
+        $("#topbarLeft").style.display = isSecondary ? "none" : "flex";
+        $("#topbarBack").style.display = isSecondary ? "flex" : "none";
+        if (isSecondary) {
+          $("#backContext").textContent = route === "detail" ? getMedia(state.detailId).title : "服务器管理与登录";
+        }
+        $("#topbar").style.display = route === "osc" ? "none" : "grid";
+        $("#topbar").classList.toggle("solid-scrim", route === "library" || route === "settings");
+
+        const navTarget = ["home", "library", "settings"].includes(route) ? route : state.prevRoute;
+        $$("#mainSegNav .seg-btn").forEach((b) => {
+          b.classList.toggle("active", b.dataset.route === navTarget);
+        });
+        $("#mainSegNav").style.visibility = route === "auth" ? "hidden" : "visible";
+        $("#searchOpenBtn").style.visibility = route === "auth" ? "hidden" : "visible";
+        requestAnimationFrame(syncMainNavThumb);
+
+        if (route === "library") {
+          renderLibrary();
+          requestAnimationFrame(() => moveThumb($("#libTabStrip"), $("#libTabThumb"), $("#libTabStrip .tab-btn.active")));
+        }
+        if (route === "detail") {
+          renderDetail(opts.id || state.detailId);
+          requestAnimationFrame(() => moveThumb($("#seasonTabStrip"), $("#seasonTabThumb"), $("#seasonTabStrip .tab-btn.active")));
+        }
+        if (route === "auth") {
+          renderAuthServers();
+        }
+        if (route === "osc") {
+          renderOsc();
+        }
+        if (!opts.keepScroll && route !== "osc") {
+          window.scrollTo({ top: 0, behavior: "instant" });
+        }
+        closeServerPopover();
+      }
+
+      /* Server popover & chip */
+      function renderServerChip() {
+        const srv = getServer();
+        const isInvalidUa = state.activeUa === "INVALID-UA-TEST";
+        $("#serverChipText").textContent = `${srv.name.split(" · ")[0]} · ${isInvalidUa ? "UA 异常" : "302"}`;
+        $("#serverDot").className = `dot ${isInvalidUa ? "err" : ""}`;
+        const list = $("#popoverServerList");
+        list.innerHTML = SERVERS.map((s) => `
+          <button class="pop-item ${s.id === state.activeServerId ? "active" : ""}" data-pick-srv="${s.id}">
+            <span class="dot ${s.id === state.activeServerId && isInvalidUa ? "err" : ""}" style="margin-top:6px"></span>
+            <div class="pop-item-main">
+              <div class="pop-item-title">
+                <span>${s.name}</span>
+                <span class="mono" style="font-size:11px;color:var(--text-3)">${s.latency}</span>
+              </div>
+              <div class="pop-item-sub mono">${s.basePath || "/"} · ${s.uaShort}</div>
+            </div>
+          </button>
+        `).join("");
+        list.querySelectorAll("[data-pick-srv]").forEach((btn) => {
+          btn.onclick = () => {
+            state.activeServerId = btn.dataset.pickSrv;
+            const s = getServer();
+            state.activeUa = s.ua;
+            $("#setUaInput").value = s.ua;
+            syncUaChips("#setUaPresets", s.ua);
+            renderServerChip();
+            closeServerPopover();
+            showToast(`已切换至 ${s.name}`);
+          };
+        });
+      }
+
+      function closeServerPopover() {
+        $("#serverPopover").classList.remove("open");
+        $("#serverChipBtn").setAttribute("aria-expanded", "false");
+      }
+
+      /* Home rendering */
+      function renderHero() {
+        const item = getMedia(HERO_SLIDES[state.heroIndex]);
+        $("#heroImg").src = item.still;
+        $("#heroImg").alt = item.title;
+        $("#heroTitle").textContent = item.title;
+        $("#heroSub").textContent = item.overview;
+        $("#heroBadges").innerHTML = item.badges.map((b) => {
+          const cls = b.includes("DV") || b.includes("HDR") ? "badge badge-hdr" : b.includes("302") || b.includes("DirectPlay") ? "badge badge-ok" : "badge";
+          return `<span class="${cls}">${b}</span>`;
+        }).join("");
+        const pct = item.progressSec ? Math.round((item.progressSec / item.durationSec) * 100) : 0;
+        $("#heroProgressFill").style.width = `${pct || 100}%`;
+        $("#heroProgressLabel").textContent = item.progressSec
+          ? `${fmtRemain(item)}${item.episodeCode ? " · " + item.episodeCode : ""}`
+          : `${item.year} · ${item.duration}`;
+        $("#heroPlayLabel").textContent = item.progressSec
+          ? `继续播放${item.episodeCode ? " " + item.episodeCode : ""}`
+          : "立即播放";
+
+        $("#heroDots").innerHTML = HERO_SLIDES.map((id, idx) =>
+          `<button class="hero-dot ${idx === state.heroIndex ? "active" : ""}" data-hero-idx="${idx}" aria-label="推荐 ${idx + 1}"></button>`
+        ).join("");
+        $$("#heroDots .hero-dot").forEach((d) => {
+          d.onclick = () => {
+            state.heroIndex = Number(d.dataset.heroIdx);
+            renderHero();
+          };
+        });
+      }
+
+      function makePosterCard(m) {
+        return `
+          <button class="poster-card" data-open-detail="${m.id}">
+            <div class="poster-frame">
+              <img class="poster-img" src="${m.poster}" alt="${m.title}" loading="lazy" />
+              ${m.watched ? `<span class="poster-watched" title="已观看"><svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"></polyline></svg></span>` : ""}
+            </div>
+            <div class="poster-title">${m.title}</div>
+            <div class="poster-year num">
+              <span>${m.year} · ${m.type}</span>
+              <span>${m.rating.toFixed(1)}</span>
+            </div>
+          </button>`;
+      }
+
+      function renderHome() {
+        renderHero();
+        $("#cwGrid").innerHTML = CW_IDS.map((id) => {
+          const m = getMedia(id);
+          const pct = Math.round((m.progressSec / m.durationSec) * 100);
+          return `
+            <button class="cw-card" data-cw-play="${m.id}">
+              <div class="cw-thumb-wrap">
+                <img class="cw-thumb" src="${m.still}" alt="${m.title}" />
+                <div class="cw-play-hover">
+                  <span class="cw-play-circle">
+                    <svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><polygon points="7 5 19 12 7 19 7 5"></polygon></svg>
+                  </span>
+                </div>
+                <div class="cw-progress-bar"><div class="cw-progress-fill" style="width:${pct}%"></div></div>
+              </div>
+              <div class="cw-meta">
+                <span class="cw-title">${m.title}${m.episodeCode ? " · " + m.episodeCode : ""}</span>
+                <span class="num" style="font-size:11.5px;color:var(--text-3);flex-shrink:0">${pct}%</span>
+              </div>
+              <div class="cw-sub num">${fmtRemain(m)}${m.episodeTitle ? " · " + m.episodeTitle : ""}</div>
+            </button>`;
+        }).join("");
+
+        $("#latestMoviesRow").innerHTML = LATEST_MOVIES.map((id) => makePosterCard(getMedia(id))).join("");
+        $("#latestSeriesRow").innerHTML = LATEST_SERIES.map((id) => makePosterCard(getMedia(id))).join("");
+
+        $$("[data-cw-play]").forEach((el) => {
+          el.onclick = () => triggerPlay(el.dataset.cwPlay, el);
+        });
+        bindDetailTriggers($("#view-home"));
+      }
+
+      function bindDetailTriggers(scope) {
+        scope.querySelectorAll("[data-open-detail]").forEach((el) => {
+          el.onclick = () => {
+            state.detailId = el.dataset.openDetail;
+            navigate("detail", { id: state.detailId });
+          };
+        });
+      }
+
+      /* Library */
+      function renderLibrary() {
+        let items = MEDIA.slice();
+        if (state.libFilter !== "全部") items = items.filter((m) => m.type === state.libFilter);
+        if (state.libQuality === "4K") items = items.filter((m) => m.quality.includes("4K"));
+        if (state.libQuality === "DV") items = items.filter((m) => m.quality.includes("DV"));
+        if (state.libSort === "rating") items.sort((a, b) => b.rating - a.rating);
+        if (state.libSort === "year") items.sort((a, b) => b.year - a.year);
+
+        $("#libCount").textContent = `${items.length} 部影片`;
+        $("#libraryGrid").innerHTML = items.length
+          ? items.map(makePosterCard).join("")
+          : `<div style="grid-column:1/-1;padding:64px 0;text-align:center;color:var(--text-2)">当前筛选条件下暂无影片</div>`;
+        bindDetailTriggers($("#libraryGrid"));
+      }
+
+      /* Detail */
+      function renderDetail(id) {
+        const m = getMedia(id);
+        state.detailId = m.id;
+        $("#detailBgImg").src = m.still;
+        $("#detailPosterImg").src = m.poster;
+        $("#detailPosterImg").alt = m.title;
+        $("#detailTitle").textContent = m.title;
+        $("#detailOrig").textContent = `${m.orig} · ${m.year}`;
+        $("#detailStats").innerHTML = `
+          <span class="detail-rating num">
+            <svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+            ${m.rating.toFixed(1)}
+          </span>
+          <span>·</span><span>${m.type}</span>
+          <span>·</span><span class="num">${m.duration}</span>
+        `;
+        $("#detailBadges").innerHTML = m.badges.map((b) => {
+          const cls = b.includes("DV") || b.includes("HDR") ? "badge badge-hdr" : b.includes("302") || b.includes("DirectPlay") ? "badge badge-ok" : "badge";
+          return `<span class="${cls}">${b}</span>`;
+        }).join("");
+        $("#detailOverview").textContent = m.overview;
+        $("#detailPlayLabel").textContent = m.progressSec ? `继续播放${m.episodeCode ? " " + m.episodeCode : ""}` : "通过 mpv 播放";
+        updateWatchedBtn(m);
+
+        const showEps = m.type === "剧集" || m.type === "动画";
+        $("#detailEpisodesSection").style.display = showEps ? "block" : "none";
+        if (showEps) {
+          $$("#seasonTabStrip .tab-btn").forEach((b) => b.classList.toggle("active", Number(b.dataset.season) === state.detailSeason));
+          renderEpisodes();
+        }
+
+        $("#detailCastRow").innerHTML = m.cast.map((c) => `
+          <div class="cast-item">
+            <div class="cast-avatar" style="background:${c.color}">${c.name.slice(0, 1)}</div>
+            <div>
+              <div class="cast-name">${c.name}</div>
+              <div class="cast-role">${c.role}</div>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      function updateWatchedBtn(m) {
+        const b = $("#detailWatchedBtn");
+        b.classList.toggle("active-toggle", m.watched);
+        $("#detailWatchedLabel").textContent = m.watched ? "已观看" : "标记已看";
+      }
+
+      function renderEpisodes() {
+        const eps = EPISODES_BY_SEASON[state.detailSeason] || EPISODES_BY_SEASON[1];
+        $("#detailEpisodeList").innerHTML = eps.map((e) => `
+          <button class="ep-card" data-ep-play="${e.code}">
+            <div class="ep-thumb-wrap">
+              <img src="${e.img}" alt="${e.title}" loading="lazy" />
+              <div class="cw-progress-bar"><div class="cw-progress-fill" style="width:${e.prog}%"></div></div>
+            </div>
+            <div class="ep-body">
+              <div class="ep-head">
+                <span>${e.code} · ${e.title}</span>
+                <span class="ep-dur num">${e.dur}</span>
+              </div>
+              <div class="ep-desc">${e.desc}</div>
+            </div>
+          </button>
+        `).join("");
+        $$("[data-ep-play]").forEach((el) => {
+          el.onclick = () => triggerPlay(state.detailId, null, el.dataset.epPlay);
+        });
+      }
+
+      /* Auth servers */
+      function renderAuthServers() {
+        $("#authServerList").innerHTML = SERVERS.map((s) => `
+          <button class="srv-card ${s.id === state.activeServerId ? "active" : ""}" data-auth-srv="${s.id}">
+            <div class="srv-card-top">
+              <span>${s.name.split(" · ")[0]}</span>
+              <span class="dot"></span>
+            </div>
+            <div class="srv-card-sub mono">
+              <span>${s.uaShort}</span>
+              <span>${s.latency}</span>
+            </div>
+          </button>
+        `).join("");
+        $$("[data-auth-srv]").forEach((btn) => {
+          btn.onclick = () => {
+            state.activeServerId = btn.dataset.authSrv;
+            const s = getServer();
+            $("#srvUrlInput").value = s.url;
+            $("#srvBasePath").value = s.basePath;
+            $("#srvUaInput").value = s.ua;
+            syncUaChips("#authUaPresets", s.ua);
+            $("#testFeedback").classList.remove("open");
+            renderAuthServers();
+            renderServerChip();
+          };
+        });
+      }
+
+      function syncUaChips(containerSel, val) {
+        $$(`${containerSel} .chip-btn`).forEach((b) => {
+          b.classList.toggle("active", b.dataset.ua === val);
+        });
+      }
+
+      /* Play Flow & 3 Core Error States */
+      function triggerPlay(itemId, btnEl, overrideEp = "") {
+        const item = getMedia(itemId);
+        $("#errorBanner").classList.remove("open");
+
+        // Error 1: Invalid User-Agent triggers 403
+        if (state.activeUa === "INVALID-UA-TEST") {
+          clearTimeout(state.toastTimer);
+          $("#toast").classList.remove("open");
+          $("#errorBannerText").innerHTML = `<strong>403 Forbidden</strong> · 百度网盘直链 UA 校验失败（<code class="mono" style="white-space:nowrap">${state.activeUa}</code>）`;
+          $("#errorBanner").classList.add("open");
+          return;
+        }
+
+        const isHeroBtn = btnEl && btnEl.id === "heroPlayBtn";
+        const origHtml = isHeroBtn ? btnEl.innerHTML : null;
+        if (isHeroBtn) {
+          btnEl.classList.add("loading");
+          btnEl.innerHTML = `<span class="spinner"></span><span>正在解析 302 直链…</span>`;
+        }
+
+        setTimeout(() => {
+          if (isHeroBtn) {
+            btnEl.classList.remove("loading");
+            btnEl.innerHTML = origHtml;
+          }
+          const missingMpv = !state.mpvPath.trim();
+          state.playing = {
+            item,
+            epLabel: overrideEp || item.episodeCode,
+            posSec: item.progressSec || 12,
+            durSec: item.durationSec,
+            paused: false,
+            disconnected: missingMpv,
+            missingMpv,
+            collapsed: false,
+            speed: 1.0
+          };
+          startTicker();
+          renderCapsule();
+          if (missingMpv) {
+            showToast("未找到 mpv.exe 路径，请在内核设置中定位。", "err");
+          }
+        }, 520);
+      }
+
+      function startTicker() {
+        clearInterval(state.tickTimer);
+        state.tickTimer = setInterval(() => {
+          if (!state.playing || state.playing.paused || state.playing.disconnected) return;
+          state.playing.posSec = Math.min(state.playing.durSec, state.playing.posSec + state.playing.speed);
+          renderCapsule(true);
+          if (state.route === "osc") updateOscProgress();
+        }, 1000);
+      }
+
+      function renderCapsule(tickOnly = false) {
+        const wrap = $("#mpvCapsuleWrap");
+        const p = state.playing;
+        if (!p) {
+          wrap.classList.remove("open", "collapsed");
+          return;
+        }
+        wrap.classList.add("open");
+        wrap.classList.toggle("collapsed", p.collapsed);
+
+        const cap = $("#mpvCapsule");
+        cap.classList.toggle("warn-state", p.disconnected);
+        const pct = Math.round((p.posSec / p.durSec) * 100);
+        $("#capProgFill").style.width = `${pct}%`;
+        $("#miniText").textContent = p.disconnected ? `断开 · ${fmtTime(p.posSec).slice(-5)}` : `mpv · ${fmtTime(p.posSec).slice(-5)}`;
+        $("#capDot").className = `dot ${p.disconnected ? "warn" : ""}`;
+        $("#miniDot").className = `dot ${p.disconnected ? "warn" : ""}`;
+
+        if (p.disconnected) {
+          $("#capStatusLabel").textContent = p.missingMpv ? "未定位 mpv 路径" : "IPC 断连 · 进度已暂存";
+        } else {
+          $("#capStatusLabel").textContent = `${p.paused ? "已暂停" : "mpv"} · ${fmtTime(p.posSec)}`;
+        }
+        if (tickOnly) return;
+
+        $("#capThumb").src = p.item.still;
+        $("#capTitle").textContent = `${p.item.title}${p.epLabel ? " · " + p.epLabel : ""}`;
+        $("#capDurLabel").textContent = fmtTime(p.durSec);
+
+        const actions = $("#capActions");
+        if (p.disconnected) {
+          actions.innerHTML = `
+            <button class="cap-btn warn" id="capReconnectBtn">${p.missingMpv ? "定位 mpv" : "重连 IPC"}</button>
+            <button class="cap-btn danger" id="capStopBtn">关闭</button>
+          `;
+          $("#capReconnectBtn").onclick = () => {
+            if (p.missingMpv) {
+              navigate("settings");
+              activateSettingsPane("mpv");
+            } else {
+              p.disconnected = false;
+              renderCapsule();
+              showToast("mpv IPC 已重新连接，进度继续同步");
+            }
+          };
+          $("#capStopBtn").onclick = stopPlayback;
+        } else {
+          actions.innerHTML = `
+            <button class="cap-btn" id="capPlayBtn" aria-label="${p.paused ? "继续播放" : "暂停播放"}">
+              ${p.paused
+                ? `<svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><polygon points="7 5 19 12 7 19 7 5"></polygon></svg>`
+                : `<svg class="icon icon-sm icon-fill" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect></svg>`}
+            </button>
+            <button class="cap-btn" id="capOscBtn">OSC</button>
+            <button class="cap-btn" id="capNextBtn">下一集</button>
+            <button class="cap-btn danger" id="capStopBtn">停止</button>
+            <button class="cap-btn" id="capCollapseBtn" aria-label="收起放映胶囊">
+              <svg class="icon icon-sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"></polyline></svg>
+            </button>
+          `;
+          $("#capPlayBtn").onclick = () => {
+            p.paused = !p.paused;
+            renderCapsule();
+            if (state.route === "osc") updateOscProgress();
+          };
+          $("#capOscBtn").onclick = () => navigate("osc");
+          $("#capNextBtn").onclick = playNextItem;
+          $("#capStopBtn").onclick = stopPlayback;
+          $("#capCollapseBtn").onclick = () => { p.collapsed = true; renderCapsule(); };
+        }
+      }
+
+      function playNextItem() {
+        const cur = state.playing ? state.playing.item : getMedia("orbit");
+        const idx = MEDIA.findIndex((m) => m.id === cur.id);
+        const next = MEDIA[(idx + 1) % MEDIA.length];
+        state.playing = {
+          item: next,
+          epLabel: next.episodeCode || "",
+          posSec: 0,
+          durSec: next.durationSec,
+          paused: false,
+          disconnected: false,
+          missingMpv: false,
+          collapsed: false,
+          speed: 1.0
+        };
+        renderCapsule();
+        if (state.route === "osc") renderOsc();
+        showToast(`无缝衔接下一部：${next.title}`);
+      }
+
+      function stopPlayback() {
+        const p = state.playing;
+        clearInterval(state.tickTimer);
+        if (p) p.item.progressSec = Math.round(p.posSec);
+        state.playing = null;
+        renderCapsule();
+        if (state.route === "osc") navigate(state.prevRoute || "home");
+        if (state.failSync) {
+          showToast("进度回写失败：与 Emby 服务端连接超时", "err", "重试回写进度", () => {
+            showToast("已重新同步播放进度至 Emby 服务端", "ok");
+          });
+        } else {
+          showToast("已上报 /Sessions/Playing/Stopped，进度已同步");
+        }
+      }
+
+      /* OSC Preview */
+      function renderOsc() {
+        const p = state.playing || { item: getMedia("orbit"), epLabel: "S02E04", posSec: 2294, durSec: 3260, paused: false, speed: 1.0 };
+        state.playing = state.playing || { ...p, disconnected: false, missingMpv: false, collapsed: false };
+        $("#oscVideoImg").src = p.item.still;
+        $("#oscTitle").textContent = `${p.item.title}${p.epLabel ? " · " + p.epLabel : ""}${p.item.episodeTitle ? " " + p.item.episodeTitle : ""}`;
+        $("#oscSeekRange").max = p.durSec;
+        updateOscProgress();
+        startTicker();
+      }
+      function updateOscProgress() {
+        if (!state.playing) return;
+        $("#oscSeekRange").value = Math.floor(state.playing.posSec);
+        $("#oscCurrTime").textContent = fmtTime(state.playing.posSec);
+        $("#oscDurTime").textContent = fmtTime(state.playing.durSec);
+        $("#oscSpeedBtn").textContent = `${state.playing.speed.toFixed(state.playing.speed % 1 === 0 ? 1 : 2)}x`;
+        $("#oscPlayIcon").innerHTML = state.playing.paused
+          ? `<polygon points="7 5 19 12 7 19 7 5"></polygon>`
+          : `<rect x="6" y="5" width="4" height="14" rx="1"></rect><rect x="14" y="5" width="4" height="14" rx="1"></rect>`;
+      }
+
+      /* Spotlight Search */
+      function openSearch() {
+        $("#searchModal").classList.add("open");
+        $("#spotInput").value = "";
+        state.searchSelectedIdx = 0;
+        renderSearchResults("");
+        setTimeout(() => $("#spotInput").focus(), 40);
+      }
+      function closeSearch() {
+        $("#searchModal").classList.remove("open");
+      }
+      function renderSearchResults(q) {
+        const term = q.trim().toLowerCase();
+        const matches = MEDIA.filter((m) =>
+          !term ||
+          m.title.toLowerCase().includes(term) ||
+          m.orig.toLowerCase().includes(term) ||
+          m.type.includes(term) ||
+          m.cast.some((c) => c.name.includes(term))
+        );
+        state.spotMatches = matches;
+        const movies = matches.filter((m) => m.type === "电影");
+        const shows = matches.filter((m) => m.type !== "电影");
+        let idx = 0;
+        const rowHtml = (m) => {
+          const i = idx++;
+          return `
+            <button class="spot-row ${i === state.searchSelectedIdx ? "selected" : ""}" data-spot-id="${m.id}">
+              <img class="spot-thumb" src="${m.poster}" alt="" />
+              <div class="spot-row-main">
+                <div class="spot-row-title">${m.title}</div>
+                <div class="spot-row-sub mono">${m.type} · ${m.year} · ${m.rating.toFixed(1)} · ${m.badges.slice(0, 2).join(" ")}</div>
+              </div>
+              <span class="badge">${m.type}</span>
+            </button>`;
+        };
+        let html = "";
+        if (movies.length) html += `<div class="spot-group-label"><span>电影</span><span class="mono">${movies.length}</span></div>` + movies.map(rowHtml).join("");
+        if (shows.length) html += `<div class="spot-group-label"><span>剧集 / 动画 / 纪录片</span><span class="mono">${shows.length}</span></div>` + shows.map(rowHtml).join("");
+        if (!matches.length) html = `<div style="padding:36px 0;text-align:center;color:var(--text-2);font-size:13px">未找到与“${q}”匹配的影片或演职员</div>`;
+        $("#spotResults").innerHTML = html;
+        $("#spotTotal").textContent = `${matches.length} 条结果`;
+        $$("[data-spot-id]").forEach((b) => {
+          b.onclick = () => {
+            closeSearch();
+            navigate("detail", { id: b.dataset.spotId });
+          };
+        });
+      }
+
+      /* Settings helpers */
+      function activateSettingsPane(key) {
+        $$("#settingsNav .settings-nav-item").forEach((b) => b.classList.toggle("active", b.dataset.spane === key));
+        $$(".settings-pane").forEach((p) => p.classList.toggle("active", p.id === `spane-${key}`));
+      }
+      function updateSubtitlePreview() {
+        const size = Number($("#subSizeRange").value);
+        const stroke = Number($("#subStrokeRange").value);
+        const bgOp = Number($("#subBgRange").value) / 100;
+        const activeColor = $("#subColorBtns .chip-btn.active")?.dataset.color || "#F8FAFC";
+        $("#subSizeVal").textContent = `${size} px`;
+        $("#subStrokeVal").textContent = `${stroke.toFixed(1)} px`;
+        $("#subBgVal").textContent = `${Math.round(bgOp * 100)}%`;
+
+        const shadow = stroke > 0
+          ? `0 ${stroke}px ${stroke * 1.4}px rgba(0,0,0,0.92), ${stroke}px 0 2px rgba(0,0,0,0.85), -${stroke}px 0 2px rgba(0,0,0,0.85)`
+          : "none";
+        [$("#subPreviewZh"), $("#subPreviewEn")].forEach((el, i) => {
+          el.style.fontSize = `${i === 0 ? size : Math.max(12, Math.round(size * 0.68))}px`;
+          el.style.color = activeColor;
+          el.style.textShadow = shadow;
+          el.style.background = `rgba(0, 0, 0, ${bgOp})`;
+        });
+      }
+
+      /* Event bindings */
+      $("#brandBtn").onclick = () => navigate("home");
+      $("#backBtn").onclick = () => navigate(state.prevRoute || "home");
+      $$("#mainSegNav .seg-btn").forEach((btn) => {
+        btn.onclick = () => navigate(btn.dataset.route);
+      });
+      $("#serverChipBtn").onclick = (e) => {
+        e.stopPropagation();
+        const pop = $("#serverPopover");
+        const rect = e.currentTarget.getBoundingClientRect();
+        pop.style.left = `${Math.max(16, rect.left)}px`;
+        const open = pop.classList.toggle("open");
+        $("#serverChipBtn").setAttribute("aria-expanded", String(open));
+      };
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest("#serverPopover") && !e.target.closest("#serverChipBtn")) {
+          closeServerPopover();
+        }
+      });
+      $("#manageServersBtn").onclick = () => navigate("auth");
+      $("#searchOpenBtn").onclick = openSearch;
+      $("#searchModal").onclick = (e) => { if (e.target.id === "searchModal") closeSearch(); };
+      $("#spotInput").addEventListener("input", (e) => {
+        state.searchSelectedIdx = 0;
+        renderSearchResults(e.target.value);
+      });
+
+      $("#heroPlayBtn").onclick = () => triggerPlay(HERO_SLIDES[state.heroIndex], $("#heroPlayBtn"));
+      $("#heroDetailBtn").onclick = () => navigate("detail", { id: HERO_SLIDES[state.heroIndex] });
+      $("#cwSeeAllBtn").onclick = () => navigate("library");
+      $$("[data-lib-jump]").forEach((b) => {
+        b.onclick = () => {
+          state.libFilter = b.dataset.libJump;
+          $$("#libTabStrip .tab-btn").forEach((t) => t.classList.toggle("active", t.dataset.lib === state.libFilter));
+          navigate("library");
+        };
+      });
+
+      /* Error banner */
+      $("#errDismissBtn").onclick = () => $("#errorBanner").classList.remove("open");
+      $("#errRetryBtn").onclick = () => {
+        $("#errorBanner").classList.remove("open");
+        triggerPlay(state.detailId || HERO_SLIDES[0]);
+      };
+      $("#errFixUaBtn").onclick = () => {
+        $("#errorBanner").classList.remove("open");
+        navigate("settings");
+        activateSettingsPane("network");
+      };
+
+      /* Library controls */
+      $$("#libTabStrip .tab-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.libFilter = btn.dataset.lib;
+          $$("#libTabStrip .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          moveThumb($("#libTabStrip"), $("#libTabThumb"), btn);
+          renderLibrary();
+        };
+      });
+      $("#libQualityFilter").onchange = (e) => { state.libQuality = e.target.value; renderLibrary(); };
+      $("#libSortSelect").onchange = (e) => { state.libSort = e.target.value; renderLibrary(); };
+
+      /* Detail controls */
+      $("#detailPlayBtn").onclick = () => triggerPlay(state.detailId);
+      $("#detailWatchedBtn").onclick = () => {
+        const m = getMedia(state.detailId);
+        m.watched = !m.watched;
+        updateWatchedBtn(m);
+        renderHome();
+        showToast(m.watched ? `已标记《${m.title}》为已观看` : `已取消《${m.title}》已看标记`);
+      };
+      $$("#seasonTabStrip .tab-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.detailSeason = Number(btn.dataset.season);
+          $$("#seasonTabStrip .tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          moveThumb($("#seasonTabStrip"), $("#seasonTabThumb"), btn);
+          renderEpisodes();
+        };
+      });
+
+      /* Auth controls */
+      $("#advToggleBtn").onclick = () => {
+        const open = $("#advPanel").classList.toggle("open");
+        $("#advToggleBtn").setAttribute("aria-expanded", String(open));
+        $("#advChevron").style.transform = open ? "rotate(90deg)" : "rotate(0deg)";
+      };
+      $$("#authUaPresets .chip-btn").forEach((btn) => {
+        btn.onclick = () => {
+          $("#srvUaInput").value = btn.dataset.ua;
+          syncUaChips("#authUaPresets", btn.dataset.ua);
+        };
+      });
+      $("#certSwitch").onclick = function () {
+        this.classList.toggle("on");
+        this.setAttribute("aria-checked", String(this.classList.contains("on")));
+      };
+      $("#testConnBtn").onclick = () => {
+        const srv = getServer();
+        const fb = $("#testFeedback");
+        fb.className = "test-feedback open ok";
+        $("#testFeedbackText").textContent = `GET /System/Info/Public · ${srv.latency} · Emby 4.8.10`;
+      };
+      $("#authLoginBtn").onclick = () => {
+        const ua = $("#srvUaInput").value.trim();
+        state.activeUa = ua || "Adolescence/1.0";
+        $("#setUaInput").value = state.activeUa;
+        syncUaChips("#setUaPresets", state.activeUa);
+        renderServerChip();
+        navigate("home");
+        showToast(`已登录 ${getServer().name}`);
+      };
+      $("#authBackHomeBtn").onclick = () => navigate("home");
+
+      /* Settings controls */
+      $$("#settingsNav .settings-nav-item").forEach((btn) => {
+        btn.onclick = () => activateSettingsPane(btn.dataset.spane);
+      });
+      $$("[data-toggle]").forEach((sw) => {
+        sw.onclick = () => sw.classList.toggle("on");
+      });
+      $$("#setUaPresets .chip-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.activeUa = btn.dataset.ua;
+          $("#setUaInput").value = btn.dataset.ua;
+          syncUaChips("#setUaPresets", btn.dataset.ua);
+          renderServerChip();
+          showToast("已更新当前服务器 User-Agent");
+        };
+      });
+      $("#setUaInput").addEventListener("input", (e) => {
+        state.activeUa = e.target.value;
+        syncUaChips("#setUaPresets", state.activeUa);
+        renderServerChip();
+      });
+      $("#failSyncSwitch").onclick = function () {
+        this.classList.toggle("on");
+        state.failSync = this.classList.contains("on");
+      };
+      $("#mpvPathInput").addEventListener("input", (e) => { state.mpvPath = e.target.value; });
+      $("#clearMpvPathBtn").onclick = () => { state.mpvPath = ""; $("#mpvPathInput").value = ""; showToast("已清空 mpv.exe 路径"); };
+      $("#restoreMpvPathBtn").onclick = () => {
+        state.mpvPath = "D:\\Codes\\Adolensence\\resources\\mpv\\mpv.exe";
+        $("#mpvPathInput").value = state.mpvPath;
+        showToast("已恢复默认 mpv.exe 路径");
+      };
+      $("#settingsOpenAuthBtn").onclick = () => navigate("auth");
+      $("#settingsOpenOscBtn").onclick = () => navigate("osc");
+      $("#clearCacheBtn").onclick = () => {
+        $("#cacheSizeText").textContent = "0.0 MB · 缓存已清理";
+        showToast("已清理本地海报磁盘缓存（248.6 MB）");
+      };
+
+      [$("#subSizeRange"), $("#subStrokeRange"), $("#subBgRange")].forEach((el) => {
+        el.addEventListener("input", updateSubtitlePreview);
+      });
+      $$("#subColorBtns .chip-btn").forEach((btn) => {
+        btn.onclick = () => {
+          $$("#subColorBtns .chip-btn").forEach((b) => b.classList.toggle("active", b === btn));
+          updateSubtitlePreview();
+        };
+      });
+
+      /* OSC controls */
+      $("#oscBackBtn").onclick = () => navigate(state.prevRoute || "home");
+      $("#oscStatsToggleBtn").onclick = () => $("#mpvStatsOverlay").classList.toggle("open");
+      $("#oscPlayToggle").onclick = () => {
+        if (!state.playing) return;
+        state.playing.paused = !state.playing.paused;
+        updateOscProgress();
+        renderCapsule(true);
+      };
+      $("#oscNextBtn").onclick = playNextItem;
+      $("#oscSeekRange").addEventListener("input", (e) => {
+        if (!state.playing) return;
+        state.playing.posSec = Number(e.target.value);
+        updateOscProgress();
+        renderCapsule(true);
+      });
+      $("#oscSpeedBtn").onclick = () => {
+        if (!state.playing) return;
+        const speeds = [1.0, 1.25, 1.5, 2.0];
+        const next = speeds[(speeds.indexOf(state.playing.speed) + 1) % speeds.length];
+        state.playing.speed = next;
+        updateOscProgress();
+      };
+      $("#oscTrackBtn").onclick = () => $("#oscTrackDrawer").classList.toggle("open");
+      $$("#oscTrackDrawer [data-audio]").forEach((b) => {
+        b.onclick = () => {
+          $$("#oscTrackDrawer [data-audio]").forEach((x) => { x.classList.remove("active"); x.lastElementChild.textContent = ""; });
+          b.classList.add("active");
+          b.lastElementChild.textContent = "●";
+        };
+      });
+      $$("#oscTrackDrawer [data-sub]").forEach((b) => {
+        b.onclick = () => {
+          $$("#oscTrackDrawer [data-sub]").forEach((x) => { x.classList.remove("active"); x.lastElementChild.textContent = ""; });
+          b.classList.add("active");
+          b.lastElementChild.textContent = "●";
+        };
+      });
+      $("#mpvExpandBtn").onclick = () => {
+        if (state.playing) { state.playing.collapsed = false; renderCapsule(); }
+      };
+
+      /* Keyboard shortcuts with strict input focus isolation */
+      document.addEventListener("keydown", (e) => {
+        const tag = (document.activeElement?.tagName || "").toLowerCase();
+        const isTyping = tag === "input" || tag === "textarea" || tag === "select";
+
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          openSearch();
+          return;
+        }
+        if (e.key === "Escape") {
+          if ($("#searchModal").classList.contains("open")) { closeSearch(); return; }
+          if ($("#oscTrackDrawer").classList.contains("open")) { $("#oscTrackDrawer").classList.remove("open"); return; }
+          if (state.route === "osc") { navigate(state.prevRoute || "home"); return; }
+          closeServerPopover();
+          return;
+        }
+        if ($("#searchModal").classList.contains("open")) {
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            state.searchSelectedIdx = Math.min(state.spotMatches.length - 1, state.searchSelectedIdx + 1);
+            renderSearchResults($("#spotInput").value);
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            state.searchSelectedIdx = Math.max(0, state.searchSelectedIdx - 1);
+            renderSearchResults($("#spotInput").value);
+          } else if (e.key === "Enter" && state.spotMatches[state.searchSelectedIdx]) {
+            e.preventDefault();
+            const pick = state.spotMatches[state.searchSelectedIdx];
+            closeSearch();
+            navigate("detail", { id: pick.id });
+          }
+          return;
+        }
+        if (isTyping) return;
+        if (state.route === "osc" && (e.key === "i" || e.key === "I")) {
+          $("#mpvStatsOverlay").classList.toggle("open");
+        }
+        if (state.route === "osc" && e.key === " ") {
+          e.preventDefault();
+          $("#oscPlayToggle").click();
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        syncMainNavThumb();
+        if (state.route === "library") moveThumb($("#libTabStrip"), $("#libTabThumb"), $("#libTabStrip .tab-btn.active"));
+        if (state.route === "detail") moveThumb($("#seasonTabStrip"), $("#seasonTabThumb"), $("#seasonTabStrip .tab-btn.active"));
+      });
+
+      /* Initial boot */
+      renderServerChip();
+      renderHome();
+      updateSubtitlePreview();
+      function openPreferences() {
+        const section = location.hash.slice(1);
+        if (section === "settings" || section === "auth") navigate(section);
+      }
+      window.addEventListener("hashchange", openPreferences);
+      openPreferences();
+      requestAnimationFrame(() => {
+        syncMainNavThumb();
+        setTimeout(() => document.body.classList.remove("boot-anim"), 650);
+      });
+    })();
+  </script>
+</body>
+</html>
