@@ -16,6 +16,9 @@ export type Movie = {
   resume: number
   duration: number
   played: boolean
+  favorite: boolean
+  originalTitle?: string
+  genres: string[]
   unplayedCount?: number
   overview?: string
   image?: string
@@ -40,8 +43,6 @@ export type MediaInfo = {
   bitrate?: number
 }
 export type MediaDetail = Movie & {
-  originalTitle?: string
-  genres: string[]
   people: Person[]
   seasons: Season[]
   nextEpisode?: Movie
@@ -53,7 +54,18 @@ export type Catalog = {
   resume: Movie[]
   total: number
 }
-export type Browse = { library: string; search: string; offset: number }
+export type Browse = {
+  library: string
+  search: string
+  offset: number
+  mode?: 'home' | 'library' | 'favorites' | 'history' | 'resume' | 'shelf'
+  sort?: 'DateCreated' | 'CommunityRating' | 'ProductionYear' | 'SortName' | 'DatePlayed'
+  ascending?: boolean
+  kind?: 'Movie' | 'Series' | 'Video' | 'Episode'
+  watched?: boolean
+  year?: number
+}
+export const pageSize = 36
 export type Track = {
   id: number
   type: 'audio' | 'sub'
@@ -114,7 +126,8 @@ export interface Desktop {
   detail(id: string): Promise<MediaDetail>
   episodes(input: { seriesId: string; seasonId: string }): Promise<Movie[]>
   setPlayed(input: { id: string; played: boolean }): Promise<{ played: boolean }>
-  image(input: { server: string; id: string; type: string }): Promise<string>
+  setFavorite(input: { id: string; favorite: boolean }): Promise<void>
+  image(input: { server: string; id: string; type: string; size?: 'card' | 'hero' }): Promise<string>
   play(input: PlayInput): Promise<void>
   local(): Promise<void>
   control(input: Controls): Promise<void>

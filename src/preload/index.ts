@@ -21,6 +21,7 @@ const desktop: Desktop = {
   detail: call('detail'),
   episodes: call('episodes'),
   setPlayed: call('setPlayed'),
+  setFavorite: call('setFavorite'),
   image: call('image'),
   play: call('play'),
   local: call('local'),

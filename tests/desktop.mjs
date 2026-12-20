@@ -102,6 +102,47 @@ const episodeItem = {
   ImageTags: { Primary: 'ep1' },
 }
 const playedOps = []
+const favoriteOps = []
+const stills = [
+  'alpine',
+  'noir',
+  'lighthouse',
+  'train',
+  'dune',
+  'concert',
+  'nordic',
+  'kyoto',
+  'neon',
+  'orbit',
+].map((name) => readFileSync('prototype/assets/still-' + name + '.jpg'))
+const films = [
+  '孤峰黎明',
+  '雨窗暗影',
+  '寒雾灯塔',
+  '晚钟小站',
+  '日蚀沙原',
+  '最后的乐章',
+  '北境',
+  '旧京之夏',
+  '霓虹之夜',
+  '星海',
+].map((Name, i) => ({
+  ...movieItem,
+  Id: String(100 + i),
+  Name,
+  OriginalTitle: i === 0 ? 'Alpine Dawn' : undefined,
+  ProductionYear: 2025 - i,
+  Overview:
+    i === 0 ? '历时三年跟拍高海拔无氧攀登小队，记录暴风雪散去后花岗岩刀锋山脊上的第一缕日照金山。' : '',
+  RunTimeTicks: (89 + i * 6) * 600000000,
+  UserData: { PlaybackPositionTicks: 0, Played: false },
+}))
+const large = Array.from({ length: 2048 }, (_, i) => ({
+  ...films[i % 10],
+  Id: String(1000 + i),
+  Name: '影片 ' + (i + 1),
+}))
+const queries = []
 const events = [],
   requests = [],
   errors = []
@@ -151,15 +192,52 @@ const server = createServer(async (req, res) => {
   if (path === '/Users/AuthenticateByName' && body?.Pw === 'fixture-password')
     return json({ User: { Id: 'u', Name: 'Test' }, AccessToken: 'fixture-token' })
   if (req.headers['x-emby-token'] !== 'fixture-token') return fail('token')
-  if (path === '/Users/u/Views') return json({ Items: [{ Id: '2', Name: '影视' }] })
+  if (path === '/Users/u/Views')
+    return json({
+      Items: [
+        { Id: '2', Name: '电影' },
+        { Id: '3', Name: '剧集' },
+      ],
+    })
   if (path === '/Users/u/Items/9') return json(movieItem)
   if (path === '/Users/u/Items/20') return json(seriesItem)
   if (path === '/Users/u/Items/21') return json(episodeItem)
   if (path === '/Users/u/Items') {
-    assert.equal(url.searchParams.get('IncludeItemTypes'), 'Movie,Series,Video')
-    return json({ Items: [movieItem, seriesItem], TotalRecordCount: 2 })
+    const p = Object.fromEntries(url.searchParams)
+    queries.push(p)
+    let list =
+      p.ParentId === '2'
+        ? large
+        : p.ParentId === '3'
+          ? [seriesItem]
+          : [{ ...seriesItem, OriginalTitle: 'Orbital Window' }, ...films, movieItem]
+    if (p.SearchTerm) list = list.filter((m) => m.Name.includes(p.SearchTerm))
+    if (p.Filters === 'IsFavorite') list = list.filter((m) => m.UserData.IsFavorite)
+    if (p.IsPlayed) list = list.filter((m) => Boolean(m.UserData.Played) === (p.IsPlayed === 'true'))
+    if (p.Years) list = list.filter((m) => m.ProductionYear === Number(p.Years))
+    list = list.filter((m) => p.IncludeItemTypes.split(',').includes(m.Type))
+    return json({
+      Items: list.slice(+p.StartIndex, +p.StartIndex + +p.Limit),
+      TotalRecordCount: list.length,
+    })
   }
-  if (path === '/Users/u/Items/Resume') return json({ Items: [movieItem], TotalRecordCount: 1 })
+  if (path === '/Users/u/Items/Resume')
+    return json({
+      Items: [
+        movieItem,
+        ...films
+          .slice(2, 6)
+          .map((m, i) => ({ ...m, UserData: { PlaybackPositionTicks: (35 + i * 11) * 600000000 } })),
+      ],
+      TotalRecordCount: 5,
+    })
+  if (path.startsWith('/Users/u/FavoriteItems/')) {
+    const match = [movieItem, seriesItem, ...films].find((m) => m.Id === path.split('/').pop())
+    if (!match) return fail('favorite')
+    match.UserData.IsFavorite = req.method === 'POST'
+    favoriteOps.push(req.method)
+    return json({})
+  }
   if (path === '/Shows/20/Seasons')
     return json({
       Items: [{ Id: 's1', Name: '第 1 季', IndexNumber: 1, UserData: { UnplayedItemCount: 2 } }],
@@ -176,7 +254,8 @@ const server = createServer(async (req, res) => {
   }
   if (path.startsWith('/Items/') && path.includes('/Images/')) {
     res.writeHead(200, { 'content-type': 'image/jpeg' })
-    return res.end(image)
+    const id = Number(path.split('/')[2])
+    return res.end(id === 20 ? image : stills[id === 9 ? 1 : id % 10])
   }
   if (path === '/Items/9/PlaybackInfo')
     return json({
@@ -233,7 +312,77 @@ try {
   await launch()
   assert.deepEqual(await page.evaluate(() => window.desktop.session()), account)
   await page.locator('.card img').first().waitFor()
-  await page.screenshot({ path: '.cache/catalog.png' })
+  await page.locator('.scene').waitFor()
+  await sleep(650)
+  await page.screenshot({ path: '.cache/catalog.png', scale: 'css' })
+  await input('首页布局').selectOption('split')
+  await button('下一张').click()
+  await page.locator('.feature h1').filter({ hasText: '孤峰黎明' }).waitFor()
+  await sleep(600)
+  await page.screenshot({ path: '.cache/split.png', scale: 'css' })
+  await button('收藏精选影片').click()
+  await page.locator('.feature [aria-pressed="true"]').waitFor()
+  await button('我的收藏').click()
+  await page.locator('.wall-rows .card-main').first().hover()
+  await button('取消收藏').click()
+  await page.getByText(/还没有收藏/).waitFor()
+  assert.deepEqual(favoriteOps, ['POST', 'DELETE'])
+  await button('电影').click()
+  await page.locator('.wall-scroll .card img').first().waitFor()
+  await page.locator('.wall-scroll').evaluate((e) => {
+    e.scrollTop = e.scrollHeight
+  })
+  await page.locator('.wall-rows .card-main[aria-label="影片 2048"]').waitFor()
+  assert((await page.locator('.wall-rows .card').count()) < 80)
+  assert(queries.some((q) => Number(q.StartIndex) > 2000))
+  await input('年份').selectOption('2025')
+  await input('观看状态').selectOption('false')
+  await input('类型').selectOption('Movie')
+  await input('排序').selectOption('CommunityRating')
+  await button('切换升序').click()
+  await page.locator('.wall-rows .card img').first().waitFor()
+  assert(
+    queries.some(
+      (q) =>
+        q.SortBy === 'CommunityRating' &&
+        q.SortOrder === 'Ascending' &&
+        q.IsPlayed === 'false' &&
+        q.Years === '2025' &&
+        q.IncludeItemTypes === 'Movie',
+    ),
+  )
+  await sleep(400)
+  await page.screenshot({ path: '.cache/wall.png', scale: 'css' })
+  await page.keyboard.press('Control+k')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '搜索')
+  await page.keyboard.insertText('苍穹')
+  await page.keyboard.press('Enter')
+  await page.locator('.toolbar h1').filter({ hasText: '搜索结果' }).waitFor()
+  await page.locator('.card-main[aria-label="苍穹观测窗"]').waitFor()
+  assert(queries.some((q) => q.SearchTerm === '苍穹' && !q.ParentId))
+  await button('首页').click()
+  await button('播放记录').click()
+  await button('继续观看').click()
+  await page.locator('.wall-rows .card-main[aria-label="测试影片"]').waitFor()
+  await button('首页').click()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(920, 620))
+  await button('下一张').click()
+  await sleep(550)
+  await page.screenshot({ path: '.cache/narrow.png', scale: 'css' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 800))
+  await input('首页布局').selectOption('wide')
+  await button('最近添加向右').click()
+  await page.waitForFunction(() => document.querySelectorAll('.rail')[1].scrollLeft > 900)
+  await page.locator('.rail').nth(0).locator('.card-main').first().click()
+  await button('返回').click()
+  assert(
+    await page
+      .locator('.rail')
+      .nth(1)
+      .evaluate((el) => el.scrollLeft > 900),
+  )
+  await button('最近添加向左').click()
+  await page.waitForFunction(() => document.querySelectorAll('.rail')[1].scrollLeft < 3)
 
   // Verify Series grouping + Detail view + Seasons/Episodes
   await page.locator('.card').filter({ hasText: '苍穹观测窗' }).first().locator('.card-main').click()
@@ -386,7 +535,7 @@ Write-Output ($sums -join ',')
   await button('登录').waitFor()
   assert.equal((await page.evaluate(() => window.desktop.session())).servers.length, 0)
   console.log(
-    'PASS: series grouping, detail, seasons, watched toggle, embedded HUD (no api_key), resume (no 0s drop), 302, UA, Referer, ASS, seek, pause, stop',
+    'PASS: layouts, shelves, favorites, history, 2048-item wall, filters, search, series, detail, watched toggle, embedded HUD, resume, 302, UA, Referer, ASS, seek, pause, stop',
     events.map((e) => e.EventName),
   )
 } catch (error) {

@@ -1,14 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ChevronLeft,
-  ChevronDown,
-  Play,
-  RotateCcw,
-  Check,
-  Star,
-  Film,
-} from 'lucide-react'
+import { ChevronLeft, ChevronDown, Play, RotateCcw, Check, Star, Heart, Film } from 'lucide-react'
 import type { Movie } from '../../shared/types'
 
 const desktop = window.desktop
@@ -103,12 +95,14 @@ export function DetailView({
   onBack,
   onPlay,
   onError,
+  onFavorite,
 }: {
   id: string
   server: string
   onBack: () => void
   onPlay: (itemId: string, fromStart?: boolean) => void
   onError: (msg: string) => void
+  onFavorite: (item: Movie) => void
 }) {
   const qc = useQueryClient()
   const [seasonId, setSeasonId] = useState<string>('')
@@ -132,10 +126,10 @@ export function DetailView({
   }, [detail, seasonId])
 
   const backdropQuery = useQuery({
-    queryKey: ['image', server, id, 'Backdrop'],
+    queryKey: ['image', server, id, detail?.image, 'hero'],
     enabled: !!detail?.image,
     staleTime: 300000,
-    queryFn: () => desktop.image({ server, id, type: detail!.image! }),
+    queryFn: () => desktop.image({ server, id, type: detail!.image!, size: 'hero' }),
   })
 
   const episodesQuery = useQuery({
@@ -264,6 +258,15 @@ export function DetailView({
               <Check size={15} strokeWidth={2.5} />
               {detail.played ? '已看过' : '标为已看'}
             </button>
+            <button
+              className="pill detail-sec detail-favorite"
+              aria-label={detail.favorite ? '取消收藏' : '加入收藏'}
+              title={detail.favorite ? '取消收藏' : '加入收藏'}
+              aria-pressed={detail.favorite}
+              onClick={() => onFavorite(detail)}
+            >
+              <Heart fill={detail.favorite ? 'currentColor' : 'none'} />
+            </button>
           </div>
         </div>
       </section>
@@ -273,11 +276,7 @@ export function DetailView({
           <div className="detail-season-head">
             <h2>分集</h2>
             <div className="season-select">
-              <select
-                aria-label="选择季"
-                value={seasonId}
-                onChange={(e) => setSeasonId(e.target.value)}
-              >
+              <select aria-label="选择季" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}>
                 {detail.seasons.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}

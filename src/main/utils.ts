@@ -24,11 +24,16 @@ export const browse = z.object({
   library: z.union([z.literal(''), id]),
   search: z.string().trim().max(128),
   offset: z.int().min(0),
+  mode: z.enum(['home', 'library', 'favorites', 'history', 'resume', 'shelf']).optional(),
+  sort: z
+    .enum(['DateCreated', 'CommunityRating', 'ProductionYear', 'SortName', 'DatePlayed'])
+    .optional(),
+  ascending: z.boolean().optional(),
+  kind: z.enum(['Movie', 'Series', 'Video', 'Episode']).optional(),
+  watched: z.boolean().optional(),
+  year: z.int().min(1880).max(2100).optional(),
 })
-export const playInput = z.union([
-  id,
-  z.object({ id, fromStart: z.boolean().optional() }),
-])
+export const playInput = z.union([id, z.object({ id, fromStart: z.boolean().optional() })])
 export const episodesInput = z.object({
   seriesId: id,
   seasonId: id,

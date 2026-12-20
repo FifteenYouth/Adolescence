@@ -1,0 +1,384 @@
+import { useEffect, useState, useRef, type ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  Film,
+  FolderOpen,
+  Heart,
+  History,
+  House,
+  LayoutGrid,
+  LibraryBig,
+  PanelLeft,
+  PanelsTopLeft,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Tv,
+  Rows3,
+  X,
+} from 'lucide-react'
+import type { Movie, Session } from '../../shared/types'
+import { DetailView } from './DetailView'
+import { Home, type Layout } from './Home'
+import { Wall, type Section } from './Wall'
+import type { Actions } from './MediaCard'
+import homeArt from '../../../prototype/assets/home-wordmark.svg'
+
+const desktop = window.desktop
+const home: Section = { label: '首页', mode: 'home', library: '', search: '' }
+const collection: Section = { ...home, label: '全部片库', mode: 'library' }
+const links: [Section, typeof House][] = [
+  [home, House],
+  [{ ...home, label: '我的收藏', mode: 'favorites' }, Heart],
+  [{ ...home, label: '播放记录', mode: 'history' }, History],
+]
+const layouts = { wide: '沉浸大图', split: '图文并排', compact: '仅片架' }
+const saved = () => {
+  const value = localStorage.getItem('home-layout')
+  return value === 'split' || value === 'compact' ? value : 'wide'
+}
+
+export function Library({
+  session,
+  change,
+  add,
+  brand,
+}: {
+  session: Session
+  change: (s: Session) => void
+  add: () => void
+  brand: ReactNode
+}) {
+  const active = session.activeServerId!
+  const qc = useQueryClient()
+  const [layout, setLayout] = useState<Layout>(saved)
+  const [art, tint] = useState('')
+  const [collapsed, collapse] = useState(false)
+  const [routes, history] = useState<Section[]>([home])
+  const [index, go] = useState(0)
+  const [selected, select] = useState('')
+  const [text, type] = useState('')
+  const [error, warn] = useState('')
+  const [pending, loading] = useState(false)
+  const [confirm, ask] = useState(false)
+  const search = useRef<HTMLInputElement>(null)
+  const route = routes[index]
+  const isHome = route.mode === 'home'
+  const homeQuery = useQuery({
+    queryKey: ['catalog', active, 'home'],
+    staleTime: 90000,
+    queryFn: () => desktop.browse({ library: '', search: '', offset: 0, mode: 'home' }),
+  })
+  function reset() {
+    select('')
+    warn('')
+    ask(false)
+  }
+  function visit(next: Section) {
+    reset()
+    type(next.search)
+    if (JSON.stringify(next) === JSON.stringify(route)) return
+    const stack = [...routes.slice(0, index + 1), next].slice(-40)
+    history(stack)
+    go(stack.length - 1)
+  }
+  function travel(n: number) {
+    reset()
+    go(n)
+    type(routes[n].search)
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        if (selected) {
+          select('')
+          requestAnimationFrame(() => search.current?.select())
+        } else search.current?.select()
+        return
+      }
+      if (e.key === 'Escape' && selected) {
+        select('')
+        warn('')
+        return
+      }
+      if (
+        e.target instanceof HTMLElement &&
+        e.target.closest('input,select,textarea,[contenteditable=true]')
+      )
+        return
+      if (e.altKey && e.key === 'ArrowLeft') {
+        if (selected) select('')
+        else if (index) travel(index - 1)
+      }
+      if (e.altKey && e.key === 'ArrowRight' && index + 1 < routes.length) travel(index + 1)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [selected, index, routes])
+  async function perform(work: () => Promise<unknown>) {
+    if (pending) return
+    loading(true)
+    warn('')
+    try {
+      await work()
+    } catch (e) {
+      warn(e instanceof Error ? e.message : '操作未完成。')
+    } finally {
+      loading(false)
+    }
+  }
+  const refresh = async () => {
+    await Promise.all(
+      ['catalog', 'detail', 'episodes'].map((key) => qc.invalidateQueries({ queryKey: [key, active] })),
+    )
+  }
+  const actions: Actions = {
+    server: active,
+    open: (item) => {
+      warn('')
+      select(item.type === 'Episode' && item.seriesId ? item.seriesId : item.id)
+    },
+    play: (item) => void perform(() => desktop.play(item.id)),
+    watched: (item) =>
+      void perform(async () => {
+        await desktop.setPlayed({ id: item.id, played: !item.played })
+        await refresh()
+      }),
+    favorite: (item: Movie) =>
+      void perform(async () => {
+        await desktop.setFavorite({ id: item.id, favorite: !item.favorite })
+        await refresh()
+      }),
+  }
+  const nav = ([link, Icon]: [Section, typeof House]) => (
+    <button
+      key={link.mode + '-' + link.library}
+      className={
+        (route.mode === 'resume' ? 'history' : route.mode) === link.mode &&
+        route.library === link.library &&
+        !route.search
+          ? 'chosen'
+          : ''
+      }
+      onClick={() => visit(link)}
+    >
+      <Icon />
+      <span className="truncate">{link.label}</span>
+    </button>
+  )
+  const LayoutIcon = layout === 'wide' ? PanelsTopLeft : layout === 'split' ? Columns2 : Rows3
+  const back = () => {
+    select('')
+    warn('')
+  }
+  return (
+    <main className={'library flex' + (collapsed ? ' collapsed' : '')}>
+      <div className="ambient">{art && <img alt="" src={art} />}</div>
+      <button
+        className="toggle-side"
+        title="切换侧边栏"
+        aria-label="切换侧边栏"
+        aria-expanded={!collapsed}
+        onClick={() => collapse(!collapsed)}
+      >
+        <PanelLeft />
+      </button>
+      {!collapsed && (
+        <aside className="glass flex flex-col">
+          {brand}
+          {links.map(nav)}
+          <small>媒体库</small>
+          <div className="views flex-1 overflow-auto">
+            {nav([collection, LibraryBig])}
+            {homeQuery.data?.views.map((view) =>
+              nav([
+                { ...collection, label: view.name, library: view.id },
+                /剧|电视|series|shows/i.test(view.name)
+                  ? Tv
+                  : /电影|movie/i.test(view.name)
+                    ? Film
+                    : LayoutGrid,
+              ]),
+            )}
+          </div>
+          <button onClick={() => perform(() => desktop.local())}>
+            <FolderOpen />
+            打开本地视频
+          </button>
+          <button onClick={add}>
+            <Plus />
+            添加服务器
+          </button>
+          <div className="accounts flex items-center">
+            <select
+              aria-label="当前服务器"
+              value={active}
+              onChange={(e) => perform(() => desktop.select(e.target.value).then(change))}
+            >
+              {session.servers.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {s.username}
+                </option>
+              ))}
+            </select>
+            <button aria-label="移除账号" title="移除账号" onClick={() => ask(!confirm)}>
+              <Trash2 />
+            </button>
+          </div>
+          {confirm && (
+            <button className="error" onClick={() => perform(() => desktop.remove(active).then(change))}>
+              确认移除此本地账号
+            </button>
+          )}
+        </aside>
+      )}
+      <div className="workspace">
+        <section className="browse" inert={!!selected} aria-hidden={!!selected}>
+          <div className="toolbar flex items-center">
+            <div className="stepper travel">
+              <button aria-label="后退" disabled={!index} onClick={() => travel(index - 1)}>
+                <ChevronLeft />
+              </button>
+              <button
+                aria-label="前进"
+                disabled={index === routes.length - 1}
+                onClick={() => travel(index + 1)}
+              >
+                <ChevronRight />
+              </button>
+            </div>
+            {isHome ? (
+              <img className="home-art" src={homeArt} alt="首页" />
+            ) : (
+              <h1 className="truncate">{route.label}</h1>
+            )}
+            <div className="toolbar-tools">
+              {isHome && (
+                <div className="layout-tool" title={'首页布局 · ' + layouts[layout]}>
+                  <LayoutIcon />
+                  <select
+                    aria-label="首页布局"
+                    value={layout}
+                    onChange={(e) => {
+                      setLayout(e.target.value as Layout)
+                      localStorage.setItem('home-layout', e.target.value)
+                    }}
+                  >
+                    {Object.entries(layouts).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <button aria-label="刷新" title="刷新" onClick={() => perform(refresh)}>
+                <RefreshCw className={homeQuery.isFetching ? 'spin' : ''} />
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (text.trim()) visit({ ...collection, label: '搜索结果', search: text.trim() })
+                }}
+              >
+                <label>
+                  <Search />
+                  <input
+                    ref={search}
+                    aria-label="搜索"
+                    placeholder="搜索影片、剧集"
+                    maxLength={128}
+                    value={text}
+                    onChange={(e) => {
+                      type(e.target.value)
+                      if (!e.target.value && route.search) travel(Math.max(0, index - 1))
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        if (route.search) travel(Math.max(0, index - 1))
+                        else type('')
+                        e.currentTarget.blur()
+                      }
+                    }}
+                  />
+                  {text ? (
+                    <button
+                      type="button"
+                      aria-label="清除搜索"
+                      onClick={() => {
+                        if (route.search) travel(Math.max(0, index - 1))
+                        else type('')
+                      }}
+                    >
+                      <X />
+                    </button>
+                  ) : (
+                    <kbd>Ctrl K</kbd>
+                  )}
+                </label>
+              </form>
+            </div>
+          </div>
+          {isHome ? (
+            <div className="content home-scroll">
+              {homeQuery.isPending ? (
+                <div className="skeleton large" />
+              ) : homeQuery.error ? (
+                <div className="feedback error" role="alert">
+                  {homeQuery.error.message} <button onClick={() => homeQuery.refetch()}>重试</button>
+                </div>
+              ) : (
+                <Home
+                  data={homeQuery.data}
+                  actions={actions}
+                  navigate={visit}
+                  layout={layout}
+                  visible={!selected}
+                  tint={tint}
+                />
+              )}
+            </div>
+          ) : (
+            <Wall
+              key={JSON.stringify(route)}
+              route={route}
+              actions={actions}
+              replace={(next) => history(routes.map((r, i) => (i === index ? next : r)))}
+            />
+          )}
+        </section>
+        {selected && (
+          <section className="content is-detail">
+            <DetailView
+              key={selected}
+              id={selected}
+              server={active}
+              onBack={back}
+              onPlay={(id, fromStart) => void perform(() => desktop.play({ id, fromStart }))}
+              onError={warn}
+              onFavorite={actions.favorite}
+            />
+          </section>
+        )}
+        {error && (
+          <div className="feedback error toast" role="alert">
+            {error}
+            <button aria-label="关闭提示" onClick={() => warn('')}>
+              <X />
+            </button>
+          </div>
+        )}
+        {pending && (
+          <div className="busy" role="status">
+            正在处理…
+          </div>
+        )}
+      </div>
+    </main>
+  )
+}

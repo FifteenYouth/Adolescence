@@ -91,7 +91,10 @@ async function start() {
 
   const openEmbeddedPlayer = async (
     request: number,
-    source: Omit<Parameters<Player['open']>[0], 'wid' | 'fullscreen' | 'onMouseActivity' | 'onClientMessage'>,
+    source: Omit<
+      Parameters<Player['open']>[0],
+      'wid' | 'fullscreen' | 'onMouseActivity' | 'onClientMessage'
+    >,
   ) => {
     if (closing || request !== playRequest) return
     switching = true
@@ -150,10 +153,21 @@ async function start() {
       const data = setPlayedInput.parse(input)
       return api().setPlayed(data.id, data.played)
     },
+    setFavorite: async (input) => {
+      const data = z.object({ id, favorite: z.boolean() }).parse(input)
+      return api().setFavorite(data.id, data.favorite)
+    },
     image: async (input) => {
-      const data = z.object({ id, server: id, type: z.enum(['Backdrop', 'Primary']) }).parse(input)
+      const data = z
+        .object({
+          id,
+          server: id,
+          type: z.enum(['Backdrop', 'Primary']),
+          size: z.enum(['hero', 'card']).optional(),
+        })
+        .parse(input)
       if (accounts.active.id !== data.server) return ''
-      return api().image(data.id, data.type)
+      return api().image(data.id, data.type, data.size)
     },
     play: async (input) => {
       const parsed = playInput.parse(input)

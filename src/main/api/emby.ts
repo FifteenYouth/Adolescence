@@ -10,6 +10,7 @@ import type {
   Season,
 } from '../../shared/types'
 import type { Server } from '../storage'
+import { pageSize } from '../../shared/types'
 import { id, mediaURL, normalize, seconds, ticks, UserError } from '../utils'
 
 const mediaStreamSchema = z.object({
@@ -60,6 +61,7 @@ const item = z.object({
     .object({
       PlaybackPositionTicks: z.number().optional(),
       Played: z.boolean().optional(),
+      IsFavorite: z.boolean().optional(),
       UnplayedItemCount: z.number().optional(),
     })
     .nullish(),
@@ -144,8 +146,7 @@ export async function authenticate(input: Login, device: string): Promise<Omit<S
 }
 
 function normalizeType(value?: string): ItemType {
-  if (value === 'Movie' || value === 'Series' || value === 'Episode' || value === 'Video')
-    return value
+  if (value === 'Movie' || value === 'Series' || value === 'Episode' || value === 'Video') return value
   return 'Video'
 }
 
@@ -169,12 +170,7 @@ export function movie(it: z.infer<typeof item>): Movie {
         : it.ImageTags?.Primary
           ? 'Primary'
           : undefined
-  const title =
-    type === 'Episode'
-      ? it.Name
-      : it.SeriesName
-        ? it.SeriesName + ' · ' + it.Name
-        : it.Name
+  const title = type === 'Episode' ? it.Name : it.SeriesName ? it.SeriesName + ' · ' + it.Name : it.Name
   return {
     id: it.Id,
     title,
@@ -188,6 +184,9 @@ export function movie(it: z.infer<typeof item>): Movie {
     duration: seconds(it.RunTimeTicks ?? 0),
     resume: seconds(it.UserData?.PlaybackPositionTicks),
     played: Boolean(it.UserData?.Played),
+    favorite: Boolean(it.UserData?.IsFavorite),
+    originalTitle: it.OriginalTitle ?? undefined,
+    genres: it.Genres ?? [],
     unplayedCount: it.UserData?.UnplayedItemCount,
     overview: it.Overview ?? undefined,
     image,
@@ -230,29 +229,65 @@ export class Emby {
   private async json(path: string, body?: object, timeout = 12000) {
     return (await request(this.server, this.device, path, body, timeout)).json()
   }
-  async browse({ library, search, offset }: Browse) {
+  async browse({
+    library,
+    search,
+    offset,
+    mode = 'home',
+    sort,
+    ascending,
+    kind,
+    watched,
+    year,
+  }: Browse) {
     const prefix = '/Users/' + this.server.userId
+    const home = mode === 'home' && !search && !offset && !library
+    const history = mode === 'history'
+    const resumeParams = new URLSearchParams({
+      Recursive: 'true',
+      MediaTypes: 'Video',
+      Limit: home ? '12' : String(pageSize),
+      StartIndex: String(offset),
+      Fields: 'Overview,ProductionYear,CommunityRating,OriginalTitle,Genres',
+    })
+    if (mode === 'resume') {
+      const list = page.parse(await this.json(prefix + '/Items/Resume?' + resumeParams))
+      return {
+        views: [],
+        items: list.Items.map(movie),
+        resume: [],
+        total: list.TotalRecordCount ?? list.Items.length,
+      }
+    }
     const params = new URLSearchParams({
       Recursive: 'true',
-      IncludeItemTypes: 'Movie,Series,Video',
-      SortBy: 'DateCreated',
-      SortOrder: 'Descending',
-      Limit: '24',
+      IncludeItemTypes:
+        kind ??
+        (history
+          ? 'Movie,Episode,Video'
+          : mode === 'favorites'
+            ? 'Movie,Series,Episode,Video'
+            : 'Movie,Series,Video'),
+      SortBy: sort ?? (history ? 'DatePlayed' : 'DateCreated'),
+      SortOrder: ascending ? 'Ascending' : 'Descending',
+      Limit: home || mode === 'shelf' ? '16' : String(pageSize),
       StartIndex: String(offset),
       EnableUserData: 'true',
-      Fields: 'Overview,ProductionYear,CommunityRating',
+      Fields: home
+        ? 'Overview,ProductionYear,CommunityRating,OriginalTitle,Genres'
+        : 'ProductionYear,CommunityRating',
     })
+    if (mode === 'favorites') params.set('Filters', 'IsFavorite')
+    if (history || watched !== undefined) params.set('IsPlayed', String(history || watched))
+    if (year) params.set('Years', String(year))
     if (library) params.set('ParentId', library)
     if (search) params.set('SearchTerm', search)
     const [views, items, resume] = await Promise.all([
-      this.json(prefix + '/Views').then((v) => page.parse(v)),
+      home ? this.json(prefix + '/Views').then((v) => page.parse(v)) : { Items: [] },
       this.json(prefix + '/Items?' + params).then((v) => page.parse(v)),
-      library || search || offset
-        ? { Items: [] }
-        : this.json(
-            prefix +
-              '/Items/Resume?Recursive=true&MediaTypes=Video&Limit=6&Fields=Overview,ProductionYear,CommunityRating',
-          ).then((v) => page.parse(v)),
+      home
+        ? this.json(prefix + '/Items/Resume?' + resumeParams).then((v) => page.parse(v))
+        : { Items: [] },
     ])
     return {
       views: views.Items.map((v) => ({ id: v.Id, name: v.Name })),
@@ -333,8 +368,19 @@ export class Emby {
     await res.body?.cancel()
     return { played }
   }
-  async image(itemId: string, type: string) {
-    const maxWidth = type === 'Backdrop' ? 1280 : 640
+  async setFavorite(itemId: string, favorite: boolean) {
+    const response = await request(
+      this.server,
+      this.device,
+      '/Users/' + this.server.userId + '/FavoriteItems/' + itemId,
+      undefined,
+      12000,
+      favorite ? 'POST' : 'DELETE',
+    )
+    await response.body?.cancel()
+  }
+  async image(itemId: string, type: string, size?: 'card' | 'hero') {
+    const maxWidth = size === 'card' ? 560 : size === 'hero' ? 1920 : type === 'Backdrop' ? 1280 : 640
     const res = await request(
       this.server,
       this.device,
@@ -408,8 +454,7 @@ export class Emby {
       }
     }
     const epCode = formatEpisodeCode(info.seasonNumber, info.episodeNumber)
-    const displayTitle =
-      info.type === 'Episode' && info.seriesName ? info.seriesName : info.title
+    const displayTitle = info.type === 'Episode' && info.seriesName ? info.seriesName : info.title
     const subTitle =
       info.type === 'Episode' ? [epCode, info.title].filter(Boolean).join(' · ') : undefined
     const report = async (event: string, time: number, paused: boolean) => {
