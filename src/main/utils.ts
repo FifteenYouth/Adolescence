@@ -43,8 +43,14 @@ export const setPlayedInput = z.object({
   played: z.boolean(),
 })
 export const control = z.union([
+  z.object({ action: z.enum(['next', 'previous', 'toggleAutoplay']) }),
+  z.object({ action: z.enum(['jump', 'remove', 'variant']), index: z.int().nonnegative() }),
   z.object({ action: z.enum(['pause', 'stop', 'fullscreen', 'audio', 'subtitle', 'mute', 'focus']) }),
-  z.object({ action: z.literal('seek'), time: z.number().finite().min(0) }),
+  z.object({
+    action: z.literal('seek'),
+    time: z.number().finite().min(0),
+    scrub: z.boolean().optional(),
+  }),
   z.object({ action: z.literal('seekBy'), delta: z.number().finite().min(-3600).max(3600) }),
   z.object({ action: z.literal('volume'), value: z.number().finite().min(0).max(150) }),
   z.object({ action: z.literal('speed'), value: z.number().finite().min(0.25).max(4) }),

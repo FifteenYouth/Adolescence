@@ -76,6 +76,23 @@ export type Track = {
   selected: boolean
 }
 export type Playback = {
+  controlsHidden?: boolean
+  videoReady?: boolean
+  buffering?: boolean
+  bufferPercent?: number
+  seeking?: boolean
+  seekTarget?: number
+  queueIndex: number
+  queueSize: number
+  queueRevision: number
+  autoplay: boolean
+  variants: string[]
+  variant: number
+  loadingText?: string
+  cacheSeconds?: number
+  droppedFrames?: number
+  videoBitrate?: number
+  syncFailed?: boolean
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'failed'
   title: string
   subTitle?: string
@@ -93,6 +110,12 @@ export type Playback = {
   subtitle?: string
 }
 export const idle: Playback = {
+  queueIndex: 0,
+  queueSize: 0,
+  queueRevision: 0,
+  autoplay: true,
+  variants: [],
+  variant: 0,
   status: 'idle',
   title: '',
   time: 0,
@@ -104,8 +127,10 @@ export const idle: Playback = {
   tracks: [],
 }
 export type Controls =
+  | { action: 'next' | 'previous' | 'toggleAutoplay' }
+  | { action: 'jump' | 'remove' | 'variant'; index: number }
   | { action: 'pause' | 'stop' | 'fullscreen' | 'audio' | 'subtitle' | 'mute' | 'focus' }
-  | { action: 'seek'; time: number }
+  | { action: 'seek'; time: number; scrub?: boolean }
   | { action: 'seekBy'; delta: number }
   | { action: 'volume'; value: number }
   | { action: 'speed'; value: number }
@@ -129,6 +154,8 @@ export interface Desktop {
   setFavorite(input: { id: string; favorite: boolean }): Promise<void>
   image(input: { server: string; id: string; type: string; size?: 'card' | 'hero' }): Promise<string>
   play(input: PlayInput): Promise<void>
+  enqueue(id: string): Promise<void>
+  queue(): Promise<string[]>
   local(): Promise<void>
   control(input: Controls): Promise<void>
   playerWindow(input: PlayerWindowCommand): Promise<void>

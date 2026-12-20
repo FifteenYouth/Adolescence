@@ -825,8 +825,18 @@ html.player-hud-mode body {
   background: transparent;
   user-select: none;
 }
-.hud-root.hud-loading {
+.hud-root.hud-black {
   background: #000;
+}
+.hud-loading .hud-dock {
+  display: none;
+}
+.hud-root[data-controls='hidden'] {
+  cursor: none;
+}
+.hud-root[data-controls='hidden'] > * {
+  visibility: hidden;
+  pointer-events: none;
 }
 .hud-scrim {
   position: absolute;
@@ -926,22 +936,68 @@ html.player-hud-mode body {
 .hud-stats span {
   color: rgb(255 255 255 / 68%);
 }
-.hud-center-badge {
-  position: relative;
-  z-index: 2;
-  align-self: center;
-  padding: 8px 18px;
-  border-radius: 99px;
-  background: rgb(16 19 26 / 68%);
-  backdrop-filter: blur(16px);
+.hud-wait {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 13px;
+  width: 242px;
+  padding: 19px 24px 23px;
+  border-radius: 18px;
+  pointer-events: none;
+  text-align: center;
   font-size: 13px;
-  color: rgb(255 255 255 / 92%);
+  font-weight: 500;
+  color: #fffffff2;
+  font-variant-numeric: tabular-nums;
+  background: #08090dc9;
+}
+.hud-loading .hud-wait {
+  background: none;
+}
+.hud-root[data-wait='seeking'] .hud-wait {
+  animation: show-seek 80ms ease-out 160ms backwards;
+}
+@keyframes show-seek {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hud-wait [role='progressbar'] {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #ffffff3d;
+}
+.hud-wait i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: white;
+  transition: width 0.12s linear;
+}
+.hud-wait [role='progressbar']:not([aria-valuenow]) i {
+  width: 38%;
+  animation: buffer-motion 1.1s ease-in-out infinite alternate;
+}
+@keyframes buffer-motion {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(164%);
+  }
 }
 .hud-dock {
   position: relative;
   z-index: 3;
   align-self: center;
-  width: min(680px, 92vw);
+  width: min(754px, 94vw);
   padding: 14px 22px 14px;
   border-radius: 26px;
   background: rgb(16 19 26 / 66%);
@@ -1018,11 +1074,7 @@ html.player-hud-mode body {
 .hud-slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 99px;
-  background: linear-gradient(
-    to right,
-    #fff var(--fill, 0%),
-    rgb(255 255 255 / 28%) var(--fill, 0%)
-  );
+  background: linear-gradient(to right, #fff var(--fill, 0%), rgb(255 255 255 / 28%) var(--fill, 0%));
 }
 .hud-slider::-webkit-slider-thumb {
   appearance: none;
@@ -1075,6 +1127,126 @@ html.player-hud-mode body {
 }
 .hud-menu button.selected {
   background: rgb(255 255 255 / 16%);
+}
+.hud-menu.hud-queue {
+  width: min(360px, 75vw);
+  max-height: none;
+  padding: 12px;
+  background: linear-gradient(140deg, #373b44a8, #151922c4), #14192166;
+  box-shadow:
+    inset 0 1px 1px #fff6,
+    inset 0 0 0 0.6px #fff4,
+    0 14px 40px #0005;
+}
+.queue-head,
+.queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.queue-head {
+  margin: 2px 3px 10px;
+}
+.hud-menu .queue-head h3 {
+  margin: 0 4px;
+  color: white;
+  font:
+    600 15px Inter,
+    MiSans,
+    sans-serif;
+}
+.queue-head small,
+.queue-num {
+  font: 500 12px Inter;
+  color: #ffffffa6;
+  font-variant-numeric: tabular-nums;
+}
+.queue-head small {
+  margin-left: 5px;
+}
+.hud-menu .queue-head button {
+  width: auto;
+  padding: 4px;
+  color: #fffd;
+  font-size: 12px;
+}
+.queue-head i {
+  width: 28px;
+  height: 17px;
+  background: #ffffff45;
+  border-radius: 12px;
+  padding: 2px;
+}
+.queue-head i::before {
+  content: '';
+  display: block;
+  width: 13px;
+  height: 13px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0003;
+  transition: transform 0.15s;
+}
+.queue-head button[aria-checked='true'] i {
+  background: #34c759;
+}
+.queue-head button[aria-checked='true'] i::before {
+  transform: translateX(11px);
+}
+.queue-items {
+  overflow: auto;
+  max-height: min(42vh, 326px);
+  scrollbar-width: thin;
+  scrollbar-color: #fff4 transparent;
+}
+.queue-row {
+  border-radius: 11px;
+}
+.queue-row.current {
+  background: #ffffff21;
+  box-shadow: inset 0 0.6px 0.5px #ffffff35;
+}
+.hud-menu .queue-row button:first-child {
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 10px;
+}
+.queue-num {
+  text-align: center;
+  min-width: 18px;
+}
+.hud-menu .queue-row .remove-entry {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  margin-right: 3px;
+  opacity: 0.55;
+}
+.queue-row.current svg.lucide {
+  color: #ffb15b;
+}
+.hud-stats {
+  max-height: calc(100vh - 211px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.hud-menu:not(.hud-queue) {
+  max-height: min(280px, calc(100vh - 180px));
+}
+@media (max-width: 760px) {
+  .hud-center,
+  .hud-options {
+    gap: 2px;
+  }
+  .hud-sound .hud-vol {
+    width: 54px;
+  }
+  .hud-dock {
+    padding: 10px 14px;
+  }
+  .hud-dock .hud-options button {
+    width: 32px;
+  }
 }
 .hud-menu-empty {
   padding: 8px;

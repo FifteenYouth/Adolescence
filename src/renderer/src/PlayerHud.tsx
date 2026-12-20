@@ -15,8 +15,15 @@ import {
   Languages,
   Captions,
   Check,
+  SkipBack,
+  SkipForward,
+  ListVideo,
+  Layers,
+  AudioLines,
 } from 'lucide-react'
 import { idle, type Playback, type Track } from '../../shared/types'
+
+import { useTimeline } from './useTimeline'
 
 const desktop = window.desktop
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
@@ -38,8 +45,31 @@ function trackLabel(t: Track, index: number) {
 
 export function PlayerHud() {
   const [p, setPlayback] = useState<Playback>(idle)
-  const [dragTime, setDragTime] = useState<number>()
-  const [menu, setMenu] = useState<'audio' | 'sub' | 'speed' | null>(null)
+  const { slider, position: current, dragging } = useTimeline(p)
+  const [menu, setMenu] = useState<'audio' | 'sub' | 'speed' | 'queue' | 'variant' | null>(null)
+  const [entries, setEntries] = useState<string[]>([])
+  const nowPlaying = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (menu !== 'queue') return
+    let disposed = false
+    void desktop
+      .queue()
+      .then((items) => {
+        if (!disposed) setEntries(items)
+      })
+      .catch(() => {
+        if (!disposed) setMenu(null)
+      })
+    return () => {
+      disposed = true
+    }
+  }, [menu, p.queueRevision, p.queueSize])
+  useEffect(() => {
+    if (menu === 'queue') nowPlaying.current?.scrollIntoView({ block: 'nearest' })
+  }, [menu, entries, p.queueIndex])
+  useEffect(() => {
+    setMenu(null)
+  }, [p.queueIndex, p.itemId])
   const [showStats, setShowStats] = useState(false)
   const [hovered, setHovered] = useState(false)
   const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null)
@@ -48,15 +78,14 @@ export function PlayerHud() {
     document.documentElement.classList.add('player-hud-mode')
     const unsub = desktop.subscribe((next) => setPlayback(next))
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
+      if (!e.repeat) void desktop.playerWindow({ action: 'wake' })
+      if (e.target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
+      if (e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+        e.preventDefault()
+        if (!e.repeat) void desktop.control({ action: e.key === 'ArrowRight' ? 'next' : 'previous' })
+      } else if (e.code === 'Space') {
         e.preventDefault()
         void desktop.control({ action: 'pause' })
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        void desktop.control({ action: 'seekBy', delta: -10 })
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        void desktop.control({ action: 'seekBy', delta: 10 })
       } else if (e.key === 'f' || e.key === 'F') {
         void desktop.playerWindow({ action: 'fullscreen' })
       } else if (e.key === 'i' || e.key === 'I') {
@@ -75,18 +104,21 @@ export function PlayerHud() {
   }, [menu, p.fullscreen])
 
   useEffect(() => {
-    const pinned = hovered || menu !== null || showStats
+    const pinned = hovered || menu !== null || showStats || dragging
     void desktop.playerWindow({ action: 'pin', pinned })
-  }, [hovered, menu, showStats])
+  }, [hovered, menu, showStats, dragging])
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
-  const current = dragTime ?? p.time
   const duration = p.duration || 0
   const remaining = Math.max(0, duration - current)
   const fillPct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0
   const volPct = p.mute ? 0 : Math.min(100, Math.max(0, p.volume))
   const paused = p.status === 'paused'
+  const opening = p.status === 'loading' || p.status === 'idle'
+  const wait = opening ? 'loading' : p.buffering ? 'buffering' : p.seeking ? 'seeking' : undefined
+  const label = opening ? p.loadingText || '正在加载视频' : p.buffering ? '正在缓冲' : '正在跳转'
+  const percentage = p.buffering ? p.bufferPercent : undefined
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest('button,input')) return
@@ -114,8 +146,12 @@ export function PlayerHud() {
 
   return (
     <div
-      className={p.status === 'loading' ? 'hud-root hud-loading' : 'hud-root'}
+      className={
+        'hud-root' + (opening || !p.videoReady ? ' hud-black' : '') + (opening ? ' hud-loading' : '')
+      }
+      data-wait={wait}
       data-state={p.status}
+      data-controls={p.controlsHidden ? 'hidden' : 'visible'}
       onMouseMove={() => void desktop.playerWindow({ action: 'wake' })}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -148,18 +184,22 @@ export function PlayerHud() {
         <div className="hud-title">
           <strong className="truncate">{p.title || 'Adolescence'}</strong>
           <small className="truncate">
-            {[
-              p.subTitle,
-              p.status === 'loading' ? '正在打开…' : undefined,
-              p.decoder,
-              p.videoSize,
-              p.subtitle,
-            ]
+            {[p.subTitle, p.syncFailed ? '进度未同步' : undefined, p.decoder, p.videoSize, p.subtitle]
               .filter(Boolean)
               .join(' · ')}
           </small>
         </div>
         <div className="hud-tools">
+          {p.variants.length > 1 && (
+            <button
+              aria-label="播放版本"
+              title="切换播放版本"
+              className={menu === 'variant' ? 'active' : ''}
+              onClick={() => setMenu(menu === 'variant' ? null : 'variant')}
+            >
+              <Layers />
+            </button>
+          )}
           <button
             className={showStats ? 'active' : ''}
             aria-label="播放信息"
@@ -211,6 +251,18 @@ export function PlayerHud() {
             <b>{p.speed}×</b>
           </div>
           <div>
+            <span>视频码率</span>
+            <b>{p.videoBitrate ? (p.videoBitrate / 1e6).toFixed(1) + ' Mbps' : '—'}</b>
+          </div>
+          <div>
+            <span>已缓冲</span>
+            <b>{p.cacheSeconds != null ? p.cacheSeconds.toFixed(1) + ' 秒' : '—'}</b>
+          </div>
+          <div>
+            <span>掉帧</span>
+            <b>{p.droppedFrames ?? '—'}</b>
+          </div>
+          <div>
             <span>当前字幕</span>
             <b>{p.subtitle || '无'}</b>
           </div>
@@ -223,9 +275,21 @@ export function PlayerHud() {
         </aside>
       )}
 
-      {p.status === 'loading' && (
-        <div className="hud-center-badge" aria-live="polite">
-          正在缓冲直链…
+      {wait && (
+        <div className="hud-wait" role="status">
+          <span>
+            {label}
+            {percentage != null ? ' · ' + percentage + '%' : ''}
+          </span>
+          <div
+            role="progressbar"
+            aria-label={label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percentage}
+          >
+            <i style={percentage != null ? { width: percentage + '%' } : undefined} />
+          </div>
         </div>
       )}
 
@@ -235,7 +299,86 @@ export function PlayerHud() {
         onMouseLeave={() => setHovered(false)}
       >
         {menu && (
-          <div className="hud-menu" role="menu">
+          <div className={'hud-menu ' + (menu === 'queue' ? 'hud-queue' : '')} role="menu">
+            {menu === 'queue' && (
+              <>
+                <div className="queue-head">
+                  <h3>
+                    播放队列{' '}
+                    <small>
+                      {p.queueIndex + 1} / {p.queueSize}
+                    </small>
+                  </h3>
+                  <button
+                    role="switch"
+                    aria-label="自动连播"
+                    aria-checked={p.autoplay}
+                    onClick={() => desktop.control({ action: 'toggleAutoplay' })}
+                  >
+                    自动连播
+                    <i />
+                  </button>
+                </div>
+                <div className="queue-items">
+                  {entries.map((title, index) => (
+                    <div
+                      key={index}
+                      ref={p.queueIndex === index ? nowPlaying : null}
+                      className={p.queueIndex === index ? 'queue-row current' : 'queue-row'}
+                    >
+                      <button
+                        role="menuitem"
+                        aria-current={p.queueIndex === index}
+                        title={title}
+                        disabled={p.status === 'loading'}
+                        onClick={() => {
+                          void desktop.control({ action: 'jump', index })
+                          setMenu(null)
+                        }}
+                      >
+                        {p.queueIndex === index ? (
+                          <AudioLines />
+                        ) : (
+                          <span className="queue-num">{index + 1}</span>
+                        )}
+                        <span className="truncate">{title}</span>
+                      </button>
+                      {p.queueIndex !== index && (
+                        <button
+                          className="remove-entry"
+                          title="从队列移除"
+                          aria-label={'移除 ' + title}
+                          disabled={p.status === 'loading'}
+                          onClick={() => desktop.control({ action: 'remove', index })}
+                        >
+                          <X />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+            {menu === 'variant' && (
+              <>
+                <h3>播放版本</h3>
+                {p.variants.map((label, index) => (
+                  <button
+                    key={index}
+                    role="menuitem"
+                    className={index === p.variant ? 'selected' : ''}
+                    disabled={p.status === 'loading'}
+                    onClick={() => {
+                      void desktop.control({ action: 'variant', index })
+                      setMenu(null)
+                    }}
+                  >
+                    {label}
+                    {index === p.variant && <Check />}
+                  </button>
+                ))}
+              </>
+            )}
             {menu === 'speed' && (
               <>
                 <h3>播放速度</h3>
@@ -333,6 +476,16 @@ export function PlayerHud() {
           </div>
 
           <div className="hud-center">
+            {p.queueSize > 1 && (
+              <button
+                aria-label="上一集"
+                title="上一集 (Ctrl ←)"
+                disabled={p.queueIndex === 0 || p.status === 'loading'}
+                onClick={() => desktop.control({ action: 'previous' })}
+              >
+                <SkipBack fill="currentColor" />
+              </button>
+            )}
             <button
               aria-label="后退 10 秒"
               title="后退 10 秒"
@@ -355,9 +508,28 @@ export function PlayerHud() {
             >
               <RotateCw />
             </button>
+            {p.queueSize > 1 && (
+              <button
+                aria-label="下一集"
+                title="下一集 (Ctrl →)"
+                disabled={p.queueIndex + 1 >= p.queueSize || p.status === 'loading'}
+                onClick={() => desktop.control({ action: 'next' })}
+              >
+                <SkipForward fill="currentColor" />
+              </button>
+            )}
           </div>
 
           <div className="hud-options">
+            <button
+              aria-label="播放队列"
+              title="播放队列"
+              aria-expanded={menu === 'queue'}
+              className={menu === 'queue' ? 'active' : ''}
+              onClick={() => setMenu(menu === 'queue' ? null : 'queue')}
+            >
+              <ListVideo />
+            </button>
             <button
               className={`hud-speed ${menu === 'speed' ? 'active' : ''}`}
               aria-label="播放速度"
@@ -388,23 +560,10 @@ export function PlayerHud() {
         <div className="hud-seek-row">
           <time>{clock(current)}</time>
           <input
+            {...slider}
             className="hud-slider hud-seek"
-            type="range"
-            aria-label="进度"
-            min={0}
-            max={duration || 1}
-            step="0.1"
-            value={Math.min(current, duration || 1)}
+            title="按住 Shift 精确定位"
             style={{ ['--fill' as string]: `${fillPct}%` }}
-            onChange={(e) => setDragTime(+e.target.value)}
-            onPointerUp={(e) => {
-              void desktop.control({ action: 'seek', time: +e.currentTarget.value })
-              setDragTime(undefined)
-            }}
-            onKeyUp={(e) => {
-              void desktop.control({ action: 'seek', time: +e.currentTarget.value })
-              setDragTime(undefined)
-            }}
           />
           <time>-{clock(remaining)}</time>
         </div>

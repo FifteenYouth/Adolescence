@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Check, Film, Heart, Play } from 'lucide-react'
+import { Check, Film, Heart, Play, ListPlus } from 'lucide-react'
 import type { Movie } from '../../shared/types'
 
 export type Actions = {
+  append?: (item: Movie) => void
   server: string
   open: (item: Movie) => void
   play: (item: Movie) => void
@@ -100,6 +101,16 @@ export function Card({ item, actions }: { item: Movie; actions: Actions }) {
           >
             <Play size={14} fill="currentColor" />
           </button>
+          {actions.append && (
+            <button
+              className="card-watch-btn"
+              aria-label={'加入播放队列 ' + displayTitle}
+              title="加入播放队列"
+              onClick={() => actions.append?.(item)}
+            >
+              <ListPlus />
+            </button>
+          )}
           <button
             className="card-watch-btn favorite-btn"
             aria-label={item.favorite ? '取消收藏' : '加入收藏'}

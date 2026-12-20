@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { idle, type Playback, type Session, type Login } from '../../shared/types'
 import { Library } from './Library'
+import { useTimeline } from './useTimeline'
 import { PlayerHud } from './PlayerHud'
 import wordmark from '../../../prototype/assets/adolescence-wordmark.svg'
 import icon from '../../../prototype/assets/adolescence-128.png'
@@ -202,7 +203,7 @@ function Connect({ change, back }: { change: (s: Session) => void; back?: () => 
 
 function Transport() {
   const p = usePlayer((s) => s.playback)
-  const [drag, set] = useState<number>()
+  const { slider, position } = useTimeline(p)
   if (p.status === 'idle') return null
   const paused = p.status === 'paused'
   return (
@@ -212,9 +213,19 @@ function Transport() {
       ) : (
         <>
           <div className="track">
-            <strong className="truncate block">{p.title}</strong>
+            <strong className="truncate block">
+              {[p.title, p.subTitle].filter(Boolean).join(' · ')}
+            </strong>
             <small>
-              {[p.status === 'loading' ? '正在打开…' : clock(p.time), p.decoder, p.subtitle]
+              {[
+                p.status === 'loading'
+                  ? p.loadingText || '正在打开…'
+                  : p.buffering
+                    ? '正在缓冲…'
+                    : clock(position),
+                p.decoder,
+                p.subtitle,
+              ]
                 .filter(Boolean)
                 .join(' · ')}
             </small>
@@ -225,23 +236,7 @@ function Transport() {
           >
             {paused ? <Play /> : <Pause />}
           </button>
-          <input
-            type="range"
-            aria-label="进度"
-            min={0}
-            max={p.duration || 1}
-            value={drag ?? p.time}
-            step=".1"
-            onChange={(e) => set(+e.target.value)}
-            onPointerUp={(e) => {
-              void desktop.control({ action: 'seek', time: +e.currentTarget.value })
-              set(undefined)
-            }}
-            onKeyUp={(e) => {
-              void desktop.control({ action: 'seek', time: +e.currentTarget.value })
-              set(undefined)
-            }}
-          />
+          <input {...slider} title="按住 Shift 精确定位" />
           <button aria-label="音轨" onClick={() => desktop.control({ action: 'audio' })}>
             <Languages />
           </button>
@@ -267,12 +262,17 @@ function Transport() {
   )
 }
 function App() {
+  const playing = usePlayer((s) => s.playback.status === 'playing' || s.playback.status === 'paused')
   const [session, set] = useState<Session>()
   const [adding, add] = useState(false)
   useEffect(() => {
     void desktop.session().then(set)
     return desktop.subscribe((playback) => {
-      if (playback.status === 'idle' && usePlayer.getState().playback.status !== 'idle') {
+      const previous = usePlayer.getState().playback
+      if (
+        (playback.status === 'idle' && previous.status !== 'idle') ||
+        (previous.itemId && playback.itemId !== previous.itemId)
+      ) {
         void cache.invalidateQueries({ queryKey: ['catalog'] })
         void cache.invalidateQueries({ queryKey: ['detail'] })
         void cache.invalidateQueries({ queryKey: ['episodes'] })
@@ -293,6 +293,7 @@ function App() {
           <Connect change={change} back={adding ? () => add(false) : undefined} />
         ) : (
           <Library
+            playing={playing}
             brand={<Brand />}
             key={session.activeServerId}
             session={session}

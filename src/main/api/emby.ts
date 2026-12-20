@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { setTimeout as delay } from 'node:timers/promises'
 import type {
   Browse,
   Endpoint,
@@ -11,10 +12,12 @@ import type {
 } from '../../shared/types'
 import type { Server } from '../storage'
 import { pageSize } from '../../shared/types'
+import { orderedEpisodes, type MediaSource, type QueueEntry, type LoadOptions } from '../player/queue'
 import { id, mediaURL, normalize, seconds, ticks, UserError } from '../utils'
 
 const mediaStreamSchema = z.object({
   Type: z.string(),
+  Language: z.string().nullish(),
   IsExternal: z.boolean().optional(),
   Index: z.int().nonnegative(),
   Codec: z.string().nullish(),
@@ -91,6 +94,8 @@ export function headers(target: Target, deviceId: string) {
   return result
 }
 
+class TemporaryFailure extends UserError {}
+
 async function request(
   target: Target,
   device: string,
@@ -109,13 +114,15 @@ async function request(
     redirect: 'error',
     signal: AbortSignal.timeout(timeout),
   }).catch(() => {
-    throw new UserError('无法连接服务器，请检查地址、网络和证书。')
+    throw new TemporaryFailure('无法连接服务器，请检查地址、网络和证书。')
   })
   if (!res.ok) {
     await res.body?.cancel()
     if (res.status === 401)
       throw new UserError(target.token ? '登录已失效，请重新添加此账号。' : '账号或密码不正确。')
-    throw new UserError('服务器请求失败（HTTP ' + res.status + '）。')
+    const message = '服务器请求失败（HTTP ' + res.status + '）。'
+    if (res.status === 408 || res.status >= 500) throw new TemporaryFailure(message)
+    throw new UserError(message)
   }
   return res
 }
@@ -414,10 +421,53 @@ export class Emby {
     if (!eps[0]) throw new UserError('该剧集暂无可播放的分集。')
     return eps[0]
   }
-  async prepare(itemId: string, options?: { fromStart?: boolean }) {
+  private entry(info: Movie): QueueEntry {
+    const code = formatEpisodeCode(info.seasonNumber, info.episodeNumber)
+    return {
+      key: info.id,
+      label: [code, info.title].filter(Boolean).join(' · '),
+      load: (options) => this.prepare(info.id, options),
+    }
+  }
+  async queueEntry(itemId: string) {
+    return this.entry(await this.resolvePlayableItem(itemId))
+  }
+  private async lineup(current: Movie) {
+    const episodes: Movie[] = []
+    const seriesId = current.seriesId!
+    const params = new URLSearchParams({
+      UserId: this.server.userId,
+      Limit: '200',
+      EnableImages: 'false',
+      EnableUserData: 'false',
+      IsMissing: 'false',
+    })
+    const seen = new Set<string>()
+    while (true) {
+      params.set('StartIndex', String(episodes.length))
+      const list = page.parse(await this.json('/Shows/' + seriesId + '/Episodes?' + params))
+      if (!list.Items.length || seen.has(list.Items[0].Id)) break
+      seen.add(list.Items[0].Id)
+      episodes.push(...list.Items.map(movie))
+      if (episodes.length >= (list.TotalRecordCount ?? episodes.length)) break
+    }
+    return orderedEpisodes(episodes, current).map((ep) => this.entry(ep))
+  }
+  async prepare(itemId: string, options?: LoadOptions): Promise<MediaSource> {
+    try {
+      return await this.prepareOnce(itemId, options)
+    } catch (error) {
+      if (!(error instanceof TemporaryFailure) || options?.cancelled?.()) throw error
+      await delay(750)
+      if (options?.cancelled?.()) throw error
+      return this.prepareOnce(itemId, options)
+    }
+  }
+  private async prepareOnce(itemId: string, options?: LoadOptions): Promise<MediaSource> {
     const s = this.server
     const info = await this.resolvePlayableItem(itemId)
-    const resume = options?.fromStart ? 0 : info.resume
+    if (options?.cancelled?.()) throw new UserError('已取消播放。')
+    const resume = options?.fromStart ? 0 : (options?.resume ?? info.resume)
     const data = playback.parse(
       await this.json(
         '/Items/' + info.id + '/PlaybackInfo?UserId=' + s.userId,
@@ -430,14 +480,16 @@ export class Emby {
         25_000,
       ),
     )
-    const source = data.MediaSources[0]
+    const source = options?.sourceId
+      ? data.MediaSources.find((m) => m.Id === options.sourceId)
+      : data.MediaSources[0]
     if (!source) throw new UserError('服务器未提供可播放的媒体源。')
     const url = mediaURL(
       s.url,
       '/Videos/' + info.id + '/stream?static=true&MediaSourceId=' + source.Id,
       s.token,
     )
-    const subtitles: string[] = []
+    const subtitles: NonNullable<MediaSource['subtitles']> = []
     for (const t of source.MediaStreams ?? []) {
       if (t.Type !== 'Subtitle' || !t.IsExternal) continue
       const ext = t.Codec?.toLowerCase().replace(/^subrip$/, 'srt')
@@ -447,8 +499,9 @@ export class Emby {
         '/Videos/' + info.id + '/' + source.Id + '/Subtitles/' + t.Index + '/Stream.' + ext
       try {
         const subUrl = mediaURL(s.url, path, s.token)
-        if (t.IsDefault) subtitles.unshift(subUrl)
-        else subtitles.push(subUrl)
+        const subtitle = { url: subUrl, language: t.Language ?? undefined }
+        if (t.IsDefault) subtitles.unshift(subtitle)
+        else subtitles.push(subtitle)
       } catch {
         /* Ignore subtitles outside the authenticated server. */
       }
@@ -478,6 +531,19 @@ export class Emby {
     }
     return {
       itemId: info.id,
+      entry: this.entry(info),
+      lineup: info.type === 'Episode' && info.seriesId ? () => this.lineup(info) : undefined,
+      sourceId: source.Id,
+      variants: data.MediaSources.map((m, i) => {
+        const spec = extractMediaInfo(m)
+        const size = spec?.size ? (spec.size / 1073741824).toFixed(1) + ' GB' : ''
+        return {
+          id: m.Id,
+          label: ['版本 ' + (i + 1), spec?.resolution, spec?.videoCodec, spec?.container, size]
+            .filter(Boolean)
+            .join(' · '),
+        }
+      }),
       url,
       subtitles,
       title: displayTitle,

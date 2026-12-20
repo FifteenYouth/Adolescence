@@ -47,11 +47,13 @@ export function Library({
   change,
   add,
   brand,
+  playing,
 }: {
   session: Session
   change: (s: Session) => void
   add: () => void
   brand: ReactNode
+  playing: boolean
 }) {
   const active = session.activeServerId!
   const qc = useQueryClient()
@@ -64,6 +66,12 @@ export function Library({
   const [text, type] = useState('')
   const [error, warn] = useState('')
   const [pending, loading] = useState(false)
+  const [added, setAdded] = useState('')
+  useEffect(() => {
+    if (!added) return
+    const timer = setTimeout(() => setAdded(''), 2200)
+    return () => clearTimeout(timer)
+  }, [added])
   const [confirm, ask] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const route = routes[index]
@@ -144,6 +152,13 @@ export function Library({
       select(item.type === 'Episode' && item.seriesId ? item.seriesId : item.id)
     },
     play: (item) => void perform(() => desktop.play(item.id)),
+    append: playing
+      ? (item) =>
+          void perform(async () => {
+            await desktop.enqueue(item.id)
+            setAdded(item.title)
+          })
+      : undefined,
     watched: (item) =>
       void perform(async () => {
         await desktop.setPlayed({ id: item.id, played: !item.played })
@@ -371,6 +386,11 @@ export function Library({
             <button aria-label="关闭提示" onClick={() => warn('')}>
               <X />
             </button>
+          </div>
+        )}
+        {added && !error && (
+          <div className="feedback toast" role="status">
+            已加入播放队列 · {added}
           </div>
         )}
         {pending && (

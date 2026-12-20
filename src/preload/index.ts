@@ -24,6 +24,8 @@ const desktop: Desktop = {
   setFavorite: call('setFavorite'),
   image: call('image'),
   play: call('play'),
+  queue: call('queue'),
+  enqueue: call('enqueue'),
   local: call('local'),
   control: call('control'),
   playerWindow: call('playerWindow'),

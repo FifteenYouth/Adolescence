@@ -1,5 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, session } from 'electron'
-import { existsSync, mkdirSync } from 'node:fs'
+import { app, BrowserWindow, dialog, ipcMain, session, powerSaveBlocker } from 'electron'
+import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { Operations, Result } from '../shared/types'
@@ -17,7 +17,8 @@ import {
   UserError,
 } from './utils'
 import { authenticate, Emby, probe } from './api/emby'
-import { Player } from './player/mpv'
+import { Player, type Diagnostic } from './player/mpv'
+import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
 
 const root = app.getAppPath()
@@ -33,6 +34,18 @@ app.setName('Adolescence')
 async function start() {
   await app.whenReady()
   const accounts = await Accounts.open(join(data, 'servers.bin'))
+  const log = (event: Diagnostic) => {
+    // Only write a timestamp and an allowlisted code. Never persist mpv's raw log lines.
+    try {
+      const dir = join(data, 'logs')
+      mkdirSync(dir, { recursive: true })
+      const path = join(dir, 'player.log')
+      if (existsSync(path) && statSync(path).size > 256 * 1024) writeFileSync(path, '')
+      appendFileSync(path, new Date().toISOString() + ' ' + event + '\n')
+    } catch {
+      /* A full disk must not interrupt playback. */
+    }
+  }
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
   const win = new BrowserWindow({
     width: 1240,
@@ -76,16 +89,28 @@ async function start() {
         ? sharedMpv
         : packagedMpv
 
-  const player = new Player(mpvExe, (p) => {
-    if (!win.isDestroyed()) win.webContents.send('playback', p)
-    playerWin?.broadcast(p)
-    if (!switching && (p.status === 'idle' || p.status === 'failed')) {
-      playerWin?.close()
-    }
-  })
+  let blocker: number | undefined
+  const player = new Player(
+    mpvExe,
+    (p) => {
+      if (p.status === 'playing' && blocker === undefined)
+        blocker = powerSaveBlocker.start('prevent-display-sleep')
+      if (p.status !== 'playing' && blocker !== undefined) {
+        powerSaveBlocker.stop(blocker)
+        blocker = undefined
+      }
+      if (!win.isDestroyed()) win.webContents.send('playback', p)
+      playerWin?.broadcast(p)
+      if (!switching && (p.status === 'idle' || p.status === 'failed')) {
+        playerWin?.close()
+      }
+    },
+    log,
+  )
 
   playerWin = new PlayerWindow(root, {
     onClose: () => stop(),
+    onArrow: (key, phase) => player.arrow(key, phase),
     onFullscreenChange: (fs) => player.setFullscreen(fs),
   })
 
@@ -169,17 +194,32 @@ async function start() {
       if (accounts.active.id !== data.server) return ''
       return api().image(data.id, data.type, data.size)
     },
+    queue: async () => player.queue(),
+    enqueue: async (input) => {
+      const request = playRequest
+      const entry = await api().queueEntry(id.parse(input))
+      if (request !== playRequest || closing) throw new UserError('播放队列已关闭。')
+      player.append(entry)
+    },
     play: async (input) => {
       const parsed = playInput.parse(input)
       const targetId = typeof parsed === 'string' ? parsed : parsed.id
       const fromStart = typeof parsed === 'string' ? false : Boolean(parsed.fromStart)
       const request = ++playRequest
-      const source = await api().prepare(targetId, { fromStart })
+      const cancelled = () => closing || request !== playRequest
+      const source = await api()
+        .prepare(targetId, { fromStart, cancelled })
+        .catch((error) => {
+          if (cancelled()) return
+          log('prepare-failed')
+          throw error
+        })
+      if (!source) return
       await openEmbeddedPlayer(request, source)
     },
     local: async () => {
       const { filePaths } = await dialog.showOpenDialog(win, {
-        properties: ['openFile'],
+        properties: ['openFile', 'multiSelections'],
         filters: [
           {
             name: '视频',
@@ -189,7 +229,17 @@ async function start() {
       })
       if (!closing && filePaths[0]) {
         const request = ++playRequest
-        await openEmbeddedPlayer(request, { url: filePaths[0], title: basename(filePaths[0]) })
+        const entries: QueueEntry[] = filePaths.map((path) => ({
+          key: path,
+          label: basename(path),
+          load: async () => ({ url: path, title: basename(path) }),
+        }))
+        await openEmbeddedPlayer(request, {
+          url: filePaths[0],
+          title: basename(filePaths[0]),
+          entry: entries[0],
+          lineup: async () => entries,
+        })
       }
     },
     control: async (input) => {
@@ -209,7 +259,7 @@ async function start() {
     },
   }
 
-  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow'])
+  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue'])
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }

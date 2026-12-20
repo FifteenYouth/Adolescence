@@ -1,8 +1,10 @@
 import { _electron } from 'playwright-core'
 import executablePath from '../scripts/runtime.cjs'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { createConnection } from 'node:net'
+import { createInterface } from 'node:readline'
 import { once } from 'node:events'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -48,6 +50,10 @@ if (!existsSync(clip))
     { timeout: 150000 },
   )
 const video = readFileSync(clip)
+let holdStartup = true
+let starve = !hdr
+const startup = Promise.withResolvers()
+const refill = Promise.withResolvers()
 const image = readFileSync('prototype/assets/still-orbit.jpg')
 const sub =
   '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,18,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:31.00,Default,,0,0,0,,Adolescence ASS\n'
@@ -102,6 +108,13 @@ const episodeItem = {
   ImageTags: { Primary: 'ep1' },
 }
 const playedOps = []
+const episode2 = { ...episodeItem, Id: '22', IndexNumber: 2, Name: '远岸' }
+const episode3 = { ...episodeItem, Id: '23', ParentIndexNumber: 2, IndexNumber: 1, Name: '新航线' }
+let refusedReports = 0
+let secondRequests = 0,
+  thirdRequests = 0,
+  slowSwitch = false
+const rejected = []
 const favoriteOps = []
 const stills = [
   'alpine',
@@ -173,6 +186,13 @@ const server = createServer(async (req, res) => {
     if (req.headers.range)
       head['content-range'] = 'bytes ' + start + '-' + (video.length - 1) + '/' + video.length
     res.writeHead(req.headers.range ? 206 : 200, head)
+    if (holdStartup) await startup.promise
+    if (starve) {
+      const cut = Math.floor(video.length * 0.25)
+      if (start < cut) res.write(video.subarray(start, cut))
+      await refill.promise
+      return res.end(video.subarray(Math.max(cut, start)))
+    }
     return res.end(video.subarray(start))
   }
   if (path.startsWith('/Videos/')) {
@@ -180,6 +200,12 @@ const server = createServer(async (req, res) => {
     if (path.endsWith('.ass')) {
       res.writeHead(200, { 'Content-Type': 'text/plain' })
       return res.end(sub)
+    }
+    if (path === '/Videos/22/stream' && secondRequests <= 2) {
+      const status = secondRequests === 1 ? 403 : 410
+      rejected.push(status)
+      res.writeHead(status)
+      return res.end()
     }
     res.writeHead(302, { Location: '/media' })
     return res.end()
@@ -202,6 +228,8 @@ const server = createServer(async (req, res) => {
   if (path === '/Users/u/Items/9') return json(movieItem)
   if (path === '/Users/u/Items/20') return json(seriesItem)
   if (path === '/Users/u/Items/21') return json(episodeItem)
+  if (path === '/Users/u/Items/22') return json(episode2)
+  if (path === '/Users/u/Items/23') return json(episode3)
   if (path === '/Users/u/Items') {
     const p = Object.fromEntries(url.searchParams)
     queries.push(p)
@@ -242,7 +270,12 @@ const server = createServer(async (req, res) => {
     return json({
       Items: [{ Id: 's1', Name: '第 1 季', IndexNumber: 1, UserData: { UnplayedItemCount: 2 } }],
     })
-  if (path === '/Shows/20/Episodes') return json({ Items: [episodeItem] })
+  if (path === '/Shows/20/Episodes')
+    return json({
+      Items: url.searchParams.has('SeasonId')
+        ? [episodeItem, episode2]
+        : [episode3, episode2, episodeItem],
+    })
   if (path === '/Shows/NextUp') return json({ Items: [episodeItem] })
   if (path.startsWith('/Users/u/PlayedItems/')) {
     const targetId = path.split('/').pop()
@@ -257,6 +290,24 @@ const server = createServer(async (req, res) => {
     const id = Number(path.split('/')[2])
     return res.end(id === 20 ? image : stills[id === 9 ? 1 : id % 10])
   }
+  if (/^\/Items\/2[123]\/PlaybackInfo$/.test(path)) {
+    if (path === '/Items/22/PlaybackInfo') {
+      secondRequests++
+      if (slowSwitch) await sleep(800)
+    }
+    if (path === '/Items/23/PlaybackInfo' && ++thirdRequests === 1) {
+      res.writeHead(503)
+      return res.end()
+    }
+    return json({
+      PlaySessionId: 'series',
+      MediaSources: ['one', 'two'].map((Id) => ({
+        Id,
+        Container: Id === 'one' ? 'mkv' : 'mp4',
+        MediaStreams: [{ Type: 'Subtitle', IsExternal: true, Index: 1, Language: 'chi', Codec: 'ass' }],
+      })),
+    })
+  }
   if (path === '/Items/9/PlaybackInfo')
     return json({
       PlaySessionId: 'play',
@@ -265,6 +316,11 @@ const server = createServer(async (req, res) => {
       ],
     })
   if (path.startsWith('/Sessions/Playing')) {
+    if (body.ItemId === '21' && body.EventName === 'start' && refusedReports === 0) {
+      refusedReports++
+      res.writeHead(503)
+      return res.end()
+    }
     events.push({ ...body, path })
     return json({})
   }
@@ -405,14 +461,40 @@ try {
 
   // Play from detail page -> embedded PlayerWindow + glass HUD
   await button('继续播放').click()
+  await page.locator('.transport[data-state="loading"]').waitFor()
+  const hudPage = app.windows().find((w) => w.url().includes('mode=player'))
+  assert(hudPage, 'Expected transparent Player HUD window')
+  const mask = hudPage.locator('.hud-root')
+  await hudPage.locator('[data-wait="loading"] [role=progressbar]').waitFor({ timeout: 4000 })
+  assert.equal(await mask.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)')
+  assert(await hudPage.locator('.hud-dock').isHidden())
+  await hudPage.screenshot({ path: '.cache/black-loading.png', scale: 'css' })
+  holdStartup = false
+  startup.resolve()
   await page.locator('[data-state="playing"]').waitFor({ timeout: 22000 })
+  await hudPage.locator('.hud-root:not(.hud-black)[data-state=playing]').waitFor({ timeout: 5000 })
+  if (starve) {
+    const waiting = hudPage.locator('[data-wait="buffering"] [role=progressbar]')
+    await waiting.waitFor({ timeout: 10000 })
+    await hudPage.screenshot({ path: '.cache/stalled.png', scale: 'css' })
+    await page.evaluate(() => window.desktop.control({ action: 'seek', time: 16 }))
+    await sleep(350)
+    assert(
+      await hudPage.getByRole('progressbar').isVisible(),
+      'Waiting for remote seek without feedback',
+    )
+    assert.equal(await hudPage.locator('.hud-seek').inputValue(), '16')
+    starve = false
+    refill.resolve()
+    await hudPage.getByRole('progressbar').waitFor({ state: 'detached', timeout: 6000 })
+    await hudPage.waitForFunction(() => Number(document.querySelector('.hud-seek')?.value) >= 15.9)
+    console.log('PASS: cache starvation, seeking while stalled and refill')
+  }
+  console.log('PASS: opaque startup and progress bar until playback restart')
   await page.getByText(/外挂字幕/).waitFor()
   await sleep(1200)
 
   // Inspect Player HUD window & verify NO api_key leak
-  const windows = app.windows()
-  const hudPage = windows.find((w) => w.url().includes('mode=player'))
-  assert(hudPage, 'Expected transparent Player HUD window')
   await hudPage.locator('[data-state="playing"]').waitFor()
   const hudText = await hudPage.locator('body').innerText()
   assert(!hudText.includes('api_key'), 'api_key leaked in player HUD')
@@ -421,7 +503,11 @@ try {
   await hudPage.screenshot({ path: '.cache/player-hud.png' })
 
   // Capture real composited desktop pixels (mpv --wid video + transparent glass HUD) and assert non-black video!
-  await hudPage.evaluate(() => window.desktop.playerWindow({ action: 'wake' }))
+  await hudPage.mouse.move(400, 240)
+  await hudPage.locator('.hud-dock').waitFor({ state: 'hidden', timeout: 8000 })
+  await hudPage.mouse.move(440, 240)
+  await hudPage.locator('.hud-dock').waitFor({ state: 'visible', timeout: 1500 })
+  assert(await hudPage.locator('.hud-top').isVisible())
   await sleep(300)
   const hostRect = await app.evaluate(({ BrowserWindow, screen }) => {
     const wins = BrowserWindow.getAllWindows()
@@ -438,12 +524,53 @@ try {
     }
   })
   assert(hostRect && hostRect.w > 200 && hostRect.h > 200, 'Expected visible player host window')
-  const pixelOut = execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-Command',
-      `
+  if (process.env.TEST_VIDEO_FRAME === '1') {
+    // A locked workstation can deny BitBlt. Test only this launch's synthetic mpv video frame.
+    const pid = await app.evaluate(() => process.pid)
+    const pipeName = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `$mpv=Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | Where-Object Name -eq 'mpv.exe'; if(!$mpv){throw 'No mpv child'}; if($mpv.CommandLine -match 'adolescence-[a-f0-9-]{36}'){ $Matches[0] }else{throw 'No playback pipe'}`,
+      ],
+      { encoding: 'utf8' },
+    ).trim()
+    assert.match(pipeName, /^adolescence-[a-f0-9-]{36}$/)
+    const client = createConnection('\\\\.\\pipe\\' + pipeName)
+    const path = resolve('.cache/test-' + runId, 'frame.png')
+    try {
+      await once(client, 'connect')
+      const lines = createInterface({ input: client })
+      client.setTimeout(10000, () => client.destroy())
+      client.write(
+        JSON.stringify({ command: ['screenshot-to-file', path, 'video'], request_id: 42 }) + '\n',
+      )
+      for await (const line of lines) {
+        const response = JSON.parse(line)
+        if (response.request_id !== 42) continue
+        assert.equal(response.error, 'success')
+        break
+      }
+      assert(existsSync(path))
+      const frame = await app.evaluate(({ nativeImage }, file) => {
+        const frame = nativeImage.createFromPath(file)
+        const pixels = frame.resize({ width: 32, height: 16 }).toBitmap()
+        return { ...frame.getSize(), visible: pixels.some((v, i) => i % 4 !== 3 && v > 40) }
+      }, path)
+      assert.equal(frame.width, hdr ? 3840 : 480)
+      assert(frame.visible)
+      console.log('Decoded frame (desktop composition untested)', frame)
+    } finally {
+      client.destroy()
+    }
+  } else {
+    const pixelOut = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -451,7 +578,7 @@ using System.Runtime.InteropServices;
 public class WinCap {
   [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr h);
   [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr h, IntPtr dc);
-  [DllImport("gdi32.dll")] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
+  [DllImport("gdi32.dll", SetLastError=true)] public static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int rop);
 }
 "@
 $w = ${hostRect.w}; $h = ${hostRect.h}
@@ -459,7 +586,8 @@ $bmp = New-Object System.Drawing.Bitmap($w, $h)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
 $hdcDst = $g.GetHdc()
 $hdcSrc = [WinCap]::GetDC([IntPtr]::Zero)
-[WinCap]::BitBlt($hdcDst, 0, 0, $w, $h, $hdcSrc, ${hostRect.x}, ${hostRect.y}, 0x40CC0020) | Out-Null
+$captured = [WinCap]::BitBlt($hdcDst, 0, 0, $w, $h, $hdcSrc, ${hostRect.x}, ${hostRect.y}, 0x40CC0020)
+if (-not $captured) { throw "Desktop capture unavailable ($([System.Runtime.InteropServices.Marshal]::GetLastWin32Error()))" }
 $g.ReleaseHdc($hdcDst)
 [WinCap]::ReleaseDC([IntPtr]::Zero, $hdcSrc) | Out-Null
 $bmp.Save('${resolve('.cache/player-real-video.png').replace(/\\/g, '/')}')
@@ -467,16 +595,16 @@ $pts = @(@(0.2,0.5),@(0.35,0.5),@(0.5,0.5),@(0.65,0.5),@(0.8,0.5))
 $sums = foreach ($p in $pts) { $c = $bmp.GetPixel([int]($w*$p[0]), [int]($h*$p[1])); $c.R + $c.G + $c.B }
 Write-Output ($sums -join ',')
 `,
-    ],
-    { encoding: 'utf8' },
-  ).trim()
-  const lumas = pixelOut.split(',').map(Number)
-  console.log('Real video luminance samples:', lumas)
-  assert(
-    lumas.some((v) => v > 40),
-    `Player window appears black! luminance=${pixelOut}`,
-  )
-
+      ],
+      { encoding: 'utf8' },
+    ).trim()
+    const lumas = pixelOut.split(',').map(Number)
+    console.log('Real video luminance samples:', lumas)
+    assert(
+      lumas.some((v) => v > 40),
+      `Player window appears black! luminance=${pixelOut}`,
+    )
+  }
   // Verify fullscreen toggle ON and OFF restores bounds cleanly on transparent host
   await hudPage.evaluate(() => window.desktop.playerWindow({ action: 'fullscreen' }))
   await sleep(400)
@@ -524,11 +652,208 @@ Write-Output ($sums -join ',')
   assert(requests.some((p) => p.endsWith('.ass')))
   assert.deepEqual(errors, [])
 
-  await app.evaluate(({ dialog }, path) => {
-    dialog.showOpenDialog = async () => ({ filePaths: [path], canceled: false })
-  }, resolve(clip))
+  const playEpisode = async () => {
+    await page.evaluate(() => window.desktop.play('21'))
+    await page.locator('[data-state="playing"]').waitFor()
+    const hud = app.windows().find((w) => w.url().includes('mode=player'))
+    assert(hud)
+    hud.setDefaultTimeout(9000)
+    await hud.locator('.hud-title').filter({ hasText: '晨昏线' }).waitFor()
+    return hud
+  }
+  const hud = await playEpisode()
+  const wake = async () => hud.mouse.move(440, 240)
+  const action = (name) => hud.getByRole('button', { name, exact: true })
+  await action('播放队列').click()
+  await hud.getByText(/新航线/).waitFor()
+  assert.deepEqual(await hud.evaluate(() => window.desktop.queue()), [
+    'S01E01 · 晨昏线',
+    'S01E02 · 远岸',
+    'S02E01 · 新航线',
+  ])
+  await page.evaluate(() => window.desktop.enqueue('9'))
+  await hud.getByRole('button', { name: '移除 测试影片' }).click()
+  await hud.getByText('测试影片').waitFor({ state: 'detached' })
+  await hud.screenshot({ path: '.cache/queue.png', scale: 'css' })
+  await action('播放队列').click()
+  await sleep(550)
+  assert.equal(refusedReports, 1)
+  assert(events.some((ev) => ev.ItemId === '21' && ev.EventName === 'start'))
+  const started = async (name) => {
+    await hud
+      .locator('[data-state="playing"] .hud-title')
+      .filter({ hasText: name })
+      .waitFor({ timeout: 18000 })
+    await wake()
+  }
+  await action('字幕').click()
+  await hud.getByText('关闭字幕').click()
+  await action('下一集').click()
+  await started('远岸')
+  assert(rejected.includes(403) && rejected.includes(410))
+  assert.equal(secondRequests, 3)
+  await action('字幕').click()
+  await hud.getByRole('menuitem').filter({ hasText: '外挂字幕' }).waitFor()
+  assert.equal(await hud.locator('[role=menuitem].selected').innerText(), '关闭字幕')
+  await action('字幕').click()
+  await action('播放版本').click()
+  await hud.getByRole('menuitem').filter({ hasText: '版本 1' }).click()
+  await hud.waitForFunction(() => document.querySelector('.hud-root')?.dataset.state === 'playing')
+  await sleep(500)
+  assert(events.some((e) => e.ItemId === '22' && e.MediaSourceId === 'one' && e.EventName === 'start'))
+  await wake()
+  await action('上一集').click()
+  await started('晨昏线')
+  await page.evaluate(() => window.desktop.control({ action: 'seek', time: 31 }))
+  await started('远岸')
+  await page.evaluate(() => window.desktop.control({ action: 'seek', time: 31 }))
+  await started('新航线')
+  assert.equal(thirdRequests, 2)
+  assert(await action('下一集').isDisabled())
+  await action('播放队列').click()
+  await hud.getByRole('switch', { name: '自动连播' }).click()
+  await hud.getByRole('menuitem').filter({ hasText: '晨昏线' }).click()
+  await started('晨昏线')
+  const count = secondRequests
+  await page.evaluate(() => window.desktop.control({ action: 'seek', time: 31 }))
+  await page.locator('.transport').waitFor({ state: 'detached' })
+  assert.equal(secondRequests, count)
+  await playEpisode()
+  await button('停止').click()
+  await sleep(300)
+  assert.equal(secondRequests, count)
+  const pendingHud = await playEpisode()
+  slowSwitch = true
+  await pendingHud.getByRole('button', { name: '下一集' }).click()
+  for (let n = 0; n < 40 && secondRequests === count; n++) await sleep(50)
+  assert.equal(secondRequests, count + 1)
+  const lastStart = events.filter((e) => e.EventName === 'start').length
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()
+      .find((w) => w.getURL().startsWith('data:text/html'))
+      .close(),
+  )
+  await page.locator('.transport').waitFor({ state: 'detached' })
+  await sleep(1100)
+  assert.equal(events.filter((e) => e.EventName === 'start').length, lastStart)
+  assert.equal(await page.evaluate(() => window.desktop.queue().then((list) => list.length)), 0)
+  const log = readFileSync(file + '/logs/player.log', 'utf8')
+  assert(log.includes('refresh-stream') && log.includes('alternate-source'))
+  assert(log.includes('http-403') && log.includes('http-410'))
+  assert(!/fixture-token|api_key|https?:/.test(log))
+  assert.deepEqual(errors, [])
+  console.log(
+    'PASS: queue, manual and automatic transitions, across seasons, autoplay off, 403/410 fallback, version switching, 503 progress retry',
+  )
+
+  const secondLocal = resolve(file, 'local-2.mp4')
+  copyFileSync(clip, secondLocal)
+  await app.evaluate(
+    ({ dialog }, filePaths) => {
+      dialog.showOpenDialog = async () => ({ filePaths, canceled: false })
+    },
+    [resolve(clip), secondLocal],
+  )
   await button('打开本地视频').click()
   await page.locator('[data-state="playing"]').waitFor()
+  assert.equal((await page.evaluate(() => window.desktop.queue())).length, 2)
+  const localHud = app.windows().find((w) => w.url().includes('mode=player'))
+  const seekSlider = localHud.locator('.hud-seek')
+  await seekSlider.waitFor()
+  const box = await seekSlider.boundingBox()
+  assert(box)
+  const y = box.y + box.height / 2
+  const at = (seconds) => box.x + 5.5 + ((box.width - 11) * seconds) / 32
+  await localHud.mouse.move(at(1), y)
+  await localHud.mouse.down()
+  await localHud.mouse.move(at(26), y, { steps: 12 })
+  assert(Math.abs(Number(await seekSlider.inputValue()) - 26) < 0.3)
+  assert(!(await localHud.getByRole('progressbar').count()), 'Preview should not seek while dragging')
+  const release = Date.now()
+  await localHud.mouse.up()
+  await localHud.waitForFunction(
+    () => {
+      const pos = Number(document.querySelector('.hud-seek')?.value)
+      return !document.querySelector('[data-wait]') && pos >= 20 && pos < 22
+    },
+    undefined,
+    { timeout: 3000 },
+  )
+  console.log(
+    'PASS: local long scrub to keyframe, observed release to UI update in ms',
+    Date.now() - release,
+  )
+  await localHud.keyboard.down('Shift')
+  await localHud.mouse.click(at(7.5), y)
+  await localHud.keyboard.up('Shift')
+  await localHud.waitForFunction(
+    () => {
+      const pos = Number(document.querySelector('.hud-seek')?.value)
+      return !document.querySelector('[data-wait]') && pos > 7 && pos < 8.5
+    },
+    undefined,
+    { timeout: 3000 },
+  )
+  await sleep(250)
+  assert(Math.abs(Number(await seekSlider.inputValue()) - 7.75) < 0.7)
+  await page.evaluate(() => window.desktop.control({ action: 'next' }))
+  await page.locator('.transport[data-state="playing"]').filter({ hasText: 'local-2.mp4' }).waitFor()
+  // Regress the lost-controls bug. Do not call the player's wake IPC from this test.
+  const dock = localHud.locator('.hud-dock')
+  const top = localHud.locator('.hud-top')
+  const waitForIdle = async () => {
+    await dock.waitFor({ state: 'hidden', timeout: 7000 })
+    assert(await top.isHidden())
+    assert(
+      await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((w) => w.getURL().includes('mode=player'))
+          ?.isVisible(),
+      ),
+      'HUD window must stay alive when controls hide',
+    )
+  }
+  const verifyVisible = async () => {
+    await dock.waitFor({ state: 'visible', timeout: 1500 })
+    assert(await top.isVisible())
+  }
+  await localHud.mouse.move(300, 250)
+  await waitForIdle()
+  await localHud.mouse.move(345, 250)
+  await verifyVisible()
+  await localHud.getByRole('button', { name: '播放队列' }).click()
+  await localHud.mouse.move(315, 240)
+  await sleep(2950)
+  assert(await localHud.locator('.hud-queue').isVisible())
+  await localHud.getByRole('button', { name: '播放队列' }).click()
+  await localHud.getByRole('button', { name: '全屏', exact: true }).click()
+  await localHud.mouse.move(320, 230)
+  await waitForIdle()
+  // Simulate the OS position only, with no DOM or mpv mouse event and no physical cursor takeover.
+  await app.evaluate(({ screen, BrowserWindow }) => {
+    const rect = BrowserWindow.getAllWindows()
+      .find((w) => w.getURL().startsWith('data:text/html'))
+      .getContentBounds()
+    const original = screen.getCursorScreenPoint
+    const cursor = original.call(screen)
+    const x = cursor.x === rect.x + 300 ? rect.x + 301 : rect.x + 300
+    screen.getCursorScreenPoint = () => ({ x, y: rect.y + 180 })
+    setTimeout(() => {
+      screen.getCursorScreenPoint = original
+    }, 500)
+  })
+  await verifyVisible()
+  await localHud.getByRole('button', { name: '暂停', exact: true }).click()
+  await localHud.mouse.move(350, 230)
+  await localHud.locator('[data-state="paused"]').waitFor()
+  await sleep(2900)
+  await verifyVisible()
+  await localHud.getByRole('button', { name: '退出全屏', exact: true }).click()
+  await localHud.getByRole('button', { name: '继续', exact: true }).click()
+  await localHud.locator('[data-state="playing"]').waitFor()
+  console.log(
+    'PASS: HUD survives idle, wakes on pointer movement in window and fullscreen, remains usable for queue, pause and resume',
+  )
   await button('停止').click()
   await button('移除账号').click()
   await button('确认移除此本地账号').click()
@@ -539,13 +864,15 @@ Write-Output ($sums -join ',')
     events.map((e) => e.EventName),
   )
 } catch (error) {
-  console.log({ requests, errors, events, playedOps })
+  console.log({ requests: requests.slice(-12), errors, events: events.slice(-4), playedOps })
   if (page && !page.isClosed()) {
     console.log(await page.locator('body').innerText({ timeout: 1500 }))
     await page.screenshot({ path: '.cache/problem.png' })
   }
   throw error
 } finally {
+  startup.resolve()
+  refill.resolve()
   await app?.close()
   server.closeAllConnections()
   server.close()

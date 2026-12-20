@@ -12,6 +12,8 @@ export class PlayerWindow {
   private host?: BrowserWindow
   private hud?: BrowserWindow
   private hideTimer?: NodeJS.Timeout
+  private pointerTimer?: NodeJS.Timeout
+  private controlsHidden = false
   private pinned = false
   private closed = false
   private fullscreen = false
@@ -23,6 +25,7 @@ export class PlayerWindow {
     private root: string,
     private callbacks: {
       onClose: () => void
+      onArrow: (key: string, phase: string) => void
       onFullscreenChange: (fullscreen: boolean) => void
     },
   ) {}
@@ -52,6 +55,8 @@ export class PlayerWindow {
       return this.getWid()
     }
     this.closed = false
+    this.lastPlayback = undefined
+    this.controlsHidden = false
     this.pinned = false
     this.fullscreen = false
     this.restoreBounds = undefined
@@ -99,18 +104,32 @@ export class PlayerWindow {
 
     this.host = host
     this.hud = hud
+    for (const win of [host, hud]) {
+      win.webContents.on('before-input-event', (event, input) => {
+        if (input.key !== 'ArrowLeft' && input.key !== 'ArrowRight') return
+        if (input.type === 'keyDown' && (input.control || input.alt || input.meta || input.shift)) return
+        if (input.type !== 'keyDown' && input.type !== 'keyUp') return
+        event.preventDefault()
+        if (input.type === 'keyDown' && input.isAutoRepeat) return
+        this.wakeHud()
+        this.callbacks.onArrow(input.key, input.type === 'keyUp' ? 'up' : 'down')
+      })
+      win.on('blur', () => this.callbacks.onArrow('', 'cancel'))
+    }
 
     const sync = () => this.syncBounds()
     host.on('move', sync)
     host.on('resize', sync)
     host.on('maximize', sync)
     host.on('unmaximize', sync)
+    host.on('focus', () => this.wakeHud())
     host.on('restore', () => {
       sync()
       this.wakeHud()
     })
     host.on('minimize', () => {
       this.clearHideTimer()
+      this.stopPointerWatch()
       if (this.hud && !this.hud.isDestroyed()) this.hud.hide()
     })
     host.on('enter-full-screen', sync)
@@ -123,7 +142,7 @@ export class PlayerWindow {
 
     hud.webContents.on('did-finish-load', () => {
       this.hudReady = true
-      if (this.lastPlayback && !hud.isDestroyed()) hud.webContents.send('playback', this.lastPlayback)
+      this.sendPlayback()
       if (!this.closed && host.isVisible() && !host.isMinimized()) {
         this.syncBounds()
         this.wakeHud()
@@ -161,18 +180,55 @@ export class PlayerWindow {
     }
   }
 
+  private sendPlayback() {
+    if (!this.hudReady || !this.hud || this.hud.isDestroyed() || !this.lastPlayback) return
+    this.hud.webContents.send(
+      'playback',
+      this.controlsHidden ? { ...this.lastPlayback, controlsHidden: true } : this.lastPlayback,
+    )
+  }
+
+  // Fully transparent areas can pass pointer input to the mpv child HWND.
+  // Check movement in window coordinates even when mpv sends no mouse-pos events.
+  private watchPointer() {
+    if (this.pointerTimer || this.lastPlayback?.status !== 'playing') return
+    let previous = screen.getCursorScreenPoint()
+    this.pointerTimer = setInterval(() => {
+      const point = screen.getCursorScreenPoint()
+      if (point.x === previous.x && point.y === previous.y) return
+      previous = point
+      if (!this.host || this.host.isDestroyed() || !this.host.isVisible() || this.host.isMinimized())
+        return
+      const { x, y, width, height } = this.host.getContentBounds()
+      if (point.x >= x && point.x < x + width && point.y >= y && point.y < y + height) {
+        this.wakeHud()
+      }
+    }, 80)
+  }
+
+  private stopPointerWatch() {
+    clearInterval(this.pointerTimer)
+    this.pointerTimer = undefined
+  }
+
   private shouldStayVisible() {
-    if (this.pinned) return true
-    const s = this.lastPlayback?.status
-    return s === 'loading' || s === 'paused' || s === 'failed'
+    return (
+      this.pinned ||
+      this.lastPlayback?.status !== 'playing' ||
+      this.lastPlayback.buffering ||
+      this.lastPlayback.seeking
+    )
   }
 
   private scheduleHide() {
     this.clearHideTimer()
     if (this.shouldStayVisible()) return
     this.hideTimer = setTimeout(() => {
-      if (this.hud && !this.hud.isDestroyed() && !this.shouldStayVisible()) {
-        this.hud.hide()
+      this.hideTimer = undefined
+      if (!this.closed && !this.shouldStayVisible()) {
+        // Keep the input window alive. Only its controls and scrim should disappear.
+        this.controlsHidden = true
+        this.sendPlayback()
       }
     }, 2600)
   }
@@ -180,23 +236,32 @@ export class PlayerWindow {
   wakeHud() {
     if (!this.host || !this.hud || this.closed || this.host.isDestroyed() || this.hud.isDestroyed())
       return
-    if (this.host.isMinimized() || !this.hudReady) return
-    this.syncBounds()
-    if (!this.hud.isVisible()) this.hud.showInactive()
+    if (!this.host.isVisible() || this.host.isMinimized() || !this.hudReady) return
+    if (!this.hud.isVisible()) {
+      this.syncBounds()
+      this.hud.showInactive()
+    }
+    if (this.controlsHidden) {
+      this.controlsHidden = false
+      this.sendPlayback()
+    }
+    this.watchPointer()
     this.scheduleHide()
   }
 
   broadcast(playback: Playback) {
+    const changed =
+      this.lastPlayback?.status !== playback.status ||
+      this.lastPlayback?.buffering !== playback.buffering ||
+      this.lastPlayback?.seeking !== playback.seeking ||
+      this.lastPlayback?.queueIndex !== playback.queueIndex
     this.lastPlayback = playback
-    if (this.hud && !this.hud.isDestroyed() && this.hudReady) {
-      this.hud.webContents.send('playback', playback)
-    }
-    if (this.shouldStayVisible()) {
-      this.clearHideTimer()
+    if (changed) {
+      if (playback.status !== 'playing') this.stopPointerWatch()
+      this.controlsHidden = false
       this.wakeHud()
-    } else if (this.hud && !this.hud.isDestroyed() && this.hud.isVisible()) {
-      this.scheduleHide()
     }
+    this.sendPlayback()
   }
 
   focus() {
@@ -249,11 +314,7 @@ export class PlayerWindow {
     } else if (cmd.action === 'pin') {
       this.pinned = cmd.pinned
       if (this.pinned) {
-        this.clearHideTimer()
-        if (this.hud && !this.hud.isDestroyed() && this.hudReady && !this.hud.isVisible()) {
-          this.syncBounds()
-          this.hud.showInactive()
-        }
+        this.wakeHud()
       } else {
         this.scheduleHide()
       }
@@ -272,6 +333,7 @@ export class PlayerWindow {
     this.fullscreen = false
     this.restoreBounds = undefined
     this.clearHideTimer()
+    this.stopPointerWatch()
     const hud = this.hud
     const host = this.host
     this.hud = undefined

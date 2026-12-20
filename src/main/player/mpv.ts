@@ -2,24 +2,30 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createConnection, type Socket } from 'node:net'
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { type Playback, type Controls, type Track, idle } from '../../shared/types'
 import { UserError } from '../utils'
-import { encode, Lines, Progress, type Message } from './protocol'
+import { encode, Lines, Progress, seekMode, type Message } from './protocol'
+import { matchTrack } from './tracks'
 
-type Source = {
-  itemId?: string
-  url: string
-  title: string
-  subTitle?: string
-  resume?: number
-  subtitles?: string[]
-  userAgent?: string
-  referer?: string
+import { Lineup, recoveryTarget, type QueueEntry, type MediaSource, type LoadOptions } from './queue'
+
+export type Diagnostic =
+  | 'playback-failed'
+  | 'progress-failed'
+  | 'refresh-stream'
+  | 'alternate-source'
+  | 'queue-unavailable'
+  | 'http-403'
+  | 'http-410'
+  | 'premature-eof'
+  | 'open-timeout'
+  | 'prepare-failed'
+type Source = MediaSource & {
   wid?: string
   fullscreen?: boolean
   onMouseActivity?: () => void
   onClientMessage?: (args: string[]) => void
-  report?: (event: string, time: number, paused: boolean) => Promise<void>
 }
 
 function parseTracks(raw: unknown[]): Track[] {
@@ -32,7 +38,10 @@ function parseTracks(raw: unknown[]): Track[] {
     result.push({
       id: t.id,
       type: t.type,
-      title: typeof t.title === 'string' && t.title ? t.title : undefined,
+      title:
+        typeof t.title === 'string' && t.title && !/https?:|api_key|token=/i.test(t.title)
+          ? t.title
+          : undefined,
       lang: typeof t.lang === 'string' && t.lang ? t.lang : undefined,
       codec: typeof t.codec === 'string' && t.codec ? t.codec.toUpperCase() : undefined,
       external: Boolean(t.external),
@@ -43,13 +52,55 @@ function parseTracks(raw: unknown[]): Track[] {
 }
 
 export class Player {
-  private current?: { stop: () => void; control: (input: Controls) => void }
+  private held?: { key: string; timer: NodeJS.Timeout; speed?: number }
+  arrow(key: string, phase: string) {
+    if (phase === 'cancel') {
+      this.releaseArrow()
+      return
+    }
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
+    if (phase === 'up') {
+      if (this.held?.key !== key) return
+      const tap = this.held.speed === undefined
+      this.releaseArrow()
+      if (tap) this.control({ action: 'seekBy', delta: key === 'ArrowRight' ? 10 : -10 })
+      return
+    }
+    if (phase !== 'down' || this.held || !['playing', 'paused'].includes(this.state.status)) return
+    const timer = setTimeout(() => {
+      if (!this.held || this.held.timer !== timer || this.state.status !== 'playing') return
+      this.held.speed = this.state.speed
+      this.control({ action: 'speed', value: 2 })
+    }, 350)
+    this.held = { key, timer }
+  }
+  private releaseArrow() {
+    const held = this.held
+    if (!held) return
+    this.held = undefined
+    clearTimeout(held.timer)
+    if (held.speed !== undefined) this.control({ action: 'speed', value: held.speed })
+  }
+  private current?: {
+    lineup: Lineup
+    append: (entry: QueueEntry) => void
+    stop: () => void
+    control: (input: Controls) => void
+  }
   private pending = new Set<Promise<void>>()
   state: Playback = idle
   constructor(
     private executable: string,
     private notify: (p: Playback) => void,
+    private log: (event: Diagnostic) => void = () => {},
   ) {}
+  queue() {
+    return this.current?.lineup.entries.map((e) => e.label) ?? []
+  }
+  append(entry: QueueEntry) {
+    if (!this.current) throw new UserError('请先播放一部影片。')
+    this.current.append(entry)
+  }
   async shutdown() {
     this.current?.stop()
     await Promise.all(this.pending)
@@ -64,12 +115,17 @@ export class Player {
     this.current?.control(input)
     if (input.action === 'stop' && !this.current) this.notify((this.state = idle))
   }
-  open(source: Source) {
+  open(initial: Source) {
     if (!existsSync(this.executable)) throw new UserError('未安装 mpv，请运行 scripts/setup.ps1。')
     this.current?.stop()
+    let source: MediaSource = initial
+    const lineup = new Lineup(
+      initial.entry ?? { key: initial.url, label: initial.title, load: async () => initial },
+    )
     const pipe = '\\\\.\\pipe\\adolescence-' + randomUUID()
     const args = [
       '--no-config',
+      '--script=' + join(__dirname, '../../resources/arrows.lua'),
       '--idle=yes',
       '--no-terminal',
       '--no-ytdl',
@@ -80,11 +136,13 @@ export class Player {
       '--tls-verify=yes',
       '--sub-auto=no',
       '--cache=yes',
+      '--cache-pause=yes',
+      '--stop-screensaver=yes',
       '--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
       '--title=Adolescence',
       '--input-ipc-server=' + pipe,
     ]
-    if (source.wid) args.push('--wid=' + source.wid)
+    if (initial.wid) args.push('--wid=' + initial.wid)
     else args.push('--border=no')
 
     const child = spawn(this.executable, args, { windowsHide: true, stdio: 'ignore' })
@@ -100,12 +158,43 @@ export class Player {
       this.notify(this.state)
     }
     const send = (cmd: unknown[], id?: number) => socket?.write(encode(cmd, id))
-    const progress = new Progress(source.report, () => this.state)
-    const timeout = setTimeout(() => finish('起播超时，请检查媒体源和网络设置。'), 45_000)
+    let changing = true,
+      started = false,
+      failures = 0,
+      pausedAfterLoad = false,
+      rejected = false
+    let lastStats = 0
+    let lastClock = 0
+    let seekId = 200
+    let positionRequest: number | undefined
+    let voReady = false
+    let audioChoice: Track | undefined, subtitleChoice: Track | 'off' | undefined
+    const stats: Partial<Playback> = {}
+    const createProgress = () => {
+      const reporter = new Progress(
+        source.report,
+        () => this.state,
+        (failed) => {
+          if (failed) this.log('progress-failed')
+          if (!ended && reporter === progress && Boolean(this.state.syncFailed) !== failed)
+            update({ syncFailed: failed })
+        },
+      )
+      return reporter
+    }
+    let progress: Progress = createProgress()
+    const armTimeout = () =>
+      setTimeout(() => {
+        this.log('open-timeout')
+        finish('起播超时，请检查媒体源和网络设置。')
+      }, 45_000)
+    let timeout = armTimeout()
     const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
     const finish = (message?: string) => {
       if (ended) return
+      this.releaseArrow()
       ended = true
+      if (message) this.log('playback-failed')
       clearTimeout(timeout)
       const task = Promise.all([progress.stop(), exited]).then(() => {})
       this.pending.add(task)
@@ -124,50 +213,273 @@ export class Player {
       })
       this.notify((this.state = message ? { ...idle, status: 'failed', message } : idle))
     }
+    // After replacing a file, ignore the outgoing end-file until the next start-file.
+    const load = () => {
+      started = false
+      rejected = false
+      loaded = false
+      awaitingSeek = false
+      positionRequest = undefined
+      pendingResume = source.resume ?? 0
+      clearTimeout(timeout)
+      timeout = armTimeout()
+      update({
+        ...lineup.snapshot,
+        title: source.title,
+        subTitle: source.subTitle,
+        itemId: source.itemId,
+        variants: source.variants?.map((v) => v.label) ?? [],
+        variant: source.variants?.findIndex((v) => v.id === source.sourceId) ?? 0,
+        time: pendingResume,
+        videoReady: false,
+        buffering: false,
+        bufferPercent: undefined,
+        seeking: false,
+        seekTarget: undefined,
+        duration: 0,
+        tracks: [],
+        decoder: undefined,
+        subtitle: undefined,
+        videoSize: undefined,
+        cacheSeconds: undefined,
+        droppedFrames: undefined,
+        videoBitrate: undefined,
+        syncFailed: false,
+      })
+      send(['set_property', 'force-media-title', source.title], 1)
+      send(['set_property', 'user-agent', source.userAgent || 'Adolescence/0.1.0'], 2)
+      send(['set_property', 'referrer', source.referer || ''], 3)
+      send(['set_property', 'start', '+' + pendingResume], 4)
+      send(['set_property', 'aid', 'auto'])
+      send(['set_property', 'sid', subtitleChoice === 'off' ? 'no' : 'auto'])
+      send(['set_property', 'pause', false])
+      send(['loadfile', source.url, 'replace'], 5)
+    }
+    const switchTo = async (
+      index: number,
+      options: LoadOptions = {},
+      reason: 'switch' | 'refresh' | 'variant' | 'alternate' = 'switch',
+    ) => {
+      const entry = lineup.entries[index]
+      if (ended || !entry || changing) return
+      this.releaseArrow()
+      const inPlace = reason !== 'switch'
+      pausedAfterLoad = inPlace && paused
+      changing = true
+      const hadFile = started
+      started = false
+      loaded = false
+      clearTimeout(timeout)
+      timeout = armTimeout()
+      const stopped = progress.stop()
+      this.pending.add(stopped)
+      void stopped.finally(() => this.pending.delete(stopped))
+      if (!inPlace) failures = 0
+      if (hadFile) send(['stop'])
+      lineup.index = index
+      update({
+        ...lineup.snapshot,
+        status: 'loading',
+        buffering: false,
+        bufferPercent: undefined,
+        seeking: false,
+        seekTarget: undefined,
+        videoReady: false,
+        loadingText:
+          reason === 'refresh'
+            ? '正在恢复播放…'
+            : reason === 'alternate'
+              ? '正在尝试备用版本…'
+              : reason === 'variant'
+                ? '正在切换版本…'
+                : '正在切换…',
+      })
+      try {
+        // Capture the previous stop position before preparing a different Emby session.
+        const [fresh] = await Promise.all([entry.load({ ...options, cancelled: () => ended }), stopped])
+        if (ended) return
+        source = fresh
+        progress = createProgress()
+        load()
+      } catch {
+        if (!ended) {
+          this.log('prepare-failed')
+          finish('无法取得播放地址，请检查服务器连接和片源。')
+        }
+      }
+    }
+    const recover = () => {
+      const target = recoveryTarget(source, failures)
+      if (!target) {
+        finish('播放失败，已停止重试。请检查媒体权限、网络设置或片源。')
+        return
+      }
+      failures++
+      this.log(target.alternate ? 'alternate-source' : 'refresh-stream')
+      changing = false
+      void switchTo(
+        lineup.index,
+        { sourceId: target.sourceId, resume: this.state.seekTarget ?? this.state.time },
+        target.alternate ? 'alternate' : 'refresh',
+      )
+    }
+    const settleSeek = (position?: number) => {
+      positionRequest = undefined
+      awaitingSeek = false
+      update({ seeking: false, seekTarget: undefined, time: position ?? this.state.time })
+      if (position !== undefined) progress.update('seek')
+    }
     const onMessage = (m: Message) => {
       if (ended) return
       if (m.request_id && m.request_id <= 5 && m.error !== 'success') {
         finish('播放器未接受网络设置或媒体地址。')
         return
       }
+      if (m.event === 'log-message') {
+        const code = m.text?.match(
+          /(?:HTTP(?: error)?|Server returned|HTTP\/\d\.\d)\s*[: ]?\s*(403|410)\b/i,
+        )?.[1]
+        if (code && started && !rejected) {
+          rejected = true
+          this.log(code === '410' ? 'http-410' : 'http-403')
+        }
+        return
+      }
+      if (m.event === 'start-file') {
+        started = true
+        return
+      }
+      if (m.request_id === 101 && loaded && typeof m.data === 'number') update({ duration: m.data })
+      if (m.request_id && loaded && !changing) {
+        if (m.request_id === positionRequest) settleSeek(typeof m.data === 'number' ? m.data : undefined)
+        else if (m.request_id === seekId && m.error !== 'success') settleSeek()
+      }
+      if (m.request_id === 102 && loaded && Array.isArray(m.data)) {
+        const tracks = parseTracks(m.data)
+        const audio = audioChoice && matchTrack(audioChoice, tracks)
+        const sub = subtitleChoice && subtitleChoice !== 'off' && matchTrack(subtitleChoice, tracks)
+        if (audio) send(['set_property', 'aid', audio.id])
+        if (sub) send(['set_property', 'sid', sub.id])
+      }
       if (m.event === 'end-file') {
-        if (m.reason !== 'redirect')
-          finish(m.reason === 'error' ? '播放失败，请检查媒体权限、网络请求头和解码支持。' : undefined)
-      } else if (m.event === 'file-loaded') {
-        clearTimeout(timeout)
+        if (!started || m.reason === 'redirect') return
+        started = false
+        const { time, duration } = this.state
+        const early = loaded && duration > 0 && duration - time > Math.max(5, duration * 0.01)
+        if (
+          m.reason === 'error' ||
+          (m.reason === 'eof' && source.itemId && (early || !loaded || (!duration && rejected)))
+        ) {
+          if (early) this.log('premature-eof')
+          recover()
+        } else if (m.reason === 'eof' && loaded) {
+          if (duration > 0) update({ time: duration })
+          if (lineup.autoplay && lineup.entries[lineup.index + 1]) void switchTo(lineup.index + 1)
+          else finish()
+        } else finish()
+      } else if (m.event === 'file-loaded' && started) {
+        // Tracks are available here, but the decoder may still be hundreds of ms from its first frame.
         loaded = true
-        update({
-          status: paused ? 'paused' : 'playing',
-          time: source.resume || 0,
-        })
-        source.subtitles?.forEach((url, i) =>
-          send(['sub-add', url, i ? 'auto' : 'select', '外挂字幕 ' + (i + 1)]),
+        if (pausedAfterLoad) {
+          paused = true
+          send(['set_property', 'pause', true])
+        }
+        source.subtitles?.forEach(({ url, language }, i) =>
+          send([
+            'sub-add',
+            url,
+            i || subtitleChoice === 'off' ? 'auto' : 'select',
+            '外挂字幕 ' + (i + 1),
+            language ?? '',
+          ]),
         )
-        progress.start()
-      } else if (m.event === 'seek') {
+        send(['get_property', 'track-list'], 102)
+        send(['get_property', 'duration'], 101)
+      } else if (m.event === 'seek' && loaded && !changing) {
         awaitingSeek = true
-      } else if (m.event === 'playback-restart') {
-        if (loaded && awaitingSeek) {
-          awaitingSeek = false
-          progress.update('seek')
+        if (!this.state.seeking) update({ seeking: true })
+      } else if (m.event === 'playback-restart' && loaded && started) {
+        if (changing) {
+          clearTimeout(timeout)
+          changing = false
+          update({
+            status: paused ? 'paused' : 'playing',
+            loadingText: undefined,
+            videoReady: voReady,
+            time: source.resume ?? 0,
+          })
+          progress.start()
+        } else if (awaitingSeek) {
+          // Ask for the actual landed frame. The request time may differ on a keyframe jump.
+          positionRequest = ++seekId
+          send(['get_property', 'time-pos'], positionRequest)
         }
       } else if (m.event === 'client-message' && Array.isArray(m.args)) {
-        source.onClientMessage?.(m.args)
+        if (m.args[0] === 'player-arrow') this.arrow(m.args[1], m.args[2])
+        else if (m.args[0] === 'next' || m.args[0] === 'previous') this.control({ action: m.args[0] })
+        else initial.onClientMessage?.(m.args)
       } else if (m.event === 'property-change') {
         const v = m.data
+        if (m.name === 'vo-configured') {
+          voReady = v === true
+          if (loaded && !changing) update({ videoReady: voReady })
+          return
+        }
+        if (m.name === 'paused-for-cache') {
+          if (started) update({ buffering: v === true })
+          return
+        }
+        if (m.name === 'cache-buffering-state') {
+          if (started)
+            update({
+              bufferPercent: typeof v === 'number' && v >= 1 && v < 100 ? Math.floor(v) : undefined,
+            })
+          return
+        }
+        if (
+          m.name === 'demuxer-cache-duration' ||
+          m.name === 'frame-drop-count' ||
+          m.name === 'video-bitrate'
+        ) {
+          const key =
+            m.name === 'demuxer-cache-duration'
+              ? 'cacheSeconds'
+              : m.name === 'frame-drop-count'
+                ? 'droppedFrames'
+                : 'videoBitrate'
+          stats[key] = typeof v === 'number' ? v : undefined
+          if (Date.now() - lastStats >= 600) {
+            lastStats = Date.now()
+            update(stats)
+          }
+          return
+        }
         if (m.name === 'pause' && typeof v === 'boolean' && v !== paused) {
           paused = v
-          if (loaded) {
+          if (paused) this.releaseArrow()
+          if (loaded && !changing) {
             update({ status: paused ? 'paused' : 'playing' })
             progress.update(paused ? 'pause' : 'unpause')
           }
-        } else if (m.name === 'time-pos' && typeof v === 'number' && loaded) {
+        } else if (
+          m.name === 'time-pos' &&
+          typeof v === 'number' &&
+          loaded &&
+          !changing &&
+          !awaitingSeek
+        ) {
           // Guard against mpv reporting initial 0s before start-position seek settles (P0 #1)
           if (pendingResume > 1) {
             if (v >= pendingResume - 2) pendingResume = 0
             else return
           }
-          update({ time: v })
+          // Keep the report clock accurate without re-rendering both Electron windows for every frame.
+          const now = Date.now()
+          if (!paused && now - lastClock < 100) this.state = { ...this.state, time: v }
+          else {
+            lastClock = now
+            update({ time: v })
+          }
         } else if (m.name === 'duration' && typeof v === 'number') {
           update({ duration: v })
         } else if (m.name === 'hwdec-current' && typeof v === 'string') {
@@ -180,7 +492,12 @@ export class Player {
           update({ speed: v })
         } else if (m.name === 'video-params' && v && typeof v === 'object') {
           const params = v as Record<string, unknown>
-          if (typeof params.w === 'number' && typeof params.h === 'number' && params.w > 0 && params.h > 0)
+          if (
+            typeof params.w === 'number' &&
+            typeof params.h === 'number' &&
+            params.w > 0 &&
+            params.h > 0
+          )
             update({ videoSize: `${params.w}×${params.h}` })
         } else if (m.name === 'track-list' && Array.isArray(v)) {
           const tracks = parseTracks(v)
@@ -193,7 +510,7 @@ export class Player {
           const pos = v as Record<string, unknown>
           if (typeof pos.x === 'number' && typeof pos.y === 'number') {
             const key = `${pos.x},${pos.y}`
-            if (lastMouse && key !== lastMouse) source.onMouseActivity?.()
+            if (lastMouse && key !== lastMouse) initial.onMouseActivity?.()
             lastMouse = key
           }
         }
@@ -226,6 +543,9 @@ export class Player {
           'time-pos',
           'duration',
           'pause',
+          'vo-configured',
+          'paused-for-cache',
+          'cache-buffering-state',
           'hwdec-current',
           'track-list',
           'volume',
@@ -233,37 +553,63 @@ export class Player {
           'speed',
           'mouse-pos',
           'video-params',
+          'demuxer-cache-duration',
+          'frame-drop-count',
+          'video-bitrate',
         ]
         names.forEach((key, i) => send(['observe_property', i + 1, key]))
-        send(['set_property', 'force-media-title', source.title], 1)
-        send(['set_property', 'user-agent', source.userAgent || 'Adolescence/0.1.0'], 2)
-        if (source.referer) send(['set_property', 'referrer', source.referer], 3)
-        if (source.resume && source.resume > 0)
-          send(['set_property', 'start', '+' + source.resume], 4)
+        send(['request_log_messages', 'warn'])
         send(['keybind', 'f', 'script-message toggle-fullscreen'])
         send(['keybind', 'F', 'script-message toggle-fullscreen'])
         send(['keybind', 'ESC', 'script-message exit-fullscreen'])
         send(['keybind', 'MBTN_LEFT_DBL', 'script-message toggle-fullscreen'])
         send(['keybind', 'MBTN_LEFT', 'cycle pause'])
-        send(['loadfile', source.url, 'replace'], 5)
+        send(['keybind', 'Ctrl+RIGHT', 'script-message next'])
+        send(['keybind', 'Ctrl+LEFT', 'script-message previous'])
+        load()
       })
     }
     child.once('error', () => finish('无法启动 mpv，请检查安装。'))
     child.once('close', (code) => finish(code === 0 && loaded ? undefined : 'mpv 意外退出。'))
     this.current = {
+      lineup,
+      append: (entry) => {
+        lineup.append(entry)
+        update(lineup.snapshot)
+      },
       stop: () => finish(),
       control: (input) => {
         if (input.action === 'stop') {
           finish()
-        } else if (input.action === 'seek') {
+        } else if (input.action === 'toggleAutoplay') {
+          lineup.autoplay = !lineup.autoplay
+          update(lineup.snapshot)
+        } else if (changing) return
+        else if (input.action === 'remove') {
+          lineup.remove(input.index)
+          update(lineup.snapshot)
+        } else if (input.action === 'next' || input.action === 'previous' || input.action === 'jump') {
+          const index =
+            'index' in input ? input.index : lineup.index + (input.action === 'next' ? 1 : -1)
+          if (index !== lineup.index) void switchTo(index)
+        } else if (input.action === 'variant') {
+          const variant = source.variants?.[input.index]
+          if (variant && variant.id !== source.sourceId) {
+            failures = 0
+            void switchTo(lineup.index, { sourceId: variant.id, resume: this.state.time }, 'variant')
+          }
+        } else if (input.action === 'seek' || input.action === 'seekBy') {
+          const { time, duration, seekTarget } = this.state
+          const requested = input.action === 'seek' ? input.time : (seekTarget ?? time) + input.delta
+          const target = Math.max(0, Math.min(duration || Infinity, requested))
           pendingResume = 0
           awaitingSeek = true
-          update({ time: input.time })
-          send(['seek', input.time, 'absolute+exact'])
-        } else if (input.action === 'seekBy') {
-          pendingResume = 0
-          awaitingSeek = true
-          send(['seek', input.delta, 'relative'])
+          positionRequest = undefined
+          update({ seeking: true, seekTarget: target })
+          send(
+            ['seek', target, seekMode(time, target, duration, input.action === 'seek' && input.scrub)],
+            ++seekId,
+          )
         } else if (input.action === 'volume') {
           send(['set_property', 'volume', input.value])
         } else if (input.action === 'mute') {
@@ -271,11 +617,14 @@ export class Player {
         } else if (input.action === 'speed') {
           send(['set_property', 'speed', input.value])
         } else if (input.action === 'setAudio') {
+          audioChoice = this.state.tracks.find((t) => t.type === 'audio' && t.id === input.id)
           send(['set_property', 'aid', input.id])
         } else if (input.action === 'setSubtitle') {
+          subtitleChoice =
+            input.id === 0 ? 'off' : this.state.tracks.find((t) => t.type === 'sub' && t.id === input.id)
           send(['set_property', 'sid', input.id === 0 ? 'no' : input.id])
         } else if (input.action === 'fullscreen') {
-          source.onClientMessage?.(['toggle-fullscreen'])
+          initial.onClientMessage?.(['toggle-fullscreen'])
         } else if (input.action === 'pause' || input.action === 'audio' || input.action === 'subtitle') {
           send(['cycle', { audio: 'aid', subtitle: 'sid', pause: 'pause' }[input.action]])
         }
@@ -284,13 +633,27 @@ export class Player {
     this.notify(
       (this.state = {
         ...idle,
+        ...lineup.snapshot,
         status: 'loading',
-        title: source.title,
-        subTitle: source.subTitle,
-        itemId: source.itemId,
-        fullscreen: Boolean(source.fullscreen),
+        title: initial.title,
+        subTitle: initial.subTitle,
+        itemId: initial.itemId,
+        fullscreen: Boolean(initial.fullscreen),
       }),
     )
+    if (initial.lineup) {
+      const original = lineup.current
+      void initial
+        .lineup()
+        .then((entries) => {
+          if (ended || lineup.current !== original) return
+          lineup.populate(entries)
+          update(lineup.snapshot)
+        })
+        .catch(() => {
+          if (!ended) this.log('queue-unavailable')
+        })
+    }
     connect(0)
   }
 }
