@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Film,
   FolderOpen,
   Heart,
@@ -312,17 +313,19 @@ export function Library({
             添加服务器
           </button>
           <div className="accounts flex items-center">
-            <select
-              aria-label="当前服务器"
+            <ChoiceMenu
+              name="account"
+              label="当前服务器"
               value={active}
-              onChange={(e) => perform(() => desktop.select(e.target.value).then(change))}
+              options={session.servers.map((s) => ({
+                value: s.id,
+                content: <><span>{s.name} · {s.username}</span><small>{s.username}</small></>,
+              }))}
+              change={(next) => perform(() => desktop.select(next).then(change))}
             >
-              {session.servers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · {s.username}
-                </option>
-              ))}
-            </select>
+              <span>{session.servers.find((s) => s.id === active)?.name ?? '服务器'}</span>
+              <ChevronDown />
+            </ChoiceMenu>
             <button aria-label="移除账号" title="移除账号" onClick={() => ask(!confirm)}>
               <Trash2 />
             </button>

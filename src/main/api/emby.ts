@@ -11,6 +11,9 @@ import type {
   StreamOption,
   Movie,
   Season,
+  MetadataUpdate,
+  Identification,
+  RemoteImage,
 } from '../../shared/types'
 import type { Server } from '../storage'
 import { pageSize } from '../../shared/types'
@@ -44,6 +47,7 @@ const mediaSourceSchema = z.object({
   Size: z.number().nullish(),
   Bitrate: z.number().nullish(),
   MediaStreams: z.array(mediaStreamSchema).nullish(),
+  ProviderIds: z.record(z.string(), z.string()).nullish(),
 })
 
 const item = z.object({
@@ -84,6 +88,7 @@ const item = z.object({
     .nullish(),
   BackdropImageTags: z.array(z.string()).nullish(),
   ImageTags: z.object({ Primary: z.string().optional() }).nullish(),
+  ProviderIds: z.record(z.string(), z.string()).nullish(),
   MediaSources: z.array(mediaSourceSchema).nullish(),
   MediaStreams: z.array(mediaStreamSchema).nullish(),
 })
@@ -117,7 +122,7 @@ async function request(
   path: string,
   body?: object,
   timeout = 12000,
-  method?: 'GET' | 'POST' | 'DELETE',
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE',
 ) {
   const h = headers(target, device)
   const verb = method ?? (body !== undefined ? 'POST' : 'GET')
@@ -497,6 +502,130 @@ export class Emby {
       12000,
       favorite ? 'POST' : 'DELETE',
     )
+    await response.body?.cancel()
+  }
+  async updateMetadata(input: MetadataUpdate) {
+    const path = '/Items/' + input.id
+    const fetched = await this.json(
+      '/Users/' + this.server.userId + path +
+        '?Fields=ProviderIds,Overview,People,Genres,MediaSources,MediaStreams,ProductionYear,CommunityRating,OriginalTitle',
+    )
+    const current = z.record(z.string(), z.unknown()).parse(fetched)
+    const providerIds = z.record(z.string(), z.string()).nullish().parse(current.ProviderIds) ?? {}
+    const response = await request(this.server, this.device, path, {
+      ...current,
+      Name: input.name.trim(),
+      OriginalTitle: input.originalTitle.trim() || null,
+      Overview: input.overview.trim() || null,
+      ProductionYear: input.productionYear,
+      ProviderIds: providerIds,
+    }, 12000, 'POST')
+    await response.body?.cancel()
+  }
+  async identify(itemId: string, type: 'Movie' | 'Series', name: string, year?: number): Promise<Identification[]> {
+    const raw = await this.json('/Items/RemoteSearch/' + type, {
+      ItemId: itemId,
+      SearchInfo: { Name: name.trim(), Year: year },
+    })
+    const remoteResult = z.object({
+      Name: z.string(),
+      ProductionYear: z.number().nullish(),
+      SearchProviderName: z.string().nullish(),
+      ProviderIds: z.record(z.string(), z.string()).nullish(),
+    })
+    const results = z.union([
+      z.array(remoteResult),
+      z.object({ Items: z.array(remoteResult) }),
+    ]).parse(raw)
+    const entries = Array.isArray(results) ? results : results.Items
+    return entries.slice(0, 12).map((entry) => ({
+      name: entry.Name,
+      year: entry.ProductionYear ?? undefined,
+      searchProviderName: entry.SearchProviderName ?? undefined,
+      providerIds: entry.ProviderIds ?? {},
+    }))
+  }
+  async applyIdentification(itemId: string, result: Identification) {
+    await request(
+      this.server,
+      this.device,
+      '/Items/RemoteSearch/Apply/' + itemId + '?ReplaceAllImages=false',
+      result,
+    )
+  }
+  async searchImages(itemId: string, type: 'Primary' | 'Backdrop'): Promise<RemoteImage[]> {
+    const raw = await this.json(
+      '/Items/' + itemId + '/RemoteImages?Type=' + type + '&StartIndex=0&Limit=80&IncludeAllLanguages=true',
+    )
+    const schema = z.object({
+      Url: z.string().url(),
+      ProviderName: z.string().nullish(),
+      ThumbnailUrl: z.string().url().nullish(),
+      Width: z.number().nullish(),
+      Height: z.number().nullish(),
+      Language: z.string().nullish(),
+      CommunityRating: z.number().nullish(),
+      VoteCount: z.number().nullish(),
+    })
+    const result = z.object({ Images: z.array(schema).nullish() }).parse(raw)
+    return (result.Images ?? []).map((image) => ({
+      url: image.Url,
+      thumbnailUrl: image.ThumbnailUrl ?? image.Url,
+      providerName: image.ProviderName ?? 'Emby',
+      width: image.Width ?? undefined,
+      height: image.Height ?? undefined,
+      language: image.Language ?? undefined,
+      communityRating: image.CommunityRating ?? undefined,
+      voteCount: image.VoteCount ?? undefined,
+    }))
+  }
+  async applyRemoteImage(itemId: string, type: 'Primary' | 'Backdrop', image: RemoteImage) {
+    const url = new URL(image.url)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new UserError('图片地址无效。')
+    const query = new URLSearchParams({ Type: type, ImageUrl: image.url, ProviderName: image.providerName })
+    const response = await request(
+      this.server,
+      this.device,
+      '/Items/' + itemId + '/RemoteImages/Download?' + query,
+      undefined,
+      30000,
+    )
+    await response.body?.cancel()
+  }
+  async removeIdentification(itemId: string) {
+    const raw = await this.json('/Users/' + this.server.userId + '/Items/' + itemId + '?Fields=ProviderIds')
+    const providerIds = item.parse(raw).ProviderIds ?? {}
+    const entries = Object.entries(providerIds)
+    if (!entries.length) throw new UserError('此影片没有可移除的识别信息。')
+    for (const [provider] of entries) {
+      const response = await request(
+        this.server,
+        this.device,
+        '/Items/' + itemId + '/ExternalId/' + encodeURIComponent(provider),
+        undefined,
+        12000,
+        'POST',
+      )
+      await response.body?.cancel()
+    }
+  }
+  async uploadImage(itemId: string, type: 'Primary' | 'Backdrop', bytes: Uint8Array, mime: string) {
+    const response = await fetch(
+      normalize(this.server.url) + '/Items/' + itemId + '/Images/' + type,
+      {
+        method: 'POST',
+        headers: { ...headers(this.server, this.device), 'Content-Type': mime },
+        body: bytes as unknown as BodyInit,
+        redirect: 'error',
+        signal: AbortSignal.timeout(30000),
+      },
+    ).catch(() => {
+      throw new TemporaryFailure('无法连接服务器，请检查地址、网络和证书。')
+    })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new UserError('上传图片失败（HTTP ' + response.status + '）。')
+    }
     await response.body?.cancel()
   }
   async image(itemId: string, type: string, size?: 'card' | 'hero' | 'portrait') {

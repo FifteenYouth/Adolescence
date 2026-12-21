@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronDown, Play, RotateCcw, Check, Star, Heart, Film } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
+import { MetadataTools } from './MetadataTools'
 import type {
   MediaDetail,
   Movie,
@@ -357,6 +358,13 @@ export function DetailView({
         : {}),
     })
   }
+  async function refreshMetadata() {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ['detail', server] }),
+      qc.invalidateQueries({ queryKey: ['catalog'] }),
+      qc.invalidateQueries({ queryKey: ['image', server] }),
+    ])
+  }
   const hasResume = playTarget.resume > 0 && playTarget.duration > playTarget.resume
   const playLabel = isSeries
     ? targetEpisode
@@ -392,7 +400,10 @@ export function DetailView({
 
         <div className="detail-hero-body" key={detail.id}>
           {original && original !== detail.title && <span className="detail-orig">{original}</span>}
-          <h1>{detail.title}</h1>
+          <div className="detail-title-row">
+            <h1>{detail.title}</h1>
+            <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
+          </div>
           <div className="detail-meta">
             {detail.year && <span>{detail.year}</span>}
             <span>

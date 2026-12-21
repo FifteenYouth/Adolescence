@@ -123,6 +123,55 @@ describe('Emby', () => {
     expect(fetch.mock.calls[4][0]).toBe(target.url + '/Users/u1/PlayedItems/item1')
     expect(fetch.mock.calls[4][1].method).toBe('DELETE')
   })
+  it('edits metadata, identifies an item and removes its provider match', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ Id: 'item1', Name: '旧片名', Type: 'Movie', ProviderIds: { Imdb: 'tt1' }, People: [{ Name: '保留演职员' }], Genres: ['Drama'] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json([{ Name: '匹配影片', ProductionYear: 2006, SearchProviderName: 'TheMovieDb', ProviderIds: { Imdb: 'tt2' } }]))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ Id: 'item1', Name: '匹配影片', ProviderIds: { Imdb: 'tt2' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    const api = new Emby(
+      { id: 'srv', name: 'Test', url: target.url, username: 'U', userId: 'u1', token: 'tok', userAgent: target.userAgent, referer: target.referer, allowBadCert: false },
+      'dev',
+    )
+    await api.updateMetadata({ id: 'item1', name: '新片名', originalTitle: '', overview: '简介', productionYear: 2006 })
+    expect(fetch.mock.calls[1][1].method).toBe('POST')
+    expect(fetch.mock.calls[0][0]).toContain('/Users/u1/Items/item1?Fields=ProviderIds,Overview,People,Genres,MediaSources,MediaStreams,ProductionYear,CommunityRating,OriginalTitle')
+    expect(JSON.parse(fetch.mock.calls[1][1].body as string)).toMatchObject({ Name: '新片名', Overview: '简介', ProviderIds: { Imdb: 'tt1' }, People: [{ Name: '保留演职员' }], Genres: ['Drama'] })
+    const found = await api.identify('item1', 'Movie', '匹配影片', 2006)
+    expect(found).toEqual([{ name: '匹配影片', year: 2006, searchProviderName: 'TheMovieDb', providerIds: { Imdb: 'tt2' } }])
+    expect(fetch.mock.calls[2][0]).toContain('/Items/RemoteSearch/Movie')
+    expect(JSON.parse(fetch.mock.calls[2][1].body as string)).toMatchObject({ ItemId: 'item1', SearchInfo: { Name: '匹配影片', Year: 2006 } })
+    await api.applyIdentification('item1', found[0])
+    expect(fetch.mock.calls[3][0]).toContain('/Items/RemoteSearch/Apply/item1')
+    await api.removeIdentification('item1')
+    expect(fetch.mock.calls[4][0]).toContain('/Users/u1/Items/item1?Fields=ProviderIds')
+    expect(fetch.mock.calls[5][0]).toContain('/Items/item1/ExternalId/Imdb')
+    expect(fetch.mock.calls[5][1].method).toBe('POST')
+  })
+  it('searches and applies a remote image with its provider metadata', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ Images: [{ Url: 'https://images.example/poster.jpg', ThumbnailUrl: 'https://images.example/poster-small.jpg', ProviderName: 'TheMovieDb', Width: 1000, Height: 1500, Language: 'en', CommunityRating: 8.2, VoteCount: 12 }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    const api = new Emby(
+      { id: 'srv', name: 'Test', url: target.url, username: 'U', userId: 'u1', token: 'tok', userAgent: target.userAgent, referer: target.referer, allowBadCert: false },
+      'dev',
+    )
+    const images = await api.searchImages('item1', 'Primary')
+    expect(new URL(fetch.mock.calls[0][0] as string).pathname).toMatch(/\/Items\/item1\/RemoteImages$/)
+    expect(new URL(fetch.mock.calls[0][0] as string).searchParams.get('Type')).toBe('Primary')
+    expect(images[0]).toMatchObject({ url: 'https://images.example/poster.jpg', thumbnailUrl: 'https://images.example/poster-small.jpg', providerName: 'TheMovieDb', width: 1000, height: 1500 })
+    await api.applyRemoteImage('item1', 'Primary', images[0])
+    const applyUrl = new URL(fetch.mock.calls[1][0] as string)
+    expect(applyUrl.pathname).toMatch(/\/Items\/item1\/RemoteImages\/Download$/)
+    expect(applyUrl.searchParams.get('ImageUrl')).toBe('https://images.example/poster.jpg')
+    expect(applyUrl.searchParams.get('ProviderName')).toBe('TheMovieDb')
+  })
 })
 describe('mpv', () => {
   it('reads fragmented and concatenated JSON lines', () => {

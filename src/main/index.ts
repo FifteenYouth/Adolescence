@@ -52,6 +52,7 @@ if (process.platform === 'win32') {
 
 async function start() {
   await app.whenReady()
+  await session.defaultSession.setProxy({ mode: 'system' })
   const accounts = await Accounts.open(join(data, 'servers.bin'))
   const preferences = new PreferenceStore(join(data, 'preferences.json'))
   const log = (event: Diagnostic) => {
@@ -224,6 +225,78 @@ async function start() {
     setFavorite: async (input) => {
       const data = z.object({ id, favorite: z.boolean() }).parse(input)
       return api().setFavorite(data.id, data.favorite)
+    },
+    updateMetadata: async (input) => {
+      const data = z
+        .object({
+          id,
+          name: z.string().trim().min(1).max(200),
+          originalTitle: z.string().max(300),
+          overview: z.string().max(12000),
+          productionYear: z.number().int().min(1870).max(2200).optional(),
+        })
+        .parse(input)
+      await api().updateMetadata(data)
+    },
+    identify: (input) => {
+      const data = z
+        .object({ id, type: z.enum(['Movie', 'Series']), name: z.string().trim().min(1).max(200), year: z.number().int().min(1870).max(2200).optional() })
+        .parse(input)
+      return api().identify(data.id, data.type, data.name, data.year)
+    },
+    applyIdentification: async (input) => {
+      const data = z
+        .object({
+          id,
+          result: z.object({
+            name: z.string().max(300),
+            year: z.number().int().optional(),
+            searchProviderName: z.string().optional(),
+            providerIds: z.record(z.string(), z.string()).optional(),
+          }),
+        })
+        .parse(input)
+      await api().applyIdentification(data.id, data.result)
+    },
+    removeIdentification: async (input) => api().removeIdentification(id.parse(input)),
+    searchImages: async (input) => {
+      const data = z.object({ id, type: z.enum(['Primary', 'Backdrop']) }).parse(input)
+      return api().searchImages(data.id, data.type)
+    },
+    applyRemoteImage: async (input) => {
+      const data = z.object({
+        id,
+        type: z.enum(['Primary', 'Backdrop']),
+        image: z.object({
+          url: z.string().url().max(4096),
+          thumbnailUrl: z.string().url().max(4096).optional(),
+          providerName: z.string().max(100),
+          width: z.number().int().positive().optional(),
+          height: z.number().int().positive().optional(),
+          language: z.string().max(20).optional(),
+          communityRating: z.number().optional(),
+          voteCount: z.number().optional(),
+        }),
+      }).parse(input)
+      await api().applyRemoteImage(data.id, data.type, data.image)
+    },
+    selectImage: async (input) => {
+      const data = z.object({ id, type: z.enum(['Primary', 'Backdrop']) }).parse(input)
+      const chosen = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp'] }],
+      })
+      if (chosen.canceled || !chosen.filePaths[0]) return false
+      const path = chosen.filePaths[0]
+      const bytes = await import('node:fs/promises').then((fs) => fs.readFile(path))
+      if (bytes.length > 16 * 1024 * 1024) throw new UserError('图片不能大于 16 MiB。')
+      const mime = path.toLowerCase().endsWith('.png')
+        ? 'image/png'
+        : path.toLowerCase().endsWith('.webp')
+          ? 'image/webp'
+          : 'image/jpeg'
+      await api().uploadImage(data.id, data.type, bytes, mime)
+      return true
     },
     image: async (input) => {
       const data = z

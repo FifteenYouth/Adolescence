@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { Check } from 'lucide-react'
 
 export function ChoiceMenu<T extends string>({
@@ -18,8 +18,14 @@ export function ChoiceMenu<T extends string>({
   children: ReactNode
   title?: string
 }) {
+  const stableId = 'choice-' + useId().replace(/[^a-z0-9_-]/gi, '-')
+  const popoverId = stableId + '-menu'
+  const anchorName = '--' + stableId
   const popup = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
+  function hidePopup() {
+    if (popup.current?.matches(':popover-open')) popup.current.hidePopover()
+  }
   function focusItem(index: number) {
     const options = popup.current!.querySelectorAll('button')
     const item = options[(index + options.length) % options.length]
@@ -30,10 +36,11 @@ export function ChoiceMenu<T extends string>({
     <div className={name + '-tool'}>
       <button
         ref={trigger}
+        style={{ anchorName }}
         aria-label={label}
         aria-haspopup="menu"
         title={title}
-        popoverTarget={name + '-menu'}
+        popoverTarget={popoverId}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
@@ -45,7 +52,8 @@ export function ChoiceMenu<T extends string>({
       </button>
       <div
         ref={popup}
-        id={name + '-menu'}
+        style={{ positionAnchor: anchorName }}
+        id={popoverId}
         className={'choice-menu ' + name + '-menu'}
         popover="auto"
         role="menu"
@@ -55,7 +63,7 @@ export function ChoiceMenu<T extends string>({
         }}
         onBlur={(e) => {
           if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget))
-            e.currentTarget.hidePopover()
+            hidePopup()
         }}
       >
         {options.map(({ value: option, content }, i) => (
@@ -65,7 +73,7 @@ export function ChoiceMenu<T extends string>({
             tabIndex={-1}
             aria-checked={value === option}
             onClick={() => {
-              popup.current?.hidePopover()
+            hidePopup()
               trigger.current?.focus({ preventScroll: true })
               change(option)
             }}
@@ -76,7 +84,7 @@ export function ChoiceMenu<T extends string>({
                 e.preventDefault()
                 focusItem(target[e.key as keyof typeof target])
               } else if (e.key === 'Escape' || e.key === 'Tab') {
-                popup.current?.hidePopover()
+                hidePopup()
                 trigger.current?.focus({ preventScroll: true })
                 if (e.key === 'Escape') {
                   e.preventDefault()

@@ -126,7 +126,7 @@ const movieItem = {
   Genres: ['科幻', '冒险'],
   People: [
     { Id: '882', Name: '林屿', Role: '主角', PrimaryImageTag: 'portrait' },
-    { Id: '881', Name: '周远', Type: 'Director' },
+    { Id: '881', Name: '周远', Type: 'Director', PrimaryImageTag: 'director' },
     { Name: '陈希', Type: 'Writer' },
   ],
   RunTimeTicks: 320000000,
@@ -252,6 +252,12 @@ const server = createServer(async (req, res) => {
     res.writeHead(403)
     res.end()
   }
+  if (url.host === 'images.example') {
+    if (req.headers['x-emby-token'] || req.headers['x-emby-authorization'] || req.headers.cookie) return fail('image credentials')
+    await sleep(420)
+    res.writeHead(200, { 'Content-Type': 'image/jpeg' })
+    return res.end(stills[0])
+  }
   if (req.headers['user-agent'] !== ua || req.headers.referer !== ref) return fail('headers')
   if (path === '/media') {
     if (req.headers['x-emby-token']) return fail('leaked token')
@@ -307,11 +313,48 @@ const server = createServer(async (req, res) => {
         { Id: '3', Name: '剧集' },
       ],
     })
-  if (path === '/Users/u/Items/9') return json(movieItem)
+  if (path === '/Users/u/Items/9') {
+    if (url.searchParams.get('Fields') === 'ProviderIds') return json({ Id: '9', Name: movieItem.Name, ProviderIds: { Imdb: 'tt-test' } })
+    return json(movieItem)
+  }
+  if (path === '/Items/9' && req.method === 'GET') return json({ Id: '9', Name: movieItem.Name, ProviderIds: { Imdb: 'tt-test' } })
+  if (path === '/Items/9' && req.method === 'POST') {
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Items/RemoteSearch/Movie')
+    return json([{ Name: '识别测试影片', ProductionYear: 2006, SearchProviderName: 'TheMovieDb', ProviderIds: { Imdb: 'tt-test' } }])
+  if (path === '/Items/RemoteSearch/Apply/9') {
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Items/9/RemoteImages' && req.method === 'GET')
+    return json({ Images: [{ Url: 'http://images.example/poster.jpg', ThumbnailUrl: 'http://images.example/poster-small.jpg', ProviderName: 'TheMovieDb', Width: 1000, Height: 1500 }] })
+  if (path === '/Items/9/RemoteImages/Download' && req.method === 'GET') {
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Items/9/ExternalId/Imdb' && req.method === 'DELETE') {
+    res.writeHead(204)
+    return res.end()
+  }
   if (path === '/Users/u/Items/20') return json(seriesItem)
   if (path === '/Users/u/Items/21') return json(episodeItem)
   if (path === '/Users/u/Items/22') return json(episode2)
   if (path === '/Users/u/Items/23') return json(episode3)
+  if (path.startsWith('/Items/') && path.includes('/Images/')) {
+    const imageId = path.split('/')[2]
+    if (imageId === '881') {
+      res.writeHead(404)
+      return res.end()
+    }
+    if (req.method === 'POST') {
+      res.writeHead(204)
+      return res.end()
+    }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg' })
+    return res.end(imageId === '882' ? image : stills[0])
+  }
   if (path === '/Users/u/Items') {
     const p = Object.fromEntries(url.searchParams)
     queries.push(p)
@@ -373,10 +416,6 @@ const server = createServer(async (req, res) => {
     if (targetId === '21') episodeItem.UserData.Played = isPlayed
     return json({})
   }
-  if (path === '/Items/881/Images/Primary') {
-    res.writeHead(404)
-    return res.end()
-  }
   if (path.startsWith('/Items/') && path.includes('/Images/')) {
     res.writeHead(200, { 'content-type': 'image/jpeg' })
     const id = Number(path.split('/')[2])
@@ -436,11 +475,16 @@ try {
   await launch()
   const button = (name) => page.getByRole('button', { name, exact: true })
   const input = (name) => page.getByLabel(name, { exact: true })
+  const choose = async (name, option) => {
+    await button(name).click()
+    await page.locator('.choice-menu:popover-open').getByText(option, { exact: true }).click()
+  }
   await button('登录').waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: '.cache/login.png' })
   await button('设置').click()
-  await input('硬件加速').selectOption('no')
+  await page.locator('.pref-content:not([disabled])').waitFor()
+  await choose('硬件加速', '关闭 · 软件解码')
   await button('字幕外观').click()
   await page.screenshot({ path: '.cache/settings.png', scale: 'css' })
   await button('保存').click()
@@ -489,6 +533,13 @@ try {
   await page.locator('.card img').first().waitFor()
   await page.locator('.scene').waitFor()
   await sleep(650)
+  const featureTitle = page.locator('.feature h1.feature-title-link')
+  await featureTitle.waitFor()
+  assert.equal(await featureTitle.evaluate((element) => getComputedStyle(element).cursor), 'pointer')
+  await featureTitle.click()
+  await page.locator('.detail-hero h1').waitFor()
+  await button('返回').click()
+  await page.locator('.feature h1.feature-title-link').waitFor()
   await page.screenshot({ path: '.cache/catalog.png', scale: 'css' })
   const layoutMenu = page.getByRole('menu', { name: '首页布局' })
   const layoutItem = (name) => layoutMenu.getByRole('menuitemradio', { name })
@@ -517,10 +568,13 @@ try {
   await page.locator('.wall-rows .card-main[aria-label="影片 2048"]').waitFor()
   assert((await page.locator('.wall-rows .card').count()) < 80)
   assert(queries.some((q) => Number(q.StartIndex) > 2000))
-  await input('年份').selectOption('2025')
-  await input('观看状态').selectOption('false')
-  await input('类型').selectOption('Movie')
-  await input('排序').selectOption('CommunityRating')
+  await button('当前服务器').click()
+  await page.getByRole('menu', { name: '当前服务器' }).waitFor()
+  await page.keyboard.press('Escape')
+  await choose('年份', '2025')
+  await choose('观看状态', '未看')
+  await choose('类型', '电影')
+  await choose('排序', '评分')
   await button('切换升序').click()
   await page.locator('.wall-rows .card img').first().waitFor()
   assert(
@@ -622,6 +676,42 @@ try {
   // Open Movie Detail view + verify Watched/Unwatched toggle (POST & DELETE)
   await page.locator('.card').filter({ hasText: '测试影片' }).first().locator('.card-main').click()
   await page.getByText('标为已看').waitFor()
+  await button('影片管理').click()
+  await page.getByRole('menu', { name: '影片管理' }).waitFor()
+  await page.getByRole('menuitem', { name: '编辑元数据' }).click()
+  await input('原始片名').waitFor()
+  await input('片名').fill('本地编辑后的片名')
+  await page.getByRole('dialog', { name: '编辑元数据' }).getByRole('button', { name: '保存' }).click()
+  await page.getByRole('dialog', { name: '编辑元数据' }).waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.querySelector('.detail-hero h1')?.textContent === '测试影片')
+  await button('影片管理').click()
+  await page.getByRole('menuitem', { name: '识别影片' }).click()
+  await input('片名').fill('识别测试影片')
+  await button('搜索匹配').click()
+  await page.getByText('TheMovieDb', { exact: false }).waitFor()
+  await page.getByRole('button', { name: /识别测试影片/ }).click()
+  await page.waitForFunction(() => document.querySelector('.detail-hero h1')?.textContent === '测试影片')
+  await button('影片管理').click()
+  await page.getByRole('menuitem', { name: '编辑海报图像' }).click()
+  await page.getByRole('dialog', { name: '编辑海报图像' }).waitFor()
+  await app.evaluate(({ session }, port) => session.defaultSession.setProxy({
+    mode: 'fixed_servers', proxyRules: '127.0.0.1:' + port,
+  }), server.address().port)
+  await page.evaluate(() => document.addEventListener('securitypolicyviolation', e => {
+    document.body.dataset.blocked = e.effectiveDirective
+  }))
+  await page.getByRole('dialog', { name: '编辑海报图像' }).getByRole('button', { name: '搜索在线图片' }).click()
+  await page.getByRole('dialog', { name: '编辑海报图像' }).getByRole('button', { name: /TheMovieDb/ }).waitFor()
+  await page.waitForFunction(() => document.body.dataset.blocked || document.querySelector('.remote-image-grid img')?.naturalWidth > 0)
+  assert.equal(await page.locator('body').getAttribute('data-blocked'), null)
+  assert(requests.includes('/poster-small.jpg'))
+  assert((await page.locator('.remote-image-grid img').first().evaluate((image) => image.naturalWidth)) > 0)
+  await page.getByRole('dialog', { name: '编辑海报图像' }).getByRole('button', { name: /TheMovieDb/ }).click()
+  await page.getByRole('dialog', { name: '编辑海报图像' }).waitFor({ state: 'detached' })
+  assert(requests.includes('/Items/9/RemoteImages'))
+  await button('影片管理').click()
+  await page.getByRole('menuitem', { name: '移除识别' }).click()
+  await page.getByRole('dialog', { name: '移除识别' }).getByRole('button', { name: '取消' }).click()
   await page.waitForFunction(() => document.querySelector('.cast-photo img')?.naturalWidth > 0)
   assert(requests.includes('/Items/882/Images/Primary'))
   assert(requests.includes('/Items/881/Images/Primary'))

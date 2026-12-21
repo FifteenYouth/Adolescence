@@ -11,6 +11,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react'
+import { ChoiceMenu } from './ChoiceMenu'
 import { colors, defaults, fonts, type Preferences, type SkipMode } from '../../shared/preferences'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
@@ -45,15 +46,21 @@ function Choice<T extends number | string>({
   change: (v: T) => void
   labels?: string[]
 }) {
+  const options = items.map((item, i) => ({
+    value: String(i),
+    content: <span>{labels?.[i] ?? item}</span>,
+  }))
   return (
-    <div className="pref-choice">
-      <select aria-label={title} value={value} onChange={(e) => change(items[e.target.selectedIndex])}>
-        {items.map((item, i) => (
-          <option key={item} value={item}>
-            {labels?.[i] ?? item}
-          </option>
-        ))}
-      </select>
+    <div className="pref-choice pref-glass-choice">
+      <ChoiceMenu
+        name={'pref-' + title.replace(/[^a-z0-9]+/gi, '-')}
+        label={title}
+        value={String(items.indexOf(value))}
+        options={options}
+        change={(index) => change(items[Number(index)])}
+      >
+        <span>{labels?.[items.indexOf(value)] ?? value}</span>
+      </ChoiceMenu>
       <ChevronDown />
     </div>
   )

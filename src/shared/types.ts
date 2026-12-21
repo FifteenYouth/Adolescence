@@ -59,6 +59,24 @@ export type MediaDetail = Movie & {
   nextEpisode?: Movie
   mediaInfo?: MediaInfo
 }
+export type MetadataUpdate = {
+  id: string
+  name: string
+  originalTitle: string
+  overview: string
+  productionYear?: number
+}
+export type Identification = { name: string; year?: number; searchProviderName?: string; providerIds?: Record<string, string> }
+export type RemoteImage = {
+  url: string
+  thumbnailUrl?: string
+  providerName: string
+  width?: number
+  height?: number
+  language?: string
+  communityRating?: number
+  voteCount?: number
+}
 export type Catalog = {
   views: { id: string; name: string }[]
   items: Movie[]
@@ -173,6 +191,13 @@ export interface Desktop {
   episodes(input: { seriesId: string; seasonId: string }): Promise<Movie[]>
   setPlayed(input: { id: string; played: boolean }): Promise<{ played: boolean }>
   setFavorite(input: { id: string; favorite: boolean }): Promise<void>
+  updateMetadata(input: MetadataUpdate): Promise<void>
+  identify(input: { id: string; type: 'Movie' | 'Series'; name: string; year?: number }): Promise<Identification[]>
+  applyIdentification(input: { id: string; result: Identification }): Promise<void>
+  removeIdentification(id: string): Promise<void>
+  searchImages(input: { id: string; type: 'Primary' | 'Backdrop' }): Promise<RemoteImage[]>
+  applyRemoteImage(input: { id: string; type: 'Primary' | 'Backdrop'; image: RemoteImage }): Promise<void>
+  selectImage(input: { id: string; type: 'Primary' | 'Backdrop' }): Promise<boolean>
   image(input: {
     server: string
     id: string

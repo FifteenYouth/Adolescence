@@ -87,7 +87,19 @@ function Feature({
           {item.originalTitle && item.originalTitle !== title && item.type !== 'Episode' && (
             <div className="original truncate">{item.originalTitle}</div>
           )}
-          <h1 title={title} className={title.length > 12 ? 'long-title' : ''}>
+          <h1
+            title={'查看 ' + title + ' 详情'}
+            className={'feature-title-link' + (title.length > 12 ? ' long-title' : '')}
+            role="link"
+            tabIndex={0}
+            onClick={() => actions.open(item)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                actions.open(item)
+              }
+            }}
+          >
             {title}
           </h1>
           <div className="feature-meta">

@@ -179,6 +179,37 @@
   padding-right: 30px;
   min-width: 90px;
 }
+.pref-glass-choice {
+  min-width: 148px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #ffffff8c, #f4f7fb40), #d9e3f34a;
+  box-shadow:
+    inset 0 1px 1px #fff9,
+    inset 0 0 0 1px #ffffff70,
+    0 1px 3px #25314912,
+    0 0 0 0.8px #1f294021;
+}
+.pref-glass-choice > svg {
+  right: 8px;
+  width: 13px;
+  height: 13px;
+}
+.pref-glass-choice .pref-+playback-default-speed-tool > button,
+.pref-glass-choice [class$='-tool'] > button {
+  display: flex;
+  width: 100%;
+  height: 34px;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 30px 0 12px;
+  text-align: left;
+  font-size: 13px;
+}
+.pref-dialog .choice-menu {
+  min-width: 150px;
+  width: max-content;
+}
 .pref-choice svg {
   position: absolute;
   right: 7px;

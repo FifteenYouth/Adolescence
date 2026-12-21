@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ChevronDown, SlidersHorizontal } from 'lucide-react
 import { pageSize, type Browse } from '../../shared/types'
 import { Card, type Actions } from './MediaCard'
 import { wallLayout } from './wallLayout'
+import { ChoiceMenu } from './ChoiceMenu'
 
 export type Section = Omit<Browse, 'offset'> & { label: string }
 type Props = { route: Section; actions: Actions; replace: (route: Section) => void }
@@ -11,6 +12,33 @@ type Props = { route: Section; actions: Actions; replace: (route: Section) => vo
 function Filters({ route, replace, total }: Omit<Props, 'actions'> & { total?: number }) {
   const { kind, year, watched, mode, sort, ascending } = route
   const update = (values: Partial<Section>) => replace({ ...route, ...values })
+  const choice = <T extends string | number>({
+    name,
+    label,
+    value,
+    options,
+    change,
+  }: {
+    name: string
+    label: string
+    value: string
+    options: { value: T; label: string }[]
+    change: (value: T) => void
+  }) => (
+    <ChoiceMenu
+      name={name}
+      label={label}
+      value={value}
+      options={options.map((option) => ({ value: String(option.value), content: <span>{option.label}</span> }))}
+      change={(next) => {
+        const selected = options.find((option) => String(option.value) === next)
+        if (selected) change(selected.value)
+      }}
+    >
+      <span>{options.find((option) => String(option.value) === value)?.label ?? label}</span>
+      <ChevronDown />
+    </ChoiceMenu>
+  )
   const history = mode === 'history'
   const years = Array.from(
     { length: new Date().getFullYear() - 1879 },
@@ -41,65 +69,58 @@ function Filters({ route, replace, total }: Omit<Props, 'actions'> & { total?: n
         <>
           <div className="filter-pill">
             <SlidersHorizontal />
-            <select
-              aria-label="类型"
-              value={kind ?? ''}
-              onChange={(e) => update({ kind: (e.target.value || undefined) as Browse['kind'] })}
-            >
-              <option value="">全部类型</option>
-              <option value="Movie">电影</option>
-              {!history && <option value="Series">剧集</option>}
-              {(history || mode === 'favorites') && <option value="Episode">单集</option>}
-              <option value="Video">视频</option>
-            </select>
-            <ChevronDown />
+            {choice({
+              name: 'filter-kind',
+              label: '类型',
+              value: kind ?? '',
+              options: [
+                { value: '', label: '全部类型' },
+                { value: 'Movie' as const, label: '电影' },
+                ...(!history ? [{ value: 'Series' as const, label: '剧集' }] : []),
+                ...((history || mode === 'favorites') ? [{ value: 'Episode' as const, label: '单集' }] : []),
+                { value: 'Video' as const, label: '视频' },
+              ],
+              change: (value) => update({ kind: (value || undefined) as Browse['kind'] }),
+            })}
           </div>
           <div className="filter-pill">
-            <select
-              aria-label="年份"
-              value={year ?? ''}
-              onChange={(e) => update({ year: Number(e.target.value) || undefined })}
-            >
-              <option value="">全部年份</option>
-              {years.map((y) => (
-                <option key={y}>{y}</option>
-              ))}
-            </select>
-            <ChevronDown />
+            {choice({
+              name: 'filter-year',
+              label: '年份',
+              value: String(year ?? ''),
+              options: [{ value: 0, label: '全部年份' }, ...years.map((y) => ({ value: y, label: String(y) }))],
+              change: (value) => update({ year: value || undefined }),
+            })}
           </div>
           {!history && (
             <div className="filter-pill">
-              <select
-                aria-label="观看状态"
-                value={watched === undefined ? '' : String(watched)}
-                onChange={(e) =>
-                  update({ watched: e.target.value === '' ? undefined : e.target.value === 'true' })
-                }
-              >
-                <option value="">观看状态</option>
-                <option value="false">未看</option>
-                <option value="true">已看</option>
-              </select>
-              <ChevronDown />
+              {choice({
+                name: 'filter-watched',
+                label: '观看状态',
+                value: watched === undefined ? '' : String(watched),
+                options: [
+                  { value: '', label: '观看状态' },
+                  { value: 'false', label: '未看' },
+                  { value: 'true', label: '已看' },
+                ],
+                change: (value) => update({ watched: value === '' ? undefined : value === 'true' }),
+              })}
             </div>
           )}
           <div className="filter-pill sort">
-            <select
-              aria-label="排序"
-              value={sort ?? (history ? 'DatePlayed' : 'DateCreated')}
-              onChange={(e) =>
-                update({
-                  sort: e.target.value as Browse['sort'],
-                  ascending: e.target.value === 'SortName',
-                })
-              }
-            >
-              {history && <option value="DatePlayed">播放时间</option>}
-              <option value="DateCreated">添加时间</option>
-              <option value="CommunityRating">评分</option>
-              <option value="ProductionYear">发行年份</option>
-              <option value="SortName">片名</option>
-            </select>
+            {choice({
+              name: 'filter-sort',
+              label: '排序',
+              value: sort ?? (history ? 'DatePlayed' : 'DateCreated'),
+              options: [
+                ...(history ? [{ value: 'DatePlayed' as const, label: '播放时间' }] : []),
+                { value: 'DateCreated' as const, label: '添加时间' },
+                { value: 'CommunityRating' as const, label: '评分' },
+                { value: 'ProductionYear' as const, label: '发行年份' },
+                { value: 'SortName' as const, label: '片名' },
+              ],
+              change: (value) => update({ sort: value as Browse['sort'], ascending: value === 'SortName' }),
+            })}
             <button
               aria-label={ascending ? '切换降序' : '切换升序'}
               onClick={() => update({ ascending: !ascending })}
