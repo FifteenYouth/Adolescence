@@ -105,14 +105,16 @@ export class PlayerWindow {
     this.host = host
     this.hud = hud
     for (const win of [host, hud]) {
-      win.webContents.on('before-input-event', (event, input) => {
-        if (input.key !== 'ArrowLeft' && input.key !== 'ArrowRight') return
+      win.webContents.on('before-input-event', (_event, input) => {
+        const key = input.code === 'ArrowLeft' || input.code === 'ArrowRight' ? input.code : input.key
+        if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
         if (input.type === 'keyDown' && (input.control || input.alt || input.meta || input.shift)) return
         if (input.type !== 'keyDown' && input.type !== 'keyUp') return
-        event.preventDefault()
+        // Cancelling keyDown here also suppresses its matching keyUp in Chromium.
+        // Prevent the default slider action in the HUD's DOM handler instead.
         if (input.type === 'keyDown' && input.isAutoRepeat) return
-        this.wakeHud()
-        this.callbacks.onArrow(input.key, input.type === 'keyUp' ? 'up' : 'down')
+        // A tap wakes the controls through the seek event. Holding must stay unobtrusive.
+        this.callbacks.onArrow(key, input.type === 'keyUp' ? 'up' : 'down')
       })
       win.on('blur', () => this.callbacks.onArrow('', 'cancel'))
     }
@@ -128,6 +130,7 @@ export class PlayerWindow {
       this.wakeHud()
     })
     host.on('minimize', () => {
+      this.callbacks.onArrow('', 'cancel')
       this.clearHideTimer()
       this.stopPointerWatch()
       if (this.hud && !this.hud.isDestroyed()) this.hud.hide()

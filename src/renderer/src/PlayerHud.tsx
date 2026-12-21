@@ -17,6 +17,7 @@ import {
   Check,
   SkipBack,
   SkipForward,
+  FastForward,
   ListVideo,
   Layers,
   AudioLines,
@@ -78,6 +79,10 @@ export function PlayerHud() {
     document.documentElement.classList.add('player-hud-mode')
     const unsub = desktop.subscribe((next) => setPlayback(next))
     const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (!e.altKey && !e.metaKey && !e.shiftKey) e.preventDefault()
+        return
+      }
       if (!e.repeat) void desktop.playerWindow({ action: 'wake' })
       if (e.target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
       if (e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -151,7 +156,7 @@ export function PlayerHud() {
       }
       data-wait={wait}
       data-state={p.status}
-      data-controls={p.controlsHidden ? 'hidden' : 'visible'}
+      data-controls={p.controlsHidden || p.boosting ? 'hidden' : 'visible'}
       onMouseMove={() => void desktop.playerWindow({ action: 'wake' })}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
@@ -164,6 +169,12 @@ export function PlayerHud() {
       }}
     >
       <div className="hud-scrim" aria-hidden="true" />
+      {p.boosting && (
+        <div className="hud-boost" role="status" aria-label="临时二倍速">
+          <FastForward size={15} strokeWidth={1.5} fill="currentColor" aria-hidden="true" />
+          2×
+        </div>
+      )}
 
       <div
         className="hud-top"

@@ -59,6 +59,11 @@ export class Player {
       return
     }
     if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
+    if (phase === 'released') {
+      // Ignore a delayed native release if a new tap is already pending.
+      if (this.held?.key === key && this.held.speed !== undefined) this.releaseArrow()
+      return
+    }
     if (phase === 'up') {
       if (this.held?.key !== key) return
       const tap = this.held.speed === undefined
@@ -71,6 +76,8 @@ export class Player {
       if (!this.held || this.held.timer !== timer || this.state.status !== 'playing') return
       this.held.speed = this.state.speed
       this.control({ action: 'speed', value: 2 })
+      this.current?.watchArrow(key)
+      this.notify((this.state = { ...this.state, boosting: true }))
     }, 350)
     this.held = { key, timer }
   }
@@ -79,9 +86,14 @@ export class Player {
     if (!held) return
     this.held = undefined
     clearTimeout(held.timer)
-    if (held.speed !== undefined) this.control({ action: 'speed', value: held.speed })
+    if (held.speed !== undefined) {
+      this.current?.watchArrow('')
+      this.control({ action: 'speed', value: held.speed })
+      this.notify((this.state = { ...this.state, boosting: false }))
+    }
   }
   private current?: {
+    watchArrow: (key: string) => void
     lineup: Lineup
     append: (entry: QueueEntry) => void
     stop: () => void
@@ -573,6 +585,7 @@ export class Player {
     child.once('close', (code) => finish(code === 0 && loaded ? undefined : 'mpv 意外退出。'))
     this.current = {
       lineup,
+      watchArrow: (key) => send(['script-message-to', 'arrows', 'watch-arrow', key]),
       append: (entry) => {
         lineup.append(entry)
         update(lineup.snapshot)

@@ -77,6 +77,7 @@ export type Track = {
 }
 export type Playback = {
   controlsHidden?: boolean
+  boosting?: boolean
   videoReady?: boolean
   buffering?: boolean
   bufferPercent?: number
