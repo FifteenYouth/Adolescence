@@ -70,7 +70,12 @@ export type MetadataUpdate = {
   overview: string
   productionYear?: number
 }
-export type Identification = { name: string; year?: number; searchProviderName?: string; providerIds?: Record<string, string> }
+export type Identification = {
+  name: string
+  year?: number
+  searchProviderName?: string
+  providerIds?: Record<string, string>
+}
 export type RemoteImage = {
   url: string
   thumbnailUrl?: string
@@ -109,6 +114,27 @@ export type Track = {
   external?: boolean
   selected: boolean
 }
+export type Bookmark = {
+  id: string
+  itemKey: string
+  time: number
+  note: string
+  createdAt: string
+}
+export type CacheRange = { start: number; end: number }
+export type VideoEq = {
+  brightness: number
+  contrast: number
+  saturation: number
+  gamma: number
+}
+export type AspectMode = 'auto' | '16:9' | '4:3' | '21:9'
+export type FitMode = 'contain' | 'cover'
+export type RotateAngle = 0 | 90 | 180 | 270
+export type SleepTimerState = {
+  mode: 'off' | 'end-of-file' | 'minutes'
+  endsAt?: number
+}
 export type Playback = {
   segment?: Segment
   chapters?: { time: number; title: string }[]
@@ -130,7 +156,26 @@ export type Playback = {
   variant: number
   loadingText?: string
   cacheSeconds?: number
+  cacheRanges?: CacheRange[]
   droppedFrames?: number
+  delayedFrames?: number
+  hwdecCopy?: boolean
+  videoCodec?: string
+  audioCodec?: string
+  fps?: number
+  networkPressure?: 'good' | 'tight' | 'stalled'
+  audioDelay?: number
+  subDelay?: number
+  secondarySubId?: number
+  aspect?: AspectMode
+  fit?: FitMode
+  rotate?: RotateAngle
+  eq?: VideoEq
+  abLoop?: { a?: number; b?: number }
+  sleepTimer?: SleepTimerState
+  toast?: { id: number; text: string }
+  renderPreset?: string
+  volumeMax?: number
   videoBitrate?: number
   sourceBitrate?: number
   networkBitrate?: number
@@ -182,11 +227,28 @@ export type Controls =
   | { action: 'speed'; value: number }
   | { action: 'setAudio'; id: number }
   | { action: 'setSubtitle'; id: number }
+  | { action: 'setSecondarySubtitle'; id: number }
+  | { action: 'setAudioDelay'; value: number }
+  | { action: 'adjustAudioDelay'; delta: number }
+  | { action: 'setSubDelay'; value: number }
+  | { action: 'adjustSubDelay'; delta: number }
+  | { action: 'setAspect'; aspect: AspectMode }
+  | { action: 'setFit'; mode: FitMode }
+  | { action: 'rotate'; angle: RotateAngle }
+  | { action: 'setEq'; eq: Partial<VideoEq> }
+  | { action: 'resetEq' }
+  | { action: 'abLoop' }
+  | { action: 'screenshot'; withSub: boolean }
+  | { action: 'setSleepTimer'; mode: 'off' | 'end-of-file' | 'minutes'; minutes?: number }
+  | { action: 'loadSubtitle'; path: string }
+  | { action: 'hudLift'; active: boolean }
 export type PlayerWindowCommand =
   | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' }
   | { action: 'pin'; pinned: boolean }
   | { action: 'drag'; dx: number; dy: number }
-export type PlayInput = string | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)
+export type PlayInput =
+  | string
+  | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)
 export interface Desktop {
   preferences(): Promise<Preferences>
   savePreferences(input: Preferences): Promise<Preferences>
@@ -203,11 +265,20 @@ export interface Desktop {
   setPlayed(input: { id: string; played: boolean }): Promise<{ played: boolean }>
   setFavorite(input: { id: string; favorite: boolean }): Promise<void>
   updateMetadata(input: MetadataUpdate): Promise<void>
-  identify(input: { id: string; type: 'Movie' | 'Series'; name: string; year?: number }): Promise<Identification[]>
+  identify(input: {
+    id: string
+    type: 'Movie' | 'Series'
+    name: string
+    year?: number
+  }): Promise<Identification[]>
   applyIdentification(input: { id: string; result: Identification }): Promise<void>
   removeIdentification(id: string): Promise<void>
   searchImages(input: { id: string; type: 'Primary' | 'Backdrop' }): Promise<RemoteImage[]>
-  applyRemoteImage(input: { id: string; type: 'Primary' | 'Backdrop'; image: RemoteImage }): Promise<void>
+  applyRemoteImage(input: {
+    id: string
+    type: 'Primary' | 'Backdrop'
+    image: RemoteImage
+  }): Promise<void>
   selectImage(input: { id: string; type: 'Primary' | 'Backdrop' }): Promise<boolean>
   image(input: {
     server: string
@@ -215,6 +286,11 @@ export interface Desktop {
     type: string
     size?: 'card' | 'hero' | 'portrait'
   }): Promise<string>
+  bookmarks(itemKey: string): Promise<Bookmark[]>
+  addBookmark(input: { itemKey: string; time: number; note: string }): Promise<Bookmark>
+  deleteBookmark(id: string): Promise<void>
+  selectShader(): Promise<string | null>
+  selectSubtitleFile(): Promise<string | null>
   play(input: PlayInput): Promise<void>
   enqueue(id: string): Promise<void>
   queue(): Promise<string[]>

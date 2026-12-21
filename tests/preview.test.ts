@@ -1,6 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }))
+vi.mock('node:child_process', () => ({ execFile: execFileMock }))
+
 import { bifFrame, PreviewFrames } from '../src/main/player/preview'
 import { chapters, timelineChapters } from '../src/main/player/segments'
+
+beforeEach(() => {
+  execFileMock.mockReset()
+})
 
 function twoFrames() {
   const data = Buffer.alloc(94)
@@ -53,5 +61,55 @@ describe('seek previews', () => {
     expect(thumbnails).toHaveBeenCalledTimes(1)
     frames.dispose()
     expect(await frames.get(0)).toBe('')
+  })
+
+  it('skips thumbnails and fallback decode when remotePreview is off', async () => {
+    const thumbnails = vi.fn(async () => twoFrames())
+    const frames = new PreviewFrames(
+      'mpv.exe',
+      { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-1', thumbnails },
+      'off',
+    )
+    expect(await frames.get(5)).toBe('')
+    expect(thumbnails).not.toHaveBeenCalled()
+    expect(execFileMock).not.toHaveBeenCalled()
+    frames.dispose()
+  })
+
+  it('returns BIF frames and avoids fallback decode when remotePreview is bif-only', async () => {
+    const withBif = vi.fn(async () => twoFrames())
+    const hitFrames = new PreviewFrames(
+      'mpv.exe',
+      { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-1', thumbnails: withBif },
+      'bif-only',
+    )
+    expect(await hitFrames.get(5)).toBe('data:image/jpeg;base64,/9gC')
+    expect(withBif).toHaveBeenCalledTimes(1)
+    expect(execFileMock).not.toHaveBeenCalled()
+    hitFrames.dispose()
+
+    const noBif = vi.fn(async () => undefined)
+    const missFrames = new PreviewFrames(
+      'mpv.exe',
+      { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-2', thumbnails: noBif },
+      'bif-only',
+    )
+    expect(await missFrames.get(5)).toBe('')
+    expect(noBif).toHaveBeenCalledTimes(1)
+    expect(execFileMock).not.toHaveBeenCalled()
+    missFrames.dispose()
+  })
+
+  it('skips remote fallback decode when allowRemoteDecode is false', async () => {
+    const noBif = vi.fn(async () => undefined)
+    const frames = new PreviewFrames(
+      'mpv.exe',
+      { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-3', thumbnails: noBif },
+      'auto',
+    )
+    expect(await frames.get(5, false)).toBe('')
+    expect(noBif).toHaveBeenCalledTimes(1)
+    expect(execFileMock).not.toHaveBeenCalled()
+    frames.dispose()
   })
 })

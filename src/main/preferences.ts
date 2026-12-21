@@ -1,14 +1,43 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { z } from 'zod'
-import { defaults, fonts, colors, type Preferences } from '../shared/preferences'
+import {
+  cacheMBOptions,
+  cachePauseWaitOptions,
+  cacheSecondsOptions,
+  colors,
+  defaults,
+  fonts,
+  holdDelayOptions,
+  holdSpeedOptions,
+  hudHideDelayOptions,
+  hudOpacityOptions,
+  resumeRewindOptions,
+  seekStepOptions,
+  speedOptions,
+  subBgOpacityOptions,
+  subLineSpacingOptions,
+  subScaleOptions,
+  subShadowOptions,
+  volumeMaxOptions,
+  type Preferences,
+} from '../shared/preferences'
 import { UserError } from './utils'
+
+export type PlayerDirs = { shaderCacheDir?: string; diskCacheDir?: string; screenshotDir?: string }
 
 const mode = z.enum(['off', 'ask', 'auto'])
 const duration = z.int().min(0).max(600)
+const shaderPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .refine((v) => !/[\r\n\0]/.test(v) && /\.(glsl|hook)$/i.test(v))
+
 const schema = z.strictObject({
   autoplay: z.boolean(),
-  speed: z.literal([0.75, 1, 1.25, 1.5, 1.75, 2]),
-  hwdec: z.enum(['auto-safe', 'd3d11va', 'no']),
+  speed: z.literal([...speedOptions]),
+  hwdec: z.enum(['auto-safe', 'd3d11va', 'd3d11va-copy', 'no']),
   intro: mode,
   credits: mode,
   introSeconds: duration,
@@ -19,8 +48,59 @@ const schema = z.strictObject({
   outline: z.number().min(0).max(5).multipleOf(0.5),
   position: z.int().min(65).max(100),
   overrideAss: z.boolean(),
-  cacheMB: z.literal([64, 150, 256, 512, 1024]),
-  cacheSeconds: z.literal([15, 30, 60, 120, 300, 600]),
+  cacheMB: z.literal([...cacheMBOptions]),
+  cacheSeconds: z.literal([...cacheSecondsOptions]),
+
+  seekForwardSeconds: z.literal([...seekStepOptions]),
+  seekBackwardSeconds: z.literal([...seekStepOptions]),
+  holdDelayMs: z.literal([...holdDelayOptions]),
+  holdSpeed: z.literal([...holdSpeedOptions]),
+  singleClick: z.enum(['pause', 'toggle-hud', 'none']),
+  doubleClick: z.enum(['fullscreen', 'pause', 'none']),
+  wheelAction: z.enum(['volume', 'seek', 'speed', 'none']),
+  hudHideDelayMs: z.literal([...hudHideDelayOptions]),
+  rememberWindow: z.boolean(),
+  startWindowMode: z.enum(['last', 'window', 'fullscreen']),
+  minimizeBehavior: z.enum(['continue', 'pause', 'mini']),
+  resumeRewindSeconds: z.literal([...resumeRewindOptions]),
+  endAction: z.enum(['next', 'stop', 'close', 'loop']),
+  remotePreview: z.enum(['auto', 'bif-only', 'off']),
+
+  preferredAudioLang: z.enum(['', 'zho', 'eng', 'jpn']),
+  preferredSubLang: z.enum(['', 'off', 'zho', 'eng', 'jpn']),
+  rememberPerSeries: z.boolean(),
+  subShadow: z.literal([...subShadowOptions]),
+  subBgOpacity: z.literal([...subBgOpacityOptions]),
+  subLineSpacing: z.literal([...subLineSpacingOptions]),
+  subScale: z.literal([...subScaleOptions]),
+
+  cacheProfile: z.enum(['balanced', 'fast-start', 'high-bitrate', 'weak-network', 'custom']),
+  cacheOnDisk: z.boolean(),
+  cachePauseInitial: z.boolean(),
+  cachePauseWait: z.literal([...cachePauseWaitOptions]),
+  fastProbe: z.boolean(),
+  gpuShaderCache: z.boolean(),
+
+  gpuApi: z.enum(['auto', 'd3d11', 'vulkan']),
+  renderPreset: z.enum(['fast', 'balanced', 'high-quality']),
+  videoSync: z.enum(['audio', 'display-resample']),
+  interpolation: z.boolean(),
+  deband: z.boolean(),
+  hdrPassthrough: z.boolean(),
+  toneMapping: z.enum(['auto', 'bt.2446a', 'spline', 'st2094-40', 'hable']),
+  hdrComputePeak: z.boolean(),
+  audioExclusive: z.boolean(),
+  audioNormalize: z.enum(['off', 'normal', 'night']),
+  volumeMax: z.literal([...volumeMaxOptions]),
+
+  hudStyle: z.enum(['standard', 'minimal']),
+  hudOpacity: z.literal([...hudOpacityOptions]),
+  hideControlsOnPause: z.boolean(),
+  showTopTitle: z.boolean(),
+  liftSubtitlesWithHud: z.boolean(),
+
+  glslShaders: z.array(shaderPath).max(8),
+  scenePreset: z.enum(['default', 'cinema', 'anime', 'night']),
 })
 
 export class PreferenceStore {
@@ -34,7 +114,7 @@ export class PreferenceStore {
   }
   save(input: unknown) {
     const parsed = schema.safeParse(input)
-    if (!parsed.success) throw new UserError('请检查设置范围，片头和片尾时长应为 0 到 600 秒的整数。')
+    if (!parsed.success) throw new UserError('请检查设置范围，部分选项超出允许值。')
     try {
       writeFileSync(this.path + '.tmp', JSON.stringify(parsed.data, null, 2))
       renameSync(this.path + '.tmp', this.path)
@@ -47,6 +127,13 @@ export class PreferenceStore {
 }
 
 export function subtitleOptions(p: Preferences) {
+  const backColor =
+    p.subBgOpacity > 0
+      ? `#${Math.round((p.subBgOpacity / 100) * 255)
+          .toString(16)
+          .toUpperCase()
+          .padStart(2, '0')}000000`
+      : '#00000000'
   return {
     'sub-font': p.font,
     'sub-font-size': p.size,
@@ -54,15 +141,86 @@ export function subtitleOptions(p: Preferences) {
     'sub-outline-size': p.outline,
     'sub-pos': p.position,
     'sub-ass-override': p.overrideAss ? 'force' : 'no',
+    'sub-shadow-offset': p.subShadow,
+    'sub-spacing': p.subLineSpacing,
+    'sub-scale': p.subScale,
+    'sub-back-color': backColor,
   }
 }
-export function playerOptions(p: Preferences) {
-  return Object.entries({
+
+export function playerOptions(p: Preferences, dirs?: PlayerDirs) {
+  const options: Record<string, string | number> = {
     ...subtitleOptions(p),
     hwdec: p.hwdec,
     speed: p.speed,
     'cache-secs': p.cacheSeconds,
     'demuxer-max-bytes': p.cacheMB * 1024 * 1024,
     'demuxer-max-back-bytes': Math.floor(p.cacheMB / 3) * 1024 * 1024,
-  }).map(([name, value]) => '--' + name + '=' + value)
+    'volume-max': p.volumeMax,
+    'network-timeout': 15,
+  }
+
+  if (p.gpuShaderCache && dirs?.shaderCacheDir) {
+    options['gpu-shader-cache'] = 'yes'
+    options['gpu-shader-cache-dir'] = dirs.shaderCacheDir
+    options['icc-cache-dir'] = dirs.shaderCacheDir
+  }
+  if (p.cacheOnDisk && dirs?.diskCacheDir) {
+    options['cache-on-disk'] = 'yes'
+    options['demuxer-cache-dir'] = dirs.diskCacheDir
+  }
+  if (p.cachePauseInitial) {
+    options['cache-pause-initial'] = 'yes'
+    options['cache-pause-wait'] = p.cachePauseWait
+  }
+  if (p.fastProbe) {
+    options['demuxer-lavf-probesize'] = 4000000
+    options['demuxer-lavf-analyzeduration'] = 2
+  }
+  if (p.gpuApi !== 'auto') options['gpu-api'] = p.gpuApi
+
+  if (p.renderPreset === 'fast') {
+    options.profile = 'fast'
+  } else if (p.renderPreset === 'high-quality') {
+    options.scale = 'spline36'
+    options.cscale = 'spline36'
+    options.dscale = 'mitchell'
+    options['scale-antiring'] = 0.6
+    options['dither-depth'] = 'auto'
+  }
+  if (p.deband || p.renderPreset === 'high-quality') options.deband = 'yes'
+
+  if (p.videoSync === 'display-resample') {
+    options['video-sync'] = 'display-resample'
+    if (p.interpolation) {
+      options.interpolation = 'yes'
+      options.tscale = 'oversample'
+    }
+  }
+
+  if (p.hdrPassthrough) options['target-colorspace-hint'] = 'yes'
+  if (p.toneMapping !== 'auto') options['tone-mapping'] = p.toneMapping
+  if (!p.hdrComputePeak) options['hdr-compute-peak'] = 'no'
+  options['gamut-mapping-mode'] = 'perceptual'
+
+  if (p.audioExclusive) {
+    options['audio-exclusive'] = 'yes'
+  } else if (p.audioNormalize === 'normal') {
+    options.af = 'lavfi=[loudnorm=I=-16:TP=-1.5:LRA=11]'
+  } else if (p.audioNormalize === 'night') {
+    options.af =
+      'lavfi=[acompressor=threshold=-20dB:ratio=4:attack=5:release=150,loudnorm=I=-16:TP=-1.5:LRA=7]'
+  }
+
+  const validShaders = p.glslShaders.filter(
+    (v) => !/[\r\n\0]/.test(v) && /\.(glsl|hook)$/i.test(v) && existsSync(v),
+  )
+  if (validShaders.length > 0) options['glsl-shaders'] = validShaders.join(';')
+
+  if (dirs?.screenshotDir) {
+    options['screenshot-directory'] = dirs.screenshotDir
+    options['screenshot-format'] = 'png'
+  }
+
+  return Object.entries(options).map(([name, value]) => '--' + name + '=' + value)
 }

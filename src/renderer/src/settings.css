@@ -1,7 +1,7 @@
 .pref-dialog {
   margin: auto;
-  width: min(774px, 94vw);
-  height: min(575px, 93vh);
+  width: min(812px, 94vw);
+  height: min(610px, 93vh);
   max-height: none;
   overflow: hidden;
   border: 1px solid #ffffffb5;
@@ -33,7 +33,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 10px 26px;
+  padding: 2px 10px 22px;
   font:
     650 19px MiSans,
     sans-serif;
@@ -46,7 +46,7 @@
 .pref-nav button {
   justify-content: start;
   gap: 12px;
-  padding: 10px 14px;
+  padding: 9px 14px;
   border-radius: 12px;
   margin-bottom: 3px;
   font-weight: 500;
@@ -84,7 +84,7 @@
   justify-content: space-between;
 }
 .pref-panel header {
-  padding: 24px 28px 14px;
+  padding: 22px 28px 14px;
 }
 .pref-panel h1 {
   font:
@@ -106,13 +106,13 @@
   width: 16px;
 }
 .pref-content {
-  padding: 2px 28px 16px;
+  padding: 2px 28px 18px;
   overflow: auto;
   scrollbar-width: thin;
   min-width: 0;
 }
 .pref-content h2 {
-  margin: 20px 3px 8px;
+  margin: 18px 3px 8px;
   font-weight: 600;
   font-size: 13px;
   color: #626875;
@@ -135,12 +135,12 @@
   padding: 0 16px;
 }
 .pref-row {
-  min-height: 53px;
+  min-height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 10px 0;
+  padding: 9px 0;
 }
 .pref-row + .pref-row {
   border-top: 1px solid #17202f12;
@@ -153,10 +153,22 @@
 }
 .pref-row small {
   display: block;
-  margin-top: 3px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #6c7380;
+}
+.pref-inline-field {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex-shrink: 0;
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.pref-inline-field .pref-glass-choice button {
+  cursor: not-allowed;
 }
 .pref-choice {
   position: relative;
@@ -195,7 +207,6 @@
   width: 13px;
   height: 13px;
 }
-.pref-glass-choice .pref-+playback-default-speed-tool > button,
 .pref-glass-choice [class$='-tool'] > button {
   display: flex;
   width: 100%;
@@ -222,16 +233,25 @@
   flex-shrink: 0;
   gap: 5px;
 }
+.pref-action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .pref-action svg {
   width: 14px;
 }
 .pref-switch {
   width: 36px;
   height: 22px;
+  flex-shrink: 0;
   border-radius: 20px;
   background: #c6c9d0;
   justify-content: start;
   padding: 2px;
+}
+.pref-switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .pref-switch[aria-checked='true'] {
   background: #32bf5b;
@@ -275,6 +295,113 @@
   text-align: right;
   color: #1a2029;
 }
+.pref-scene-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.pref-scene-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  text-align: left;
+  background: #ffffffed;
+  box-shadow:
+    0 1px 4px #14182306,
+    inset 0 0 0 1px #20293612;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.pref-scene-card:hover {
+  background: #ffffff;
+  box-shadow:
+    0 2px 8px #1418230d,
+    inset 0 0 0 1px #20293622;
+}
+.pref-scene-card[aria-pressed='true'] {
+  background: linear-gradient(145deg, #fffaf4, #ffffff);
+  box-shadow:
+    0 2px 8px #ed790018,
+    inset 0 0 0 1.5px #ed7900b8;
+}
+.pref-scene-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pref-scene-head strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #1d2026;
+}
+.pref-scene-head svg {
+  width: 14px;
+  height: 14px;
+  color: #ed7900;
+  stroke-width: 2.5;
+  flex-shrink: 0;
+}
+.pref-scene-card small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #6c7380;
+}
+.pref-shader-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px;
+  border-top: 1px solid #17202f12;
+}
+.pref-shader-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
+  padding: 4px 2px;
+}
+.pref-shader-item + .pref-shader-item {
+  border-top: 1px dashed #17202f12;
+}
+.pref-shader-item span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    500 12.5px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  color: #303744;
+}
+.pref-shader-remove {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  color: #6a707b;
+}
+.pref-shader-remove:hover {
+  background: #ad341e14;
+  color: #ad341e;
+}
+.pref-shader-remove svg {
+  width: 14px;
+  height: 14px;
+}
+.pref-shader-empty {
+  border-top: 1px solid #17202f12;
+  padding: 11px 0 13px;
+  font-size: 12px;
+  color: #7c828f;
+}
 .pref-preview {
   position: relative;
   height: 105px;
@@ -287,14 +414,17 @@
 }
 .pref-preview span {
   position: absolute;
-  left: 0;
-  right: 0;
+  left: 50%;
+  transform: translateX(-50%);
   text-align: center;
   paint-order: stroke fill;
   white-space: nowrap;
 }
-.pref-preview + .pref-group .pref-row {
-  min-height: 43px;
+.pref-preview + h2 {
+  margin-top: 6px;
+}
+.pref-preview ~ .pref-group .pref-row {
+  min-height: 44px;
   padding: 6px 0;
 }
 .pref-colors,
@@ -331,7 +461,7 @@
   font-variant-numeric: tabular-nums;
 }
 .pref-hint {
-  margin: 24px 4px 0;
+  margin: 18px 4px 0;
   font-size: 12px;
   color: #656974;
   gap: 6px;
@@ -345,7 +475,7 @@
 }
 .pref-panel footer {
   border-top: 1px solid #0001;
-  padding: 16px 28px;
+  padding: 15px 28px;
   gap: 10px;
 }
 .pref-panel footer button {

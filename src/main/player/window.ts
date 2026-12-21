@@ -1,6 +1,10 @@
 import { app, BrowserWindow, screen, type WebFrameMain } from 'electron'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { defaults, type Preferences } from '../../shared/preferences'
 import type { Playback, PlayerWindowCommand } from '../../shared/types'
+
+type WindowState = { bounds?: Electron.Rectangle; maximized?: boolean }
 
 const HOST_HTML =
   'data:text/html;charset=utf-8,' +
@@ -13,6 +17,8 @@ export class PlayerWindow {
   private hud?: BrowserWindow
   private hideTimer?: NodeJS.Timeout
   private pointerTimer?: NodeJS.Timeout
+  private saveTimer?: NodeJS.Timeout
+  private savedState?: WindowState
   private controlsHidden = false
   private pinned = false
   private closed = false
@@ -28,8 +34,130 @@ export class PlayerWindow {
       onClose: () => void
       onArrow: (key: string, phase: string) => void
       onFullscreenChange: (fullscreen: boolean) => void
+      onPauseForMinimize?: () => void
+      onHudVisibilityChange?: (visible: boolean) => void
     },
-  ) {}
+    private preferences: Preferences = defaults,
+    private statePath?: string,
+  ) {
+    this.savedState = this.loadState()
+  }
+
+  configure(next: Preferences) {
+    this.preferences = next
+    if (!this.isOpen) return
+    if (this.shouldStayVisible()) {
+      this.wakeHud()
+    } else {
+      this.scheduleHide()
+    }
+  }
+
+  private loadState(): WindowState | undefined {
+    if (!this.statePath) return undefined
+    try {
+      const raw = JSON.parse(readFileSync(this.statePath, 'utf8')) as Partial<WindowState>
+      if (!raw || typeof raw !== 'object') return undefined
+      const out: WindowState = {}
+      if (
+        raw.bounds &&
+        typeof raw.bounds.x === 'number' &&
+        typeof raw.bounds.y === 'number' &&
+        typeof raw.bounds.width === 'number' &&
+        typeof raw.bounds.height === 'number' &&
+        Number.isFinite(raw.bounds.x) &&
+        Number.isFinite(raw.bounds.y) &&
+        Number.isFinite(raw.bounds.width) &&
+        Number.isFinite(raw.bounds.height) &&
+        raw.bounds.width >= 640 &&
+        raw.bounds.height >= 380
+      ) {
+        out.bounds = {
+          x: Math.round(raw.bounds.x),
+          y: Math.round(raw.bounds.y),
+          width: Math.round(raw.bounds.width),
+          height: Math.round(raw.bounds.height),
+        }
+      }
+      if (typeof raw.maximized === 'boolean') out.maximized = raw.maximized
+      return out
+    } catch {
+      return undefined
+    }
+  }
+
+  private writeState(state: WindowState) {
+    if (!this.statePath) return
+    try {
+      mkdirSync(dirname(this.statePath), { recursive: true })
+      const tmp = this.statePath + '.tmp'
+      writeFileSync(tmp, JSON.stringify(state), 'utf8')
+      renameSync(tmp, this.statePath)
+    } catch {
+      // Ignore persistence errors so window lifecycle is never blocked.
+    }
+  }
+
+  private captureState(): WindowState | undefined {
+    if (!this.host || this.host.isDestroyed() || this.host.isMinimized()) return undefined
+    if (this.fullscreen || this.miniRestore) return undefined
+    return {
+      bounds: this.host.getNormalBounds(),
+      maximized: this.host.isMaximized(),
+    }
+  }
+
+  private scheduleSaveState() {
+    if (!this.statePath || !this.preferences.rememberWindow) return
+    const next = this.captureState()
+    if (!next) return
+    this.savedState = next
+    if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = undefined
+      if (this.savedState && this.preferences.rememberWindow) this.writeState(this.savedState)
+    }, 300)
+  }
+
+  private clearSaveTimer() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer)
+      this.saveTimer = undefined
+    }
+  }
+
+  private resolveInitialBounds(saved?: Electron.Rectangle): Electron.Rectangle | undefined {
+    if (!this.preferences.rememberWindow || !saved) return undefined
+    const displays = screen.getAllDisplays()
+    const visible = displays.some(({ workArea }) => {
+      const ix = Math.max(
+        0,
+        Math.min(saved.x + saved.width, workArea.x + workArea.width) - Math.max(saved.x, workArea.x),
+      )
+      const iy = Math.max(
+        0,
+        Math.min(saved.y + saved.height, workArea.y + workArea.height) -
+          Math.max(saved.y, workArea.y),
+      )
+      return ix >= 100 && iy >= 80
+    })
+    if (visible) return saved
+    const primary = screen.getPrimaryDisplay().workArea
+    const width = Math.max(640, Math.min(1120, primary.width - 80))
+    const height = Math.max(380, Math.min(650, primary.height - 80))
+    return {
+      x: Math.round(primary.x + (primary.width - width) / 2),
+      y: Math.round(primary.y + (primary.height - height) / 2),
+      width,
+      height,
+    }
+  }
+
+  private setControlsHidden(hidden: boolean) {
+    if (this.controlsHidden === hidden) return
+    this.controlsHidden = hidden
+    this.callbacks.onHudVisibilityChange?.(!hidden)
+  }
 
   get isOpen() {
     return !!this.host && !this.host.isDestroyed() && !this.closed
@@ -64,9 +192,11 @@ export class PlayerWindow {
     this.miniRestore = undefined
     this.hudReady = false
 
+    const initialBounds = this.resolveInitialBounds(this.savedState?.bounds)
     const host = new BrowserWindow({
-      width: 1120,
-      height: 650,
+      width: initialBounds?.width ?? 1120,
+      height: initialBounds?.height ?? 650,
+      ...(initialBounds ? { x: initialBounds.x, y: initialBounds.y } : {}),
       minWidth: 640,
       minHeight: 380,
       frame: false,
@@ -123,10 +253,14 @@ export class PlayerWindow {
     }
 
     const sync = () => this.syncBounds()
-    host.on('move', sync)
-    host.on('resize', sync)
-    host.on('maximize', sync)
-    host.on('unmaximize', sync)
+    const syncAndSave = () => {
+      this.syncBounds()
+      this.scheduleSaveState()
+    }
+    host.on('move', syncAndSave)
+    host.on('resize', syncAndSave)
+    host.on('maximize', syncAndSave)
+    host.on('unmaximize', syncAndSave)
     host.on('focus', () => this.wakeHud())
     host.on('restore', () => {
       sync()
@@ -137,6 +271,9 @@ export class PlayerWindow {
       this.clearHideTimer()
       this.stopPointerWatch()
       if (this.hud && !this.hud.isDestroyed()) this.hud.hide()
+      if (this.preferences.minimizeBehavior === 'pause') {
+        this.callbacks.onPauseForMinimize?.()
+      }
     })
     host.on('enter-full-screen', sync)
     host.on('leave-full-screen', sync)
@@ -171,6 +308,15 @@ export class PlayerWindow {
 
     if (!this.closed && !host.isDestroyed()) {
       host.show()
+      if (this.preferences.startWindowMode === 'fullscreen') {
+        this.setFullScreen(true)
+      } else if (
+        this.preferences.rememberWindow &&
+        this.savedState?.maximized &&
+        this.preferences.startWindowMode === 'last'
+      ) {
+        host.maximize()
+      }
       this.syncBounds()
       this.wakeHud()
     }
@@ -199,10 +345,17 @@ export class PlayerWindow {
     })
   }
 
+  private canWatchPointer() {
+    return (
+      this.lastPlayback?.status === 'playing' ||
+      (this.lastPlayback?.status === 'paused' && this.preferences.hideControlsOnPause)
+    )
+  }
+
   // Fully transparent areas can pass pointer input to the mpv child HWND.
   // Check movement in window coordinates even when mpv sends no mouse-pos events.
   private watchPointer() {
-    if (this.pointerTimer || this.lastPlayback?.status !== 'playing') return
+    if (this.pointerTimer || !this.canWatchPointer()) return
     let previous = screen.getCursorScreenPoint()
     this.pointerTimer = setInterval(() => {
       const point = screen.getCursorScreenPoint()
@@ -223,11 +376,15 @@ export class PlayerWindow {
   }
 
   private shouldStayVisible() {
+    const p = this.lastPlayback
+    if (this.pinned || !p) return true
     return (
-      this.pinned ||
-      this.lastPlayback?.status !== 'playing' ||
-      this.lastPlayback.buffering ||
-      this.lastPlayback.seeking
+      !!p.buffering ||
+      !!p.seeking ||
+      p.status === 'idle' ||
+      p.status === 'loading' ||
+      p.status === 'failed' ||
+      (p.status === 'paused' && !this.preferences.hideControlsOnPause)
     )
   }
 
@@ -238,10 +395,10 @@ export class PlayerWindow {
       this.hideTimer = undefined
       if (!this.closed && !this.shouldStayVisible()) {
         // Keep the input window alive. Only its controls and scrim should disappear.
-        this.controlsHidden = true
+        this.setControlsHidden(true)
         this.sendPlayback()
       }
-    }, 2600)
+    }, this.preferences.hudHideDelayMs)
   }
 
   wakeHud() {
@@ -253,7 +410,7 @@ export class PlayerWindow {
       this.hud.showInactive()
     }
     if (this.controlsHidden) {
-      this.controlsHidden = false
+      this.setControlsHidden(false)
       this.sendPlayback()
     }
     this.watchPointer()
@@ -261,18 +418,30 @@ export class PlayerWindow {
   }
 
   broadcast(playback: Playback) {
+    const prev = this.lastPlayback
     const changed =
-      this.lastPlayback?.status !== playback.status ||
-      this.lastPlayback?.buffering !== playback.buffering ||
-      this.lastPlayback?.seeking !== playback.seeking ||
-      this.lastPlayback?.queueIndex !== playback.queueIndex
+      prev?.status !== playback.status ||
+      prev?.buffering !== playback.buffering ||
+      prev?.seeking !== playback.seeking ||
+      prev?.queueIndex !== playback.queueIndex ||
+      prev?.segment?.kind !== playback.segment?.kind ||
+      prev?.segment?.start !== playback.segment?.start ||
+      prev?.boosting !== playback.boosting ||
+      prev?.videoReady !== playback.videoReady ||
+      prev?.toast?.id !== playback.toast?.id ||
+      prev?.fullscreen !== playback.fullscreen ||
+      prev?.syncFailed !== playback.syncFailed
     this.lastPlayback = playback
     if (changed) {
-      if (playback.status !== 'playing') this.stopPointerWatch()
-      this.controlsHidden = false
+      if (!this.canWatchPointer()) this.stopPointerWatch()
+      this.setControlsHidden(false)
       this.wakeHud()
+      this.sendPlayback()
+      return
     }
-    this.sendPlayback()
+    if (!this.controlsHidden || this.shouldStayVisible()) {
+      this.sendPlayback()
+    }
   }
 
   focus() {
@@ -331,6 +500,10 @@ export class PlayerWindow {
     if (cmd.action === 'close') {
       this.callbacks.onClose()
     } else if (cmd.action === 'minimize') {
+      if (this.preferences.minimizeBehavior === 'mini') {
+        this.setMini(true)
+        return
+      }
       this.host.minimize()
     } else if (cmd.action === 'mini') {
       this.setMini(!this.miniRestore)
@@ -365,6 +538,12 @@ export class PlayerWindow {
 
   close() {
     if (this.closed) return
+    this.clearSaveTimer()
+    if (this.statePath && this.preferences.rememberWindow) {
+      const current = this.captureState()
+      if (current) this.savedState = current
+      if (this.savedState) this.writeState(this.savedState)
+    }
     this.closed = true
     this.fullscreen = false
     this.restoreBounds = undefined

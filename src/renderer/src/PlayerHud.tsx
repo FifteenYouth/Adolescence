@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   PictureInPicture2,
   Square,
@@ -22,15 +22,43 @@ import {
   ListVideo,
   Layers,
   AudioLines,
+  SlidersHorizontal,
+  Repeat,
+  Camera,
+  BookmarkPlus,
+  Trash2,
 } from 'lucide-react'
-import { idle, type Playback, type Track } from '../../shared/types'
+import {
+  idle,
+  type AspectMode,
+  type Bookmark,
+  type Playback,
+  type RotateAngle,
+  type Track,
+  type VideoEq,
+} from '../../shared/types'
+import { defaults, speedOptions, type Preferences } from '../../shared/preferences'
 
 import { useTimeline } from './useTimeline'
 import { clock, SeekBar } from './SeekBar'
 import { ConnectionNotice } from './ConnectionNotice'
+import { PlayerContextMenu } from './PlayerContextMenu'
 
 const desktop = window.desktop
-const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
+const SPEEDS = [...speedOptions]
+const ASPECTS: { value: AspectMode; label: string }[] = [
+  { value: 'auto', label: '自动' },
+  { value: '16:9', label: '16:9' },
+  { value: '4:3', label: '4:3' },
+  { value: '21:9', label: '21:9' },
+]
+const EQ_FIELDS: { key: keyof VideoEq; label: string }[] = [
+  { key: 'brightness', label: '亮度' },
+  { key: 'contrast', label: '对比度' },
+  { key: 'saturation', label: '饱和度' },
+  { key: 'gamma', label: 'Gamma' },
+]
+const SUB_EXT_RE = /\.(srt|ass|ssa|vtt|sup|sub)$/i
 
 function mbps(bits: number) {
   return (bits / 1e6).toFixed(bits < 1e6 ? 2 : 1) + ' Mbps'
@@ -42,12 +70,79 @@ function trackLabel(t: Track, index: number) {
   return extras.length ? `${base} (${extras.join(' · ')})` : base
 }
 
+function formatDelayMs(seconds = 0) {
+  const ms = Math.round(seconds * 1000)
+  return ms === 0 ? '0ms' : `${ms > 0 ? '+' : ''}${ms}ms`
+}
+
+function pressureLabel(pressure: NonNullable<Playback['networkPressure']>) {
+  if (pressure === 'good') return '流畅'
+  if (pressure === 'tight') return '偏紧'
+  return '缓冲中'
+}
+
 export function PlayerHud() {
   const [p, setPlayback] = useState<Playback>(idle)
+  const [prefs, setPrefs] = useState<Preferences>(defaults)
   const { slider, position: current, dragging } = useTimeline(p)
-  const [menu, setMenu] = useState<'audio' | 'sub' | 'speed' | 'queue' | 'variant' | null>(null)
+  const [menu, setMenu] = useState<'audio' | 'sub' | 'speed' | 'queue' | 'variant' | 'tools' | null>(
+    null,
+  )
+  const [toolsTab, setToolsTab] = useState<'video' | 'tracks' | 'tools'>('video')
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const [entries, setEntries] = useState<string[]>([])
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
+  const [bookmarkNote, setBookmarkNote] = useState('')
+  const [toastText, setToastText] = useState<string | null>(null)
+  const [showStats, setShowStats] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [manualPin, setManualPin] = useState(false)
   const nowPlaying = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
+  const suppressClick = useRef(false)
+  const lastLiftRef = useRef<boolean | null>(null)
+  const lastToastIdRef = useRef<number | null>(null)
+
+  const itemKey = p.itemId || p.title || 'local'
+
+  const loadPrefs = useCallback(() => {
+    void desktop
+      .preferences()
+      .then((next) => {
+        if (next) setPrefs(next)
+      })
+      .catch(() => {})
+  }, [])
+
+  const loadBookmarks = useCallback(() => {
+    void desktop
+      .bookmarks(itemKey)
+      .then((list) => {
+        setBookmarks(Array.isArray(list) ? list : [])
+      })
+      .catch(() => {
+        setBookmarks([])
+      })
+  }, [itemKey])
+
+  useEffect(() => {
+    loadPrefs()
+    window.addEventListener('focus', loadPrefs)
+    return () => window.removeEventListener('focus', loadPrefs)
+  }, [loadPrefs])
+
+  useEffect(() => {
+    if (p.status === 'loading') loadPrefs()
+  }, [p.status, loadPrefs])
+
+  useEffect(() => {
+    loadBookmarks()
+  }, [loadBookmarks])
+
+  useEffect(() => {
+    if (menu === 'tools') loadBookmarks()
+  }, [menu, loadBookmarks])
+
   useEffect(() => {
     if (menu !== 'queue') return
     let disposed = false
@@ -63,27 +158,64 @@ export function PlayerHud() {
       disposed = true
     }
   }, [menu, p.queueRevision, p.queueSize])
+
   useEffect(() => {
     if (menu === 'queue') nowPlaying.current?.scrollIntoView({ block: 'nearest' })
   }, [menu, entries, p.queueIndex])
+
   useEffect(() => {
     setMenu(null)
+    setContextMenu(null)
   }, [p.queueIndex, p.itemId])
-  const [showStats, setShowStats] = useState(false)
-  const [hovered, setHovered] = useState(false)
-  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
-  const suppressClick = useRef(false)
+
+  useEffect(() => {
+    if (!p.toast) return
+    if (p.toast.id === lastToastIdRef.current) return
+    lastToastIdRef.current = p.toast.id
+    setToastText(p.toast.text)
+    const timer = setTimeout(() => {
+      setToastText((curr) => (curr === p.toast?.text ? null : curr))
+    }, 2200)
+    return () => clearTimeout(timer)
+  }, [p.toast])
+
+  const hudActive = !p.controlsHidden && !p.boosting
+  useEffect(() => {
+    if (prefs.liftSubtitlesWithHud) {
+      if (lastLiftRef.current !== hudActive) {
+        lastLiftRef.current = hudActive
+        void desktop.control({ action: 'hudLift', active: hudActive }).catch(() => {})
+      }
+    } else if (lastLiftRef.current) {
+      lastLiftRef.current = false
+      void desktop.control({ action: 'hudLift', active: false }).catch(() => {})
+    }
+  }, [hudActive, prefs.liftSubtitlesWithHud])
 
   useEffect(() => {
     document.documentElement.classList.add('player-hud-mode')
     const unsub = desktop.subscribe((next) => setPlayback(next))
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target
+      const isTextInput =
+        target instanceof HTMLInputElement &&
+        target.type !== 'range' &&
+        target.type !== 'checkbox' &&
+        target.type !== 'radio'
+      if (isTextInput) {
+        if (e.key === 'Escape') {
+          setMenu(null)
+          setContextMenu(null)
+          target.blur()
+        }
+        return
+      }
       if (!e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         if (!e.altKey && !e.metaKey && !e.shiftKey) e.preventDefault()
         return
       }
       if (!e.repeat) void desktop.playerWindow({ action: 'wake' })
-      if (e.target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
+      if (target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
       if (e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         e.preventDefault()
         if (!e.repeat) void desktop.control({ action: e.key === 'ArrowRight' ? 'next' : 'previous' })
@@ -95,7 +227,8 @@ export function PlayerHud() {
       } else if (e.key === 'i' || e.key === 'I') {
         setShowStats((v) => !v)
       } else if (e.key === 'Escape') {
-        if (menu) setMenu(null)
+        if (contextMenu) setContextMenu(null)
+        else if (menu) setMenu(null)
         else if (p.fullscreen) void desktop.playerWindow({ action: 'fullscreen' })
       }
     }
@@ -105,20 +238,30 @@ export function PlayerHud() {
       unsub()
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, p.fullscreen])
+  }, [menu, contextMenu, p.fullscreen])
 
   useEffect(() => {
-    const pinned = hovered || menu !== null || showStats || dragging
+    const pinned = hovered || menu !== null || contextMenu !== null || showStats || dragging || manualPin
     void desktop.playerWindow({ action: 'pin', pinned })
-  }, [hovered, menu, showStats, dragging])
+  }, [hovered, menu, contextMenu, showStats, dragging, manualPin])
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
   const duration = p.duration || 0
-  const volPct = p.mute ? 0 : Math.min(100, Math.max(0, p.volume))
+  const volMax = p.volumeMax ?? prefs.volumeMax ?? 100
+  const volDisplay = p.mute ? 0 : Math.min(volMax, Math.max(0, p.volume))
+  const volFillPct = volMax > 0 ? (volDisplay / volMax) * 100 : 0
   const paused = p.status === 'paused'
   const opening = p.status === 'loading' || p.status === 'idle'
   const decoder = opening ? undefined : p.decoder && p.decoder !== 'no' ? '硬解' : '软解'
+  const decoderDetail = opening
+    ? '初始化中'
+    : !p.decoder || p.decoder === 'no'
+      ? '软解'
+      : `${p.decoder} ${p.hwdecCopy ? '回拷' : '零拷贝'}`
+  const codecLine = [p.videoCodec, p.fps ? p.fps.toFixed(2) + ' fps' : undefined]
+    .filter(Boolean)
+    .join(' · ')
   const actual = !p.remote
     ? '本地文件'
     : p.cacheIdle && !p.buffering
@@ -132,12 +275,47 @@ export function PlayerHud() {
   const label = opening ? p.loadingText || '正在加载视频' : p.buffering ? '正在缓冲' : '正在跳转'
   const percentage = p.buffering ? p.bufferPercent : undefined
 
+  const handleLoadSub = useCallback(() => {
+    void desktop
+      .selectSubtitleFile()
+      .then((subPath) => {
+        if (subPath) void desktop.control({ action: 'loadSubtitle', path: subPath })
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleAddBookmark = useCallback(
+    (note = '') => {
+      const time = Math.max(0, p.time || 0)
+      void desktop
+        .addBookmark({ itemKey, time, note: note.trim() })
+        .then(() => {
+          setBookmarkNote('')
+          loadBookmarks()
+        })
+        .catch(() => {})
+    },
+    [itemKey, p.time, loadBookmarks],
+  )
+
+  const handleDeleteBookmark = useCallback(
+    (id: string) => {
+      void desktop
+        .deleteBookmark(id)
+        .then(() => loadBookmarks())
+        .catch(() => {})
+    },
+    [loadBookmarks],
+  )
+
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!e.isPrimary || e.button !== 0) return
     suppressClick.current = false
     if (
       p.fullscreen ||
-      (e.target as Element).closest('button,input,.hud-dock,.hud-stats,.network-notice,.hud-skip')
+      (e.target as Element).closest(
+        'button,input,select,.hud-dock,.hud-menu,.hud-context,.hud-stats,.network-notice,.hud-skip',
+      )
     )
       return
     suppressClick.current = e.target !== e.currentTarget
@@ -163,11 +341,71 @@ export function PlayerHud() {
     }
   }
 
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY === 0) return
+    if (
+      (e.target as Element).closest(
+        '.hud-menu,.hud-context,.hud-stats,.network-notice,.hud-skip',
+      )
+    )
+      return
+    const action = prefs.wheelAction ?? 'volume'
+    if (action === 'none') return
+    void desktop.playerWindow({ action: 'wake' })
+    const dir = e.deltaY < 0 ? 1 : -1
+    if (action === 'volume') {
+      const next = Math.max(0, Math.min(volMax, Math.round(p.volume + dir * 5)))
+      void desktop.control({ action: 'volume', value: next })
+    } else if (action === 'seek') {
+      void desktop.control({ action: 'seekBy', delta: dir * 5 })
+    } else if (action === 'speed') {
+      let idx = SPEEDS.findIndex((s) => Math.abs(s - p.speed) < 0.01)
+      if (idx === -1) idx = SPEEDS.indexOf(1)
+      const nextIdx = Math.max(0, Math.min(SPEEDS.length - 1, idx + dir))
+      if (nextIdx !== idx) void desktop.control({ action: 'speed', value: SPEEDS[nextIdx] })
+    }
+  }
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const files = Array.from(e.dataTransfer.files)
+    const subFile = files.find((f) => SUB_EXT_RE.test(f.name))
+    if (!subFile) return
+    const filePath = (subFile as File & { path?: string }).path
+    if (typeof filePath === 'string' && filePath.trim()) {
+      void desktop.control({ action: 'loadSubtitle', path: filePath })
+    }
+  }
+
+  const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
+    e.preventDefault()
+    setMenu(null)
+    setContextMenu({ x: e.clientX, y: e.clientY })
+  }
+
+  const hudAlpha = Math.max(0.1, Math.min(1, (prefs.hudOpacity ?? 66) / 100))
+  const aspect = p.aspect ?? 'auto'
+  const fit = p.fit ?? 'contain'
+  const rotate = p.rotate ?? 0
+  const eq = p.eq ?? { brightness: 0, contrast: 0, saturation: 0, gamma: 0 }
+  const sleepMode = p.sleepTimer?.mode ?? 'off'
+  const abState =
+    p.abLoop?.a != null && p.abLoop?.b != null
+      ? `${clock(p.abLoop.a)} – ${clock(p.abLoop.b)}（点击清除）`
+      : p.abLoop?.a != null
+        ? `A: ${clock(p.abLoop.a)}（点击设定 B）`
+        : '未设置（点击设定 A）'
+
   return (
     <div
       className={
-        'hud-root' + (opening || !p.videoReady ? ' hud-black' : '') + (opening ? ' hud-loading' : '')
+        'hud-root' +
+        (opening || !p.videoReady ? ' hud-black' : '') +
+        (opening ? ' hud-loading' : '') +
+        (prefs.hudStyle === 'minimal' ? ' hud-minimal' : '')
       }
+      style={{ ['--hud-alpha' as string]: String(hudAlpha) } as CSSProperties}
       data-wait={wait}
       data-state={p.status}
       data-controls={p.controlsHidden || p.boosting ? 'hidden' : 'visible'}
@@ -177,19 +415,37 @@ export function PlayerHud() {
       onPointerCancel={endDrag}
       onLostPointerCapture={endDrag}
       onMouseMove={() => void desktop.playerWindow({ action: 'wake' })}
+      onWheel={handleWheel}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={handleDrop}
+      onContextMenu={handleContextMenu}
       onClick={(e) => {
         if (e.target === e.currentTarget && !suppressClick.current) {
-          if (menu) setMenu(null)
-          else void desktop.control({ action: 'pause' })
+          if (contextMenu) setContextMenu(null)
+          else if (menu) setMenu(null)
+          else if (prefs.singleClick === 'pause') void desktop.control({ action: 'pause' })
+          else if (prefs.singleClick === 'toggle-hud') {
+            if (p.controlsHidden) void desktop.playerWindow({ action: 'wake' })
+            else setManualPin((v) => !v)
+          }
         }
       }}
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget && !suppressClick.current)
-          void desktop.playerWindow({ action: 'fullscreen' })
+        if (e.target === e.currentTarget && !suppressClick.current) {
+          if (prefs.doubleClick === 'fullscreen') void desktop.playerWindow({ action: 'fullscreen' })
+          else if (prefs.doubleClick === 'pause') void desktop.control({ action: 'pause' })
+        }
       }}
     >
       <div className="hud-scrim" aria-hidden="true" />
       {p.remote && <ConnectionNotice urgent={!!(wait || p.syncFailed)} />}
+      {toastText && (
+        <div className="hud-toast" role="status" aria-live="polite">
+          {toastText}
+        </div>
+      )}
       {p.segment && !wait && !p.boosting && !menu && !showStats && (
         <div className="hud-skip">
           <button onClick={() => desktop.control({ action: 'skipSegment' })}>
@@ -239,14 +495,16 @@ export function PlayerHud() {
             <Maximize />
           </button>
         </div>
-        <div className="hud-title">
-          <strong className="truncate">{p.title || 'Adolescence'}</strong>
-          <small className="truncate">
-            {[p.subTitle, p.syncFailed ? '进度未同步' : undefined, decoder, p.videoSize, p.subtitle]
-              .filter(Boolean)
-              .join(' · ')}
-          </small>
-        </div>
+        {prefs.showTopTitle !== false && (
+          <div className="hud-title">
+            <strong className="truncate">{p.title || 'Adolescence'}</strong>
+            <small className="truncate">
+              {[p.subTitle, p.syncFailed ? '进度未同步' : undefined, decoder, p.videoSize, p.subtitle]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+          </div>
+        )}
         <div className="hud-tools">
           {p.variants.length > 1 && (
             <button
@@ -293,11 +551,19 @@ export function PlayerHud() {
         >
           <div>
             <span>解码方式</span>
-            <b>{decoder ?? '初始化中'}</b>
+            <b>{decoderDetail}</b>
           </div>
           <div>
             <span>分辨率</span>
             <b>{p.videoSize || '—'}</b>
+          </div>
+          <div>
+            <span>视频编码</span>
+            <b>{codecLine || '—'}</b>
+          </div>
+          <div>
+            <span>渲染预设</span>
+            <b>{p.renderPreset || '—'}</b>
           </div>
           <div>
             <span>播放速度</span>
@@ -322,9 +588,17 @@ export function PlayerHud() {
             <b>{p.cacheSeconds != null ? p.cacheSeconds.toFixed(1) + ' 秒' : '—'}</b>
           </div>
           <div>
-            <span>掉帧</span>
-            <b>{p.droppedFrames ?? '—'}</b>
+            <span>掉帧 / 延迟帧</span>
+            <b>
+              {p.droppedFrames ?? '—'} / {p.delayedFrames ?? '—'}
+            </b>
           </div>
+          {p.remote && p.networkPressure && (
+            <div>
+              <span>网络压力</span>
+              <b>{pressureLabel(p.networkPressure)}</b>
+            </div>
+          )}
           <div>
             <span>当前字幕</span>
             <b>{p.subtitle || '无'}</b>
@@ -362,7 +636,14 @@ export function PlayerHud() {
         onMouseLeave={() => setHovered(false)}
       >
         {menu && (
-          <div className={'hud-menu ' + (menu === 'queue' ? 'hud-queue' : '')} role="menu">
+          <div
+            className={
+              'hud-menu ' +
+              (menu === 'queue' ? 'hud-queue' : menu === 'tools' ? 'hud-tools-menu' : '')
+            }
+            role={menu === 'tools' ? 'dialog' : 'menu'}
+            aria-label={menu === 'tools' ? '画面与工具' : undefined}
+          >
             {menu === 'queue' && (
               <>
                 <div className="queue-head">
@@ -425,7 +706,7 @@ export function PlayerHud() {
             {menu === 'variant' && (
               <>
                 <h3>播放版本</h3>
-                {p.variants.map((label, index) => (
+                {p.variants.map((variantLabel, index) => (
                   <button
                     key={index}
                     role="menuitem"
@@ -436,7 +717,7 @@ export function PlayerHud() {
                       setMenu(null)
                     }}
                   >
-                    {label}
+                    {variantLabel}
                     {index === p.variant && <Check />}
                   </button>
                 ))}
@@ -514,6 +795,322 @@ export function PlayerHud() {
                 ))}
               </>
             )}
+            {menu === 'tools' && (
+              <>
+                <div className="hud-tools-tabs" role="tablist" aria-label="画面与工具标签">
+                  <button
+                    role="tab"
+                    aria-selected={toolsTab === 'video'}
+                    className={toolsTab === 'video' ? 'active' : ''}
+                    onClick={() => setToolsTab('video')}
+                  >
+                    画面
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={toolsTab === 'tracks'}
+                    className={toolsTab === 'tracks' ? 'active' : ''}
+                    onClick={() => setToolsTab('tracks')}
+                  >
+                    轨道
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected={toolsTab === 'tools'}
+                    className={toolsTab === 'tools' ? 'active' : ''}
+                    onClick={() => setToolsTab('tools')}
+                  >
+                    工具
+                  </button>
+                </div>
+
+                {toolsTab === 'video' && (
+                  <div className="hud-tools-body">
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">画面比例</span>
+                      <div className="hud-tools-pills">
+                        {ASPECTS.map((item) => (
+                          <button
+                            key={item.value}
+                            className={aspect === item.value ? 'active' : ''}
+                            onClick={() =>
+                              void desktop.control({ action: 'setAspect', aspect: item.value })
+                            }
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">缩放与旋转</span>
+                      <div className="hud-tools-pills">
+                        <button
+                          className={fit === 'contain' ? 'active' : ''}
+                          onClick={() =>
+                            void desktop.control({ action: 'setFit', mode: 'contain' })
+                          }
+                        >
+                          适应
+                        </button>
+                        <button
+                          className={fit === 'cover' ? 'active' : ''}
+                          onClick={() => void desktop.control({ action: 'setFit', mode: 'cover' })}
+                        >
+                          填充
+                        </button>
+                        <button
+                          onClick={() =>
+                            void desktop.control({
+                              action: 'rotate',
+                              angle: (((rotate + 90) % 360) as RotateAngle),
+                            })
+                          }
+                        >
+                          旋转 90°{rotate ? ` (${rotate}°)` : ''}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <div className="hud-tools-head-row">
+                        <span className="hud-tools-label">画面调色</span>
+                        <button
+                          className="hud-tools-link"
+                          onClick={() => void desktop.control({ action: 'resetEq' })}
+                        >
+                          一键还原
+                        </button>
+                      </div>
+                      <div className="hud-eq-list">
+                        {EQ_FIELDS.map((field) => {
+                          const value = eq[field.key] ?? 0
+                          const pct = ((value + 50) / 100) * 100
+                          return (
+                            <label key={field.key} className="hud-eq-row">
+                              <span>{field.label}</span>
+                              <input
+                                type="range"
+                                className="hud-slider"
+                                aria-label={field.label}
+                                min={-50}
+                                max={50}
+                                value={value}
+                                style={{ ['--fill' as string]: `${pct}%` }}
+                                onChange={(e) =>
+                                  void desktop.control({
+                                    action: 'setEq',
+                                    eq: { [field.key]: +e.target.value },
+                                  })
+                                }
+                              />
+                              <b>{value > 0 ? `+${value}` : value}</b>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {toolsTab === 'tracks' && (
+                  <div className="hud-tools-body">
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">音频延迟</span>
+                      <div className="hud-delay-row">
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'adjustAudioDelay', delta: -0.05 })
+                          }
+                        >
+                          -50ms
+                        </button>
+                        <b>{formatDelayMs(p.audioDelay)}</b>
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'adjustAudioDelay', delta: 0.05 })
+                          }
+                        >
+                          +50ms
+                        </button>
+                        <button
+                          onClick={() => void desktop.control({ action: 'setAudioDelay', value: 0 })}
+                        >
+                          归零
+                        </button>
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">字幕延迟</span>
+                      <div className="hud-delay-row">
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'adjustSubDelay', delta: -0.05 })
+                          }
+                        >
+                          -50ms
+                        </button>
+                        <b>{formatDelayMs(p.subDelay)}</b>
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'adjustSubDelay', delta: 0.05 })
+                          }
+                        >
+                          +50ms
+                        </button>
+                        <button
+                          onClick={() => void desktop.control({ action: 'setSubDelay', value: 0 })}
+                        >
+                          归零
+                        </button>
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">副字幕轨道</span>
+                      <select
+                        className="hud-tools-select"
+                        aria-label="副字幕轨道"
+                        value={p.secondarySubId ?? 0}
+                        onChange={(e) =>
+                          void desktop.control({
+                            action: 'setSecondarySubtitle',
+                            id: +e.target.value,
+                          })
+                        }
+                      >
+                        <option value={0}>关闭</option>
+                        {subTracks.map((t, i) => (
+                          <option key={t.id} value={t.id}>
+                            {trackLabel(t, i)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <button className="hud-tools-action" onClick={handleLoadSub}>
+                      <Captions size={15} />
+                      <span>加载本地字幕</span>
+                    </button>
+                  </div>
+                )}
+
+                {toolsTab === 'tools' && (
+                  <div className="hud-tools-body">
+                    <div className="hud-tools-section">
+                      <button
+                        className={'hud-tools-action ' + (p.abLoop?.a != null ? 'active' : '')}
+                        onClick={() => void desktop.control({ action: 'abLoop' })}
+                      >
+                        <Repeat size={15} />
+                        <span>A-B 循环：{abState}</span>
+                      </button>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">截图</span>
+                      <div className="hud-tools-pills">
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'screenshot', withSub: true })
+                          }
+                        >
+                          <Camera size={14} />
+                          <span>含字幕</span>
+                        </button>
+                        <button
+                          onClick={() =>
+                            void desktop.control({ action: 'screenshot', withSub: false })
+                          }
+                        >
+                          <Camera size={14} />
+                          <span>原画</span>
+                        </button>
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">定时停止</span>
+                      <div className="hud-tools-pills">
+                        <button
+                          className={sleepMode === 'off' ? 'active' : ''}
+                          onClick={() =>
+                            void desktop.control({ action: 'setSleepTimer', mode: 'off' })
+                          }
+                        >
+                          关闭
+                        </button>
+                        <button
+                          className={sleepMode === 'end-of-file' ? 'active' : ''}
+                          onClick={() =>
+                            void desktop.control({ action: 'setSleepTimer', mode: 'end-of-file' })
+                          }
+                        >
+                          本集结束
+                        </button>
+                        {[15, 30, 60].map((minutes) => (
+                          <button
+                            key={minutes}
+                            className={sleepMode === 'minutes' ? 'active' : ''}
+                            onClick={() =>
+                              void desktop.control({
+                                action: 'setSleepTimer',
+                                mode: 'minutes',
+                                minutes,
+                              })
+                            }
+                          >
+                            {minutes} 分
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="hud-tools-section">
+                      <span className="hud-tools-label">时间书签</span>
+                      <form
+                        className="hud-bookmark-form"
+                        onSubmit={(e) => {
+                          e.preventDefault()
+                          handleAddBookmark(bookmarkNote)
+                        }}
+                      >
+                        <input
+                          type="text"
+                          placeholder={`备注 (${clock(p.time)})`}
+                          value={bookmarkNote}
+                          onChange={(e) => setBookmarkNote(e.target.value)}
+                        />
+                        <button type="submit">
+                          <BookmarkPlus size={14} />
+                          <span>添加书签</span>
+                        </button>
+                      </form>
+                      <div className="hud-bookmark-list">
+                        {bookmarks.length === 0 ? (
+                          <p className="hud-menu-empty">暂无书签</p>
+                        ) : (
+                          bookmarks.map((b) => (
+                            <div className="hud-bookmark-row" key={b.id}>
+                              <button
+                                onClick={() =>
+                                  void desktop.control({ action: 'seek', time: b.time })
+                                }
+                              >
+                                <time>{clock(b.time)}</time>
+                                <span className="truncate">{b.note || '书签'}</span>
+                              </button>
+                              <button
+                                className="hud-bookmark-del"
+                                aria-label={`删除书签 ${clock(b.time)}`}
+                                title="删除书签"
+                                onClick={() => handleDeleteBookmark(b.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 
@@ -538,9 +1135,9 @@ export function PlayerHud() {
               type="range"
               aria-label="音量"
               min={0}
-              max={100}
-              value={volPct}
-              style={{ ['--fill' as string]: `${volPct}%` }}
+              max={volMax}
+              value={volDisplay}
+              style={{ ['--fill' as string]: `${volFillPct}%` }}
               onChange={(e) => void desktop.control({ action: 'volume', value: +e.target.value })}
             />
           </div>
@@ -624,11 +1221,32 @@ export function PlayerHud() {
             >
               <Captions />
             </button>
+            <button
+              className={menu === 'tools' ? 'active' : ''}
+              aria-label="画面与工具"
+              title="画面与工具"
+              aria-expanded={menu === 'tools'}
+              onClick={() => setMenu(menu === 'tools' ? null : 'tools')}
+            >
+              <SlidersHorizontal />
+            </button>
           </div>
         </div>
 
-        <SeekBar p={p} current={current} slider={slider} menuOpen={!!menu} />
+        <SeekBar p={p} current={current} slider={slider} menuOpen={!!menu} bookmarks={bookmarks} />
       </div>
+
+      {contextMenu && (
+        <PlayerContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          p={p}
+          onClose={() => setContextMenu(null)}
+          onAddBookmark={() => handleAddBookmark('')}
+          onLoadSub={handleLoadSub}
+          onToggleStats={() => setShowStats((v) => !v)}
+        />
+      )}
     </div>
   )
 }

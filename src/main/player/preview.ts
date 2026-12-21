@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
+import type { RemotePreviewMode } from '../../shared/preferences'
 import type { MediaSource } from './queue'
 
 function jpeg(data: Buffer) {
@@ -91,7 +92,15 @@ export class PreviewFrames {
   constructor(
     private exe: string,
     private source: MediaSource,
+    private mode: RemotePreviewMode = 'auto',
   ) {}
+
+  configure(mode: RemotePreviewMode) {
+    this.mode = mode
+    if (mode === 'off' && this.source.itemId) {
+      this.pending?.abort()
+    }
+  }
 
   dispose() {
     this.session.abort()
@@ -99,9 +108,11 @@ export class PreviewFrames {
     this.cache.clear()
   }
 
-  async get(time: number | null) {
+  async get(time: number | null, allowRemoteDecode = true) {
     this.pending?.abort()
     if (time === null || this.session.signal.aborted) return ''
+    const isRemote = !!this.source.itemId
+    if (isRemote && this.mode === 'off') return ''
     const key = Math.floor(time)
     const hit = this.cache.get(key)
     if (hit) return hit
@@ -115,8 +126,9 @@ export class PreviewFrames {
       if (data) frame = bifFrame(data, time)
     }
     if (!frame) {
+      if (isRemote && (this.mode === 'bif-only' || !allowRemoteDecode)) return ''
       // Only start a decoder once the pointer settles. Index hits stay immediate.
-      await delay(this.source.itemId ? 160 : 85, undefined, { signal: pending.signal }).catch(
+      await delay(isRemote ? 160 : 85, undefined, { signal: pending.signal }).catch(
         () => {},
       )
       if (pending.signal.aborted) return ''

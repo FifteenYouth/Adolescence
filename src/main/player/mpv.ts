@@ -1,16 +1,28 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createConnection, type Socket } from 'node:net'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
-import { type Playback, type Controls, type Track, idle } from '../../shared/types'
+import { existsSync, readdirSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
+import {
+  type AspectMode,
+  type FitMode,
+  type Playback,
+  type Controls,
+  type RotateAngle,
+  type SleepTimerState,
+  type Track,
+  type VideoEq,
+  idle,
+} from '../../shared/types'
 import { UserError } from '../utils'
 import { encode, Lines, Progress, seekMode, type Message } from './protocol'
 import { initialTrack, matchTrack } from './tracks'
 import { defaults, type Preferences, type Segment } from '../../shared/preferences'
-import { playerOptions, subtitleOptions } from '../preferences'
+import { type PlayerDirs, playerOptions, subtitleOptions } from '../preferences'
 import { chapters, segments, timelineChapters, type Chapter } from './segments'
 import { PreviewFrames } from './preview'
+import { type PlaybackMemoryStore, pickLanguageTrack } from './memory'
+import { assessNetworkPressure, isCopyBackDecoder, parseCacheRanges } from './diagnostics'
 
 import { Lineup, recoveryTarget, type QueueEntry, type MediaSource, type LoadOptions } from './queue'
 
@@ -26,10 +38,48 @@ export type Diagnostic =
   | 'open-timeout'
   | 'prepare-failed'
 type Source = MediaSource & {
+  contextKey?: string
   wid?: string
   fullscreen?: boolean
   onMouseActivity?: () => void
   onClientMessage?: (args: string[]) => void
+}
+
+const defaultEq: VideoEq = { brightness: 0, contrast: 0, saturation: 0, gamma: 0 }
+const sidecarSubExts = new Set(['.srt', '.ass', '.ssa', '.vtt'])
+
+function clampRound(value: number, min: number, max: number, step = 0.05) {
+  const clamped = Math.max(min, Math.min(max, value))
+  return Math.round(clamped / step) * step
+}
+
+function findSidecarSubtitles(videoPath: string): string[] {
+  try {
+    const dir = dirname(videoPath)
+    const stem = basename(videoPath, extname(videoPath)).toLowerCase()
+    if (!stem) return []
+    const matches: string[] = []
+    for (const name of readdirSync(dir)) {
+      if (!sidecarSubExts.has(extname(name).toLowerCase())) continue
+      const lower = name.toLowerCase()
+      if (!lower.startsWith(stem)) continue
+      const nextChar = lower[stem.length]
+      if (
+        nextChar === '.' ||
+        nextChar === '_' ||
+        nextChar === '-' ||
+        nextChar === ' ' ||
+        nextChar === '[' ||
+        nextChar === '('
+      ) {
+        matches.push(join(dir, name))
+      }
+      if (matches.length >= 6) break
+    }
+    return matches
+  } catch {
+    return []
+  }
 }
 
 function parseTracks(raw: unknown[]): Track[] {
@@ -73,17 +123,23 @@ export class Player {
       if (this.held?.key !== key) return
       const tap = this.held.speed === undefined
       this.releaseArrow()
-      if (tap) this.control({ action: 'seekBy', delta: key === 'ArrowRight' ? 10 : -10 })
+      if (tap) {
+        const delta =
+          key === 'ArrowRight'
+            ? this.preferences.seekForwardSeconds
+            : -this.preferences.seekBackwardSeconds
+        this.control({ action: 'seekBy', delta })
+      }
       return
     }
     if (phase !== 'down' || this.held || !['playing', 'paused'].includes(this.state.status)) return
     const timer = setTimeout(() => {
       if (!this.held || this.held.timer !== timer || this.state.status !== 'playing') return
       this.held.speed = this.state.speed
-      this.control({ action: 'speed', value: 2 })
+      this.current?.setSpeed(this.preferences.holdSpeed, false)
       this.current?.watchArrow(key)
       this.notify((this.state = { ...this.state, boosting: true }))
-    }, 350)
+    }, this.preferences.holdDelayMs)
     this.held = { key, timer }
   }
   private releaseArrow() {
@@ -93,12 +149,13 @@ export class Player {
     clearTimeout(held.timer)
     if (held.speed !== undefined) {
       this.current?.watchArrow('')
-      this.control({ action: 'speed', value: held.speed })
+      this.current?.setSpeed(held.speed, false)
       this.notify((this.state = { ...this.state, boosting: false }))
     }
   }
   private current?: {
     apply: (next: Preferences) => void
+    setSpeed: (value: number, persist: boolean) => void
     watchArrow: (key: string) => void
     lineup: Lineup
     append: (entry: QueueEntry) => void
@@ -111,7 +168,15 @@ export class Player {
     if (timelineId !== this.state.timelineId || !this.frames) return ''
     if (time === null || this.state.buffering || this.state.seeking) return this.frames.get(null)
     if (this.state.duration <= 0 || time > this.state.duration) return ''
-    return this.frames.get(Math.min(time, Math.max(0, this.state.duration - 0.1)))
+    const allowRemoteDecode =
+      !this.state.buffering &&
+      !this.state.seeking &&
+      (this.state.cacheSeconds === undefined || this.state.cacheSeconds >= 3) &&
+      this.state.networkPressure !== 'tight'
+    return this.frames.get(
+      Math.min(time, Math.max(0, this.state.duration - 0.1)),
+      allowRemoteDecode,
+    )
   }
   state: Playback = idle
   constructor(
@@ -119,8 +184,11 @@ export class Player {
     private notify: (p: Playback) => void,
     private log: (event: Diagnostic) => void = () => {},
     private preferences: Preferences = defaults,
+    private dirs?: PlayerDirs,
+    private memory?: PlaybackMemoryStore,
   ) {}
   configure(next: Preferences) {
+    this.frames?.configure(next.remotePreview)
     this.current?.apply(next)
     this.preferences = next
   }
@@ -150,7 +218,14 @@ export class Player {
     this.current?.stop()
     let source: MediaSource = initial
     const lineup = new Lineup(
-      initial.entry ?? { key: initial.url, label: initial.title, load: async () => initial },
+      initial.entry ?? {
+        key: initial.url,
+        label: initial.title,
+        load: async (options) =>
+          options?.fromStart || options?.resume !== undefined
+            ? { ...initial, resume: options.fromStart ? 0 : options.resume }
+            : initial,
+      },
     )
     lineup.autoplay = this.preferences.autoplay
     const pipe = '\\\\.\\pipe\\adolescence-' + randomUUID()
@@ -163,30 +238,68 @@ export class Player {
       '--osc=no',
       '--osd-level=0',
       '--vo=gpu-next',
-      ...playerOptions(this.preferences),
+      ...playerOptions(this.preferences, this.dirs),
       '--tls-verify=yes',
       '--sub-auto=no',
       '--cache=yes',
       '--cache-pause=yes',
       '--stop-screensaver=yes',
-      '--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
       '--title=Adolescence',
       '--input-ipc-server=' + pipe,
     ]
     if (initial.wid) args.push('--wid=' + initial.wid)
     else args.push('--border=no')
 
+    const effectiveResume = (raw?: number) => {
+      if (!raw || raw <= 0) return 0
+      return Math.max(0, raw - this.preferences.resumeRewindSeconds)
+    }
+
     const child = spawn(this.executable, args, { windowsHide: true, stdio: 'ignore' })
     let socket: Socket | undefined
     let ended = false,
       loaded = false,
       paused = false,
-      pendingResume = source.resume && source.resume > 0 ? source.resume : 0,
+      pendingResume = effectiveResume(source.resume),
       awaitingSeek = false,
-      lastMouse = ''
+      lastMouse = '',
+      tracksInitialized = false,
+      hudLifted = false,
+      toastSeq = 0
+    let sleepTimer: SleepTimerState = { mode: 'off' }
+    let sleepTimeout: NodeJS.Timeout | undefined
     const update = (patch: Partial<Playback>) => {
       this.state = { ...this.state, ...patch }
       this.notify(this.state)
+    }
+    const toast = (text: string) => update({ toast: { id: ++toastSeq, text } })
+    const clearSleepTimer = () => {
+      if (sleepTimeout) {
+        clearTimeout(sleepTimeout)
+        sleepTimeout = undefined
+      }
+      sleepTimer = { mode: 'off' }
+    }
+    const memoryKey = () =>
+      initial.contextKey ?? (source.itemId ? source.itemId : 'local:' + basename(source.url))
+    const remember = (patch: {
+      audioLang?: string
+      audioTitle?: string
+      subLang?: string
+      subTitle?: string
+      subOff?: boolean
+      speed?: number
+      audioDelay?: number
+      subDelay?: number
+    }) => {
+      if (!this.preferences.rememberPerSeries || !this.memory) return
+      const key = memoryKey()
+      if (!key) return
+      try {
+        this.memory.save(key, patch)
+      } catch {
+        /* Ignore storage errors during playback. */
+      }
     }
     const send = (cmd: unknown[], id?: number) => socket?.write(encode(cmd, id))
     let changing = true,
@@ -233,9 +346,89 @@ export class Player {
       }, 45_000)
     let timeout = armTimeout()
     const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
+    const computePressure = (
+      overrides: Partial<{
+        buffering: boolean
+        cacheSeconds: number
+        networkBitrate: number
+        videoBitrate: number
+        cacheIdle: boolean
+      }> = {},
+    ) =>
+      assessNetworkPressure({
+        remote: !!source.itemId,
+        buffering: overrides.buffering ?? this.state.buffering,
+        cacheSeconds: overrides.cacheSeconds ?? stats.cacheSeconds ?? this.state.cacheSeconds,
+        networkBitrate: overrides.networkBitrate ?? this.state.networkBitrate,
+        videoBitrate: overrides.videoBitrate ?? this.state.videoBitrate,
+        cacheIdle: overrides.cacheIdle ?? this.state.cacheIdle,
+      })
+    const flushStats = () => {
+      if (Date.now() - lastStats >= 600) {
+        lastStats = Date.now()
+        update({ ...stats, networkPressure: computePressure() })
+      }
+    }
+    const applyInitialMemoryAndLanguage = (tracks: Track[]) => {
+      const saved =
+        this.preferences.rememberPerSeries && this.memory ? this.memory.get(memoryKey()) : undefined
+      if (!audioChoice && !source.audioHint) {
+        let picked: Track | 'off' | undefined
+        if (saved?.audioTitle) {
+          picked = tracks.find((t) => t.type === 'audio' && t.title === saved.audioTitle)
+        }
+        if (!picked && saved?.audioLang) {
+          picked = pickLanguageTrack(tracks, 'audio', saved.audioLang)
+        }
+        if (!picked && this.preferences.preferredAudioLang) {
+          picked = pickLanguageTrack(tracks, 'audio', this.preferences.preferredAudioLang)
+        }
+        if (picked && picked !== 'off' && !picked.selected) {
+          send(['set_property', 'aid', picked.id])
+        }
+      }
+      if (!subtitleChoice && !source.subtitleHint) {
+        let picked: Track | 'off' | undefined
+        if (saved?.subOff) {
+          picked = 'off'
+        } else {
+          if (saved?.subTitle) {
+            picked = tracks.find((t) => t.type === 'sub' && t.title === saved.subTitle)
+          }
+          if (!picked && saved?.subLang) {
+            picked = pickLanguageTrack(tracks, 'sub', saved.subLang)
+          }
+          if (!picked && this.preferences.preferredSubLang) {
+            picked = pickLanguageTrack(tracks, 'sub', this.preferences.preferredSubLang)
+          }
+        }
+        if (picked === 'off') {
+          send(['set_property', 'sid', 'no'])
+        } else if (picked && !picked.selected) {
+          send(['set_property', 'sid', picked.id])
+        }
+      }
+      if (saved) {
+        if (typeof saved.audioDelay === 'number' && saved.audioDelay !== 0) {
+          const delay = clampRound(saved.audioDelay, -30, 30)
+          send(['set_property', 'audio-delay', delay])
+          update({ audioDelay: delay })
+        }
+        if (typeof saved.subDelay === 'number' && saved.subDelay !== 0) {
+          const delay = clampRound(saved.subDelay, -60, 60)
+          send(['set_property', 'sub-delay', delay])
+          update({ subDelay: delay })
+        }
+        if (typeof saved.speed === 'number' && saved.speed > 0) {
+          send(['set_property', 'speed', saved.speed])
+          update({ speed: saved.speed })
+        }
+      }
+    }
     const finish = (message?: string) => {
       if (ended) return
       this.releaseArrow()
+      clearSleepTimer()
       ended = true
       this.frames?.dispose()
       this.frames = undefined
@@ -268,7 +461,7 @@ export class Player {
     // After replacing a file, ignore the outgoing end-file until the next start-file.
     const load = () => {
       this.frames?.dispose()
-      this.frames = new PreviewFrames(this.executable, source)
+      this.frames = new PreviewFrames(this.executable, source, this.preferences.remotePreview)
       stats = {}
       lastStats = 0
       pendingEntry = undefined
@@ -277,9 +470,10 @@ export class Player {
       started = false
       rejected = false
       loaded = false
+      tracksInitialized = false
       awaitingSeek = false
       positionRequest = undefined
-      pendingResume = source.resume ?? 0
+      pendingResume = effectiveResume(source.resume)
       clearTimeout(timeout)
       timeout = armTimeout()
       update({
@@ -302,10 +496,28 @@ export class Player {
         duration: 0,
         tracks: [],
         decoder: undefined,
+        hwdecCopy: undefined,
+        videoCodec: undefined,
+        audioCodec: undefined,
+        fps: undefined,
         subtitle: undefined,
         videoSize: undefined,
         cacheSeconds: undefined,
+        cacheRanges: undefined,
         droppedFrames: undefined,
+        delayedFrames: undefined,
+        networkPressure: undefined,
+        audioDelay: 0,
+        subDelay: 0,
+        secondarySubId: 0,
+        aspect: 'auto' as AspectMode,
+        fit: 'contain' as FitMode,
+        rotate: 0 as RotateAngle,
+        eq: { ...defaultEq },
+        abLoop: undefined,
+        sleepTimer: { ...sleepTimer },
+        renderPreset: this.preferences.renderPreset,
+        volumeMax: this.preferences.volumeMax,
         videoBitrate: source.videoBitrate,
         sourceBitrate: source.sourceBitrate,
         networkBitrate: undefined,
@@ -403,6 +615,20 @@ export class Player {
     }
     const complete = () => {
       if (this.state.duration > 0) update({ time: this.state.duration, segment: undefined })
+      if (sleepTimer.mode === 'end-of-file') {
+        clearSleepTimer()
+        finish()
+        return
+      }
+      const action = this.preferences.endAction
+      if (action === 'loop') {
+        void switchTo(lineup.index, { resume: 0, fromStart: true }, 'refresh')
+        return
+      }
+      if (action === 'stop' || action === 'close') {
+        finish()
+        return
+      }
       if (lineup.autoplay && lineup.entries[lineup.index + 1]) void switchTo(lineup.index + 1)
       else finish()
     }
@@ -522,6 +748,24 @@ export class Player {
             language ?? '',
           ]),
         )
+        if (!source.itemId && existsSync(source.url)) {
+          const saved =
+            this.preferences.rememberPerSeries && this.memory
+              ? this.memory.get(memoryKey())
+              : undefined
+          const subShouldStayOff =
+            subtitleChoice === 'off' ||
+            Boolean(saved?.subOff) ||
+            this.preferences.preferredSubLang === 'off'
+          findSidecarSubtitles(source.url).forEach((subPath, i) =>
+            send([
+              'sub-add',
+              subPath,
+              i === 0 && !source.subtitles?.length && !subShouldStayOff ? 'select' : 'auto',
+              basename(subPath),
+            ]),
+          )
+        }
         send(['get_property', 'track-list'], 102)
         send(['get_property', 'duration'], 101)
         send(['get_property', 'chapter-list'], 103)
@@ -537,8 +781,12 @@ export class Player {
             status: paused ? 'paused' : 'playing',
             loadingText: undefined,
             videoReady: voReady,
-            time: source.resume ?? 0,
+            time: effectiveResume(source.resume),
           })
+          if (!tracksInitialized && this.state.tracks.length > 0) {
+            tracksInitialized = true
+            applyInitialMemoryAndLanguage(this.state.tracks)
+          }
           progress.start()
           refreshSpans()
           checkSegment()
@@ -551,7 +799,7 @@ export class Player {
         if (!source.sourceBitrate && m.data > 0 && this.state.duration > 0)
           update({ sourceBitrate: (m.data * 8) / this.state.duration })
       } else if (m.request_id === 105 && loaded && typeof m.data === 'string') {
-        update({ decoder: m.data })
+        update({ decoder: m.data, hwdecCopy: isCopyBackDecoder(m.data) })
       } else if (m.request_id === 103 && loaded) {
         embedded = chapters(m.data)
         refreshSpans()
@@ -568,7 +816,10 @@ export class Player {
           return
         }
         if (m.name === 'paused-for-cache') {
-          if (started) update({ buffering: v === true })
+          if (started) {
+            const buffering = v === true
+            update({ buffering, networkPressure: computePressure({ buffering }) })
+          }
           return
         }
         if (m.name === 'cache-buffering-state') {
@@ -583,24 +834,34 @@ export class Player {
           update({
             networkBitrate,
             lastNetworkBitrate: networkBitrate || this.state.lastNetworkBitrate,
+            networkPressure: computePressure({ networkBitrate }),
           })
           return
         }
         if (m.name === 'demuxer-cache-idle' && started && source.itemId) {
-          update({ cacheIdle: v === true })
+          const cacheIdle = v === true
+          update({ cacheIdle, networkPressure: computePressure({ cacheIdle }) })
           return
         }
         if (m.name === 'video-bitrate') {
-          if (started && typeof v === 'number' && v > 0) update({ videoBitrate: v })
+          if (started && typeof v === 'number' && v > 0)
+            update({ videoBitrate: v, networkPressure: computePressure({ videoBitrate: v }) })
           return
         }
-        if (m.name === 'demuxer-cache-duration' || m.name === 'frame-drop-count') {
-          const key = m.name === 'demuxer-cache-duration' ? 'cacheSeconds' : 'droppedFrames'
-          stats[key] = typeof v === 'number' ? v : undefined
-          if (Date.now() - lastStats >= 600) {
-            lastStats = Date.now()
-            update(stats)
-          }
+        if (
+          m.name === 'demuxer-cache-duration' ||
+          m.name === 'frame-drop-count' ||
+          m.name === 'vo-delayed-frame-count' ||
+          m.name === 'demuxer-cache-state'
+        ) {
+          if (m.name === 'demuxer-cache-duration')
+            stats.cacheSeconds = typeof v === 'number' ? v : undefined
+          else if (m.name === 'frame-drop-count')
+            stats.droppedFrames = typeof v === 'number' ? v : undefined
+          else if (m.name === 'vo-delayed-frame-count')
+            stats.delayedFrames = typeof v === 'number' ? v : undefined
+          else stats.cacheRanges = parseCacheRanges(v)
+          flushStats()
           return
         }
         if (m.name === 'pause' && typeof v === 'boolean' && v !== paused) {
@@ -634,13 +895,34 @@ export class Player {
           update({ duration: v })
           refreshSpans()
         } else if (m.name === 'hwdec-current' && typeof v === 'string') {
-          update({ decoder: v })
+          update({ decoder: v, hwdecCopy: isCopyBackDecoder(v) })
         } else if (m.name === 'volume' && typeof v === 'number') {
           update({ volume: Math.round(v) })
         } else if (m.name === 'mute' && typeof v === 'boolean') {
           update({ mute: v })
         } else if (m.name === 'speed' && typeof v === 'number') {
           update({ speed: v })
+        } else if (m.name === 'audio-delay' && typeof v === 'number') {
+          update({ audioDelay: Math.round(v * 100) / 100 })
+        } else if (m.name === 'sub-delay' && typeof v === 'number') {
+          update({ subDelay: Math.round(v * 100) / 100 })
+        } else if (m.name === 'secondary-sid') {
+          update({ secondarySubId: typeof v === 'number' ? v : 0 })
+        } else if (m.name === 'video-codec' && typeof v === 'string') {
+          update({ videoCodec: v.toUpperCase() })
+        } else if (m.name === 'audio-codec-name' && typeof v === 'string') {
+          update({ audioCodec: v.toUpperCase() })
+        } else if (m.name === 'estimated-vf-fps' && typeof v === 'number' && v > 0) {
+          update({ fps: Math.round(v * 1000) / 1000 })
+        } else if (m.name === 'ab-loop-a' || m.name === 'ab-loop-b') {
+          const prev = this.state.abLoop ?? {}
+          const next = {
+            ...prev,
+            [m.name === 'ab-loop-a' ? 'a' : 'b']: typeof v === 'number' ? v : undefined,
+          }
+          update({
+            abLoop: next.a === undefined && next.b === undefined ? undefined : next,
+          })
         } else if (m.name === 'video-params' && v && typeof v === 'object') {
           const params = v as Record<string, unknown>
           if (
@@ -657,6 +939,10 @@ export class Player {
             tracks,
             subtitle: sub ? (sub.external ? '外挂字幕' : '内嵌字幕') : undefined,
           })
+          if (loaded && !changing && !tracksInitialized) {
+            tracksInitialized = true
+            applyInitialMemoryAndLanguage(tracks)
+          }
         } else if (m.name === 'mouse-pos' && v && typeof v === 'object') {
           const pos = v as Record<string, unknown>
           if (typeof pos.x === 'number' && typeof pos.y === 'number') {
@@ -709,6 +995,16 @@ export class Player {
           'video-bitrate',
           'cache-speed',
           'demuxer-cache-idle',
+          'demuxer-cache-state',
+          'vo-delayed-frame-count',
+          'audio-delay',
+          'sub-delay',
+          'secondary-sid',
+          'video-codec',
+          'audio-codec-name',
+          'estimated-vf-fps',
+          'ab-loop-a',
+          'ab-loop-b',
         ]
         names.forEach((key, i) => send(['observe_property', i + 1, key]))
         send(['request_log_messages', 'warn'])
@@ -724,11 +1020,23 @@ export class Player {
     }
     child.once('error', () => finish('无法启动 mpv，请检查安装。'))
     child.once('close', (code) => finish(code === 0 && loaded ? undefined : 'mpv 意外退出。'))
+    const setSpeed = (value: number, persist: boolean) => {
+      send(['set_property', 'speed', value])
+      if (persist) remember({ speed: value })
+    }
     this.current = {
       lineup,
+      setSpeed,
       apply: (next) => {
         for (const [name, value] of Object.entries(subtitleOptions(next)))
           send(['set_property', name, value])
+        if (hudLifted && next.liftSubtitlesWithHud) {
+          send(['set_property', 'sub-pos', Math.min(next.position, 88)])
+        }
+        if (next.volumeMax !== this.preferences.volumeMax) {
+          send(['set_property', 'volume-max', next.volumeMax])
+        }
+        update({ renderPreset: next.renderPreset, volumeMax: next.volumeMax })
         if (next.autoplay !== this.preferences.autoplay) {
           lineup.autoplay = next.autoplay
           update(lineup.snapshot)
@@ -750,6 +1058,32 @@ export class Player {
         } else if (input.action === 'toggleAutoplay') {
           lineup.autoplay = !lineup.autoplay
           update(lineup.snapshot)
+        } else if (input.action === 'setSleepTimer') {
+          clearSleepTimer()
+          if (input.mode === 'off') {
+            toast('已取消定时关闭')
+          } else if (input.mode === 'end-of-file') {
+            sleepTimer = { mode: 'end-of-file' }
+            toast('将在本集播完后关闭')
+          } else {
+            const mins = Math.max(1, Math.min(360, Math.round(input.minutes ?? 30)))
+            sleepTimer = { mode: 'minutes', endsAt: Date.now() + mins * 60_000 }
+            sleepTimeout = setTimeout(() => {
+              clearSleepTimer()
+              finish()
+            }, mins * 60_000)
+            toast(`将在 ${mins} 分钟后关闭`)
+          }
+          update({ sleepTimer: { ...sleepTimer } })
+        } else if (input.action === 'hudLift') {
+          hudLifted = input.active
+          if (this.preferences.liftSubtitlesWithHud) {
+            send([
+              'set_property',
+              'sub-pos',
+              input.active ? Math.min(this.preferences.position, 88) : this.preferences.position,
+            ])
+          }
         } else if (changing) return
         else if (input.action === 'skipSegment' || input.action === 'dismissSegment') {
           const span = this.state.segment
@@ -789,14 +1123,92 @@ export class Player {
         } else if (input.action === 'mute') {
           send(['cycle', 'mute'])
         } else if (input.action === 'speed') {
-          send(['set_property', 'speed', input.value])
+          setSpeed(input.value, true)
         } else if (input.action === 'setAudio') {
           audioChoice = this.state.tracks.find((t) => t.type === 'audio' && t.id === input.id)
           send(['set_property', 'aid', input.id])
+          if (audioChoice)
+            remember({ audioLang: audioChoice.lang ?? '', audioTitle: audioChoice.title ?? '' })
         } else if (input.action === 'setSubtitle') {
           subtitleChoice =
             input.id === 0 ? 'off' : this.state.tracks.find((t) => t.type === 'sub' && t.id === input.id)
           send(['set_property', 'sid', input.id === 0 ? 'no' : input.id])
+          if (subtitleChoice === 'off') remember({ subOff: true })
+          else if (subtitleChoice)
+            remember({
+              subOff: false,
+              subLang: subtitleChoice.lang ?? '',
+              subTitle: subtitleChoice.title ?? '',
+            })
+        } else if (input.action === 'setSecondarySubtitle') {
+          send(['set_property', 'secondary-sid', input.id === 0 ? 'no' : input.id])
+          update({ secondarySubId: input.id })
+        } else if (input.action === 'setAudioDelay' || input.action === 'adjustAudioDelay') {
+          const base = this.state.audioDelay ?? 0
+          const next = clampRound(
+            input.action === 'setAudioDelay' ? input.value : base + input.delta,
+            -30,
+            30,
+          )
+          send(['set_property', 'audio-delay', next])
+          update({ audioDelay: next })
+          remember({ audioDelay: next })
+        } else if (input.action === 'setSubDelay' || input.action === 'adjustSubDelay') {
+          const base = this.state.subDelay ?? 0
+          const next = clampRound(
+            input.action === 'setSubDelay' ? input.value : base + input.delta,
+            -60,
+            60,
+          )
+          send(['set_property', 'sub-delay', next])
+          update({ subDelay: next })
+          remember({ subDelay: next })
+        } else if (input.action === 'setAspect') {
+          send([
+            'set_property',
+            'video-aspect-override',
+            input.aspect === 'auto' ? '-1' : input.aspect,
+          ])
+          update({ aspect: input.aspect })
+        } else if (input.action === 'setFit') {
+          send(['set_property', 'panscan', input.mode === 'cover' ? 1 : 0])
+          update({ fit: input.mode })
+        } else if (input.action === 'rotate') {
+          send(['set_property', 'video-rotate', input.angle])
+          update({ rotate: input.angle })
+        } else if (input.action === 'setEq') {
+          const nextEq: VideoEq = {
+            ...(this.state.eq ?? defaultEq),
+            ...input.eq,
+          }
+          for (const key of ['brightness', 'contrast', 'saturation', 'gamma'] as const) {
+            if (input.eq[key] !== undefined) {
+              const val = Math.round(Math.max(-100, Math.min(100, nextEq[key])))
+              nextEq[key] = val
+              send(['set_property', key, val])
+            }
+          }
+          update({ eq: nextEq })
+        } else if (input.action === 'resetEq') {
+          for (const key of ['brightness', 'contrast', 'saturation', 'gamma'] as const)
+            send(['set_property', key, 0])
+          update({ eq: { ...defaultEq } })
+        } else if (input.action === 'abLoop') {
+          const cur = this.state.abLoop
+          send(['ab-loop'])
+          toast(
+            cur?.a === undefined
+              ? 'A 点已标记'
+              : cur.b === undefined
+                ? 'A-B 循环已开启'
+                : 'A-B 循环已取消',
+          )
+        } else if (input.action === 'screenshot') {
+          send(['screenshot', input.withSub ? 'subtitles' : 'video'])
+          toast(input.withSub ? '已保存含字幕截图' : '已保存原画截图')
+        } else if (input.action === 'loadSubtitle') {
+          send(['sub-add', input.path, 'select'])
+          toast('已加载外挂字幕')
         } else if (input.action === 'fullscreen') {
           initial.onClientMessage?.(['toggle-fullscreen'])
         } else if (input.action === 'pause' || input.action === 'audio' || input.action === 'subtitle') {
@@ -814,6 +1226,9 @@ export class Player {
         itemId: initial.itemId,
         remote: !!initial.itemId,
         fullscreen: Boolean(initial.fullscreen),
+        renderPreset: this.preferences.renderPreset,
+        volumeMax: this.preferences.volumeMax,
+        sleepTimer: { ...sleepTimer },
       }),
     )
     if (initial.lineup) {

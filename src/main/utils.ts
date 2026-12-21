@@ -52,6 +52,29 @@ export const setPlayedInput = z.object({
   id,
   played: z.boolean(),
 })
+export const subtitlePath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .refine((v) => !/[\r\n\0]/.test(v) && /\.(srt|ass|ssa|vtt|sup|sub)$/i.test(v), '不支持的字幕文件格式。')
+export const shaderPath = z
+  .string()
+  .trim()
+  .min(1)
+  .max(1024)
+  .refine((v) => !/[\r\n\0]/.test(v) && /\.(glsl|hook)$/i.test(v), '不支持的着色器文件格式。')
+export const bookmarkKey = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .refine((v) => !/[\r\n\0]/.test(v), '无效的书签标识。')
+export const bookmarkInput = z.object({
+  itemKey: bookmarkKey,
+  time: z.number().finite().min(0).max(1e7),
+  note: z.string().trim().max(240),
+})
 export const control = z.union([
   z.object({ action: z.enum(['skipSegment', 'dismissSegment']) }),
   z.object({ action: z.enum(['next', 'previous', 'toggleAutoplay']) }),
@@ -67,6 +90,33 @@ export const control = z.union([
   z.object({ action: z.literal('speed'), value: z.number().finite().min(0.25).max(4) }),
   z.object({ action: z.literal('setAudio'), id: z.int().min(1) }),
   z.object({ action: z.literal('setSubtitle'), id: z.int().min(0) }),
+  z.object({ action: z.literal('setSecondarySubtitle'), id: z.int().min(0) }),
+  z.object({ action: z.literal('setAudioDelay'), value: z.number().finite().min(-30).max(30) }),
+  z.object({ action: z.literal('adjustAudioDelay'), delta: z.number().finite().min(-10).max(10) }),
+  z.object({ action: z.literal('setSubDelay'), value: z.number().finite().min(-60).max(60) }),
+  z.object({ action: z.literal('adjustSubDelay'), delta: z.number().finite().min(-10).max(10) }),
+  z.object({ action: z.literal('setAspect'), aspect: z.enum(['auto', '16:9', '4:3', '21:9']) }),
+  z.object({ action: z.literal('setFit'), mode: z.enum(['contain', 'cover']) }),
+  z.object({ action: z.literal('rotate'), angle: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]) }),
+  z.object({
+    action: z.literal('setEq'),
+    eq: z.object({
+      brightness: z.number().finite().min(-50).max(50).optional(),
+      contrast: z.number().finite().min(-50).max(50).optional(),
+      saturation: z.number().finite().min(-50).max(50).optional(),
+      gamma: z.number().finite().min(-50).max(50).optional(),
+    }),
+  }),
+  z.object({ action: z.literal('resetEq') }),
+  z.object({ action: z.literal('abLoop') }),
+  z.object({ action: z.literal('screenshot'), withSub: z.boolean() }),
+  z.object({
+    action: z.literal('setSleepTimer'),
+    mode: z.enum(['off', 'end-of-file', 'minutes']),
+    minutes: z.int().min(1).max(360).optional(),
+  }),
+  z.object({ action: z.literal('loadSubtitle'), path: subtitlePath }),
+  z.object({ action: z.literal('hudLift'), active: z.boolean() }),
 ])
 export const playerWindowCommand = z.union([
   z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake']) }),

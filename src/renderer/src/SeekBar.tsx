@@ -1,6 +1,6 @@
 import { useEffect, useState, type InputHTMLAttributes, type PointerEvent } from 'react'
 import { LoaderCircle } from 'lucide-react'
-import type { Playback } from '../../shared/types'
+import type { Bookmark, Playback } from '../../shared/types'
 
 export function clock(n: number) {
   if (!Number.isFinite(n) || n < 0) return '00:00'
@@ -51,15 +51,17 @@ export function SeekBar({
   slider,
   current,
   menuOpen,
+  bookmarks,
 }: {
   p: Playback
   slider: InputHTMLAttributes<HTMLInputElement>
   current: number
   menuOpen: boolean
+  bookmarks?: Bookmark[]
 }) {
   const [showTotal, setTotal] = useState(() => localStorage.getItem('timeline-clock') === 'total')
   const [fraction, hover] = useState<number>()
-  const { duration, chapters = [], timelineId } = p
+  const { duration, chapters = [], timelineId, cacheRanges } = p
   const disabled = !!slider.disabled || menuOpen || p.controlsHidden || p.boosting
   useEffect(() => {
     hover(undefined)
@@ -78,6 +80,22 @@ export function SeekBar({
       <time>{clock(current)}</time>
       <div className="seek-area">
         <div className="seek-track" aria-hidden="true">
+          {duration > 0 &&
+            cacheRanges?.map((range, index) => {
+              const start = Math.max(0, Math.min(duration, range.start))
+              const end = Math.max(0, Math.min(duration, range.end))
+              if (end <= start) return null
+              return (
+                <i
+                  className="seek-buffered"
+                  key={`${index}-${start}`}
+                  style={{
+                    left: (start / duration) * 100 + '%',
+                    width: ((end - start) / duration) * 100 + '%',
+                  }}
+                />
+              )
+            })}
           <div
             className="seek-fill"
             style={{ width: (duration ? (current / duration) * 100 : 0) + '%' }}
@@ -93,6 +111,18 @@ export function SeekBar({
                 />
               ),
           )}
+          {duration > 0 &&
+            bookmarks?.map((b) => {
+              if (!Number.isFinite(b.time) || b.time < 0 || b.time > duration) return null
+              return (
+                <i
+                  className="seek-bookmark"
+                  key={b.id}
+                  title={b.note || clock(b.time)}
+                  style={{ left: (b.time / duration) * 100 + '%' }}
+                />
+              )
+            })}
           {fraction != null && (
             <i className="seek-pointer" style={{ left: fraction * 100 + '%' }} />
           )}
@@ -112,7 +142,9 @@ export function SeekBar({
         {target != null && (
           <div
             className="seek-preview"
-            style={{ left: 'calc(5.5px + (100% - 11px) * ' + fraction + ')' }}
+            style={{
+              left: `clamp(96px, calc(5.5px + (100% - 11px) * ${fraction}), calc(100% - 96px))`,
+            }}
           >
             {timelineId && !p.buffering && !p.seeking && (
               <Thumbnail key={timelineId} timelineId={timelineId} second={Math.floor(target)} />

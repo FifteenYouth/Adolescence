@@ -5,6 +5,8 @@ import { z } from 'zod'
 import type { Operations, Result } from '../shared/types'
 import { Accounts } from './storage'
 import {
+  bookmarkInput,
+  bookmarkKey,
   browse,
   control,
   endpoint,
@@ -17,6 +19,8 @@ import {
   UserError,
 } from './utils'
 import { authenticate, Emby, probe } from './api/emby'
+import { BookmarkStore } from './player/bookmarks'
+import { PlaybackMemoryStore } from './player/memory'
 import { Player, type Diagnostic } from './player/mpv'
 import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
@@ -55,6 +59,15 @@ async function start() {
   await session.defaultSession.setProxy({ mode: 'system' })
   const accounts = await Accounts.open(join(data, 'servers.bin'))
   const preferences = new PreferenceStore(join(data, 'preferences.json'))
+  const memory = new PlaybackMemoryStore(join(data, 'playback-memory.json'))
+  const bookmarks = new BookmarkStore(join(data, 'bookmarks.json'))
+  const cacheRoot = runId ? data : join(root, '.cache')
+  const playerDirs = {
+    shaderCacheDir: join(cacheRoot, 'mpv-shaders'),
+    diskCacheDir: join(cacheRoot, 'mpv-cache'),
+    screenshotDir: join(data, 'screenshots'),
+  }
+  for (const dir of Object.values(playerDirs)) mkdirSync(dir, { recursive: true })
   const log = (event: Diagnostic) => {
     // Only write a timestamp and an allowlisted code. Never persist mpv's raw log lines.
     try {
@@ -128,13 +141,27 @@ async function start() {
     },
     log,
     preferences.value,
+    playerDirs,
+    memory,
   )
 
-  playerWin = new PlayerWindow(root, {
-    onClose: () => stop(),
-    onArrow: (key, phase) => player.arrow(key, phase),
-    onFullscreenChange: (fs) => player.setFullscreen(fs),
-  })
+  playerWin = new PlayerWindow(
+    root,
+    {
+      onClose: () => stop(),
+      onArrow: (key, phase) => player.arrow(key, phase),
+      onFullscreenChange: (fs) => player.setFullscreen(fs),
+      onPauseForMinimize: () => {
+        if (player.state.status === 'playing') player.control({ action: 'pause' })
+      },
+      onHudVisibilityChange: (visible) => {
+        if (player.state.status !== 'idle' && player.state.status !== 'failed')
+          player.control({ action: 'hudLift', active: visible })
+      },
+    },
+    preferences.value,
+    join(data, 'window-state.json'),
+  )
 
   const openEmbeddedPlayer = async (
     request: number,
@@ -180,6 +207,7 @@ async function start() {
     savePreferences: async (input) => {
       const saved = preferences.save(input)
       player.configure(saved)
+      playerWin?.configure(saved)
       return saved
     },
     clearCache: async () => session.defaultSession.clearCache(),
@@ -310,6 +338,25 @@ async function start() {
       if (accounts.active.id !== data.server) return ''
       return api().image(data.id, data.type, data.size)
     },
+    bookmarks: async (itemKey) => bookmarks.list(bookmarkKey.parse(itemKey)),
+    addBookmark: async (input) => bookmarks.add(bookmarkInput.parse(input)),
+    deleteBookmark: async (value) => {
+      bookmarks.remove(z.uuid().parse(value))
+    },
+    selectShader: async () => {
+      const chosen = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [{ name: 'GLSL 着色器', extensions: ['glsl', 'hook'] }],
+      })
+      return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+    },
+    selectSubtitleFile: async () => {
+      const chosen = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        filters: [{ name: '字幕文件', extensions: ['srt', 'ass', 'ssa', 'vtt', 'sup', 'sub'] }],
+      })
+      return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+    },
     queue: async () => player.queue(),
     preview: async (input) => {
       const { timelineId, time } = z.object({
@@ -340,7 +387,8 @@ async function start() {
           throw error
         })
       if (!source) return
-      await openEmbeddedPlayer(request, source)
+      const contextKey = `${accounts.active.id}:${accounts.active.userId}:${source.itemId || targetId}`
+      await openEmbeddedPlayer(request, { ...source, contextKey })
     },
     local: async () => {
       const { filePaths } = await dialog.showOpenDialog(win, {
@@ -357,11 +405,16 @@ async function start() {
         const entries: QueueEntry[] = filePaths.map((path) => ({
           key: path,
           label: basename(path),
-          load: async () => ({ url: path, title: basename(path) }),
+          load: async () => ({
+            url: path,
+            title: basename(path),
+            contextKey: `local:${basename(path)}`,
+          }),
         }))
         await openEmbeddedPlayer(request, {
           url: filePaths[0],
           title: basename(filePaths[0]),
+          contextKey: `local:${basename(filePaths[0])}`,
           entry: entries[0],
           lineup: async () => entries,
         })
@@ -384,7 +437,18 @@ async function start() {
     },
   }
 
-  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue', 'checkConnection', 'preview'])
+  const hudAllowed = new Set<keyof Operations>([
+    'preferences',
+    'bookmarks',
+    'addBookmark',
+    'deleteBookmark',
+    'selectSubtitleFile',
+    'control',
+    'playerWindow',
+    'queue',
+    'checkConnection',
+    'preview',
+  ])
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }

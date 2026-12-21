@@ -50,6 +50,76 @@ describe('player preferences', () => {
     )
     expect(subtitleOptions(p)).toMatchObject({ 'sub-ass-override': 'force', 'sub-pos': 85 })
   })
+  it('emits shader/disk cache dirs, high-quality scaling, frame sync, and exclusive audio mutual exclusion', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'adolescence-opts-'))
+    try {
+      const shaderCacheDir = join(dir, 'shader-cache')
+      const diskCacheDir = join(dir, 'disk-cache')
+      const screenshotDir = join(dir, 'shots')
+      const opts = playerOptions(
+        {
+          ...defaults,
+          gpuShaderCache: true,
+          cacheOnDisk: true,
+          renderPreset: 'high-quality',
+          videoSync: 'display-resample',
+          interpolation: true,
+          audioExclusive: true,
+          audioNormalize: 'night',
+        },
+        { shaderCacheDir, diskCacheDir, screenshotDir },
+      )
+      expect(opts).toEqual(
+        expect.arrayContaining([
+          '--gpu-shader-cache=yes',
+          `--gpu-shader-cache-dir=${shaderCacheDir}`,
+          `--icc-cache-dir=${shaderCacheDir}`,
+          '--cache-on-disk=yes',
+          `--demuxer-cache-dir=${diskCacheDir}`,
+          '--scale=spline36',
+          '--cscale=spline36',
+          '--dscale=mitchell',
+          '--deband=yes',
+          '--video-sync=display-resample',
+          '--interpolation=yes',
+          '--tscale=oversample',
+          '--audio-exclusive=yes',
+          `--screenshot-directory=${screenshotDir}`,
+          '--screenshot-format=png',
+        ]),
+      )
+      expect(opts.some((o) => o.startsWith('--af='))).toBe(false)
+
+      const nightOpts = playerOptions({
+        ...defaults,
+        audioExclusive: false,
+        audioNormalize: 'night',
+      })
+      expect(nightOpts.some((o) => o.startsWith('--af=lavfi=[acompressor='))).toBe(true)
+      expect(nightOpts).not.toContain('--audio-exclusive=yes')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+  it('computes subtitle background opacity hex and rejects invalid glslShader extensions', () => {
+    expect(subtitleOptions({ ...defaults, subBgOpacity: 60 })['sub-back-color']).toBe('#99000000')
+    expect(subtitleOptions({ ...defaults, subBgOpacity: 0 })['sub-back-color']).toBe('#00000000')
+
+    const dir = mkdtempSync(join(tmpdir(), 'adolescence-shader-'))
+    try {
+      const store = new PreferenceStore(join(dir, 'preferences.json'))
+      expect(() =>
+        store.save({ ...defaults, glslShaders: ['C:\\shaders\\anime.exe'] }),
+      ).toThrow()
+      expect(() =>
+        store.save({ ...defaults, glslShaders: ['C:\\shaders\\bad\npath.glsl'] }),
+      ).toThrow()
+      const saved = store.save({ ...defaults, glslShaders: ['C:\\shaders\\Anime4K.glsl'] })
+      expect(saved.glslShaders).toEqual(['C:\\shaders\\Anime4K.glsl'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 describe('skip timing', () => {
   const prefs = { ...defaults, introSeconds: 75, creditsSeconds: 95 }
