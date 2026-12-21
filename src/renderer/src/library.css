@@ -802,7 +802,7 @@
 .subtitle-menu {
   position-anchor: --subtitle-track;
 }
-.choice-menu:is(.audio-menu, .subtitle-menu) {
+.choice-menu:is(.audio-menu, .subtitle-menu, .version-menu) {
   width: max-content;
   min-width: max(168px, anchor-size(width));
   max-width: min(390px, 50vw);

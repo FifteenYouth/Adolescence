@@ -41,18 +41,24 @@ const mediaStreamSchema = z.object({
   IsForced: z.boolean().nullish(),
 })
 
-const mediaSourceSchema = z.object({
-  Id: id,
-  DefaultAudioStreamIndex: z.int().nullish(),
-  DefaultSubtitleStreamIndex: z.int().nullish(),
+const fileFields = {
+  Path: z.string().nullish(),
   Container: z.string().nullish(),
   Size: z.number().nullish(),
   Bitrate: z.number().nullish(),
+}
+const mediaSourceSchema = z.object({
+  ...fileFields,
+  Id: id,
+  DefaultAudioStreamIndex: z.int().nullish(),
+  DefaultSubtitleStreamIndex: z.int().nullish(),
   MediaStreams: z.array(mediaStreamSchema).nullish(),
   ProviderIds: z.record(z.string(), z.string()).nullish(),
 })
 
 const item = z.object({
+  ...fileFields,
+  DateCreated: z.string().nullish(),
   Id: id,
   Name: z.string(),
   Type: z.string().optional(),
@@ -125,6 +131,7 @@ async function request(
   body?: object,
   timeout = 12000,
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  signal?: AbortSignal,
 ) {
   const h = headers(target, device)
   const verb = method ?? (body !== undefined ? 'POST' : 'GET')
@@ -134,7 +141,7 @@ async function request(
     headers: h,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     redirect: 'error',
-    signal: AbortSignal.timeout(timeout),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
   }).catch(() => {
     throw new TemporaryFailure('无法连接服务器，请检查地址、网络和证书。')
   })
@@ -295,12 +302,19 @@ function choices(streams: Stream[]): StreamOption[] {
   }))
 }
 
+// Only expose file paths. Remote streams may contain credentials and signed query strings.
+function filePath(raw?: string | null) {
+  const path = raw?.trim()
+  if (!path || !/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(path)) return undefined
+  if (/[\r\n?]|:\/\/|api_key=|token=|^[\\/]{2}[^\\/]*@/i.test(path)) return undefined
+  return path
+}
+
 function extractMediaInfo(
-  source?: z.infer<typeof mediaSourceSchema>,
-  fallback?: Stream[] | null,
-): MediaInfo | undefined {
-  if (!source && !fallback?.length) return undefined
-  const streams = source?.MediaStreams?.length ? source.MediaStreams : (fallback ?? [])
+  source: z.infer<typeof mediaSourceSchema> | undefined,
+  fallback?: z.infer<typeof item>,
+): MediaInfo {
+  const streams = source?.MediaStreams?.length ? source.MediaStreams : (fallback?.MediaStreams ?? [])
   const video = streams.find((s) => s.Type === 'Video')
   const audio = streams.find((s) => s.Type === 'Audio')
   const width = video?.Width ?? undefined
@@ -322,6 +336,7 @@ function extractMediaInfo(
       .join(' ')
   const info: MediaInfo = {
     sourceId: source?.Id,
+    path: filePath(source?.Path) ?? filePath(fallback?.Path),
     videoLabel,
     audio: audios,
     subtitles,
@@ -335,14 +350,14 @@ function extractMediaInfo(
         : (subtitles.find((t) => t.index === source?.DefaultSubtitleStreamIndex)?.index ??
           subtitles.find((t) => t.isDefault)?.index ??
           -1),
-    container: source?.Container?.toUpperCase() || undefined,
+    container: (source?.Container || fallback?.Container)?.toUpperCase() || undefined,
     videoCodec: video?.Codec?.toUpperCase() || undefined,
     resolution,
     audioCodec: audio?.Codec
       ? audio.Codec.toUpperCase() + (audio.Channels ? ` ${audio.Channels}ch` : '')
       : undefined,
-    size: source?.Size ?? undefined,
-    bitrate: source?.Bitrate ?? undefined,
+    size: source?.Size ?? fallback?.Size ?? undefined,
+    bitrate: source?.Bitrate ?? fallback?.Bitrate ?? undefined,
   }
   return info
 }
@@ -429,7 +444,7 @@ export class Emby {
         prefix +
           '/Items/' +
           itemId +
-          '?Fields=Overview,People,Genres,MediaSources,MediaStreams,ProductionYear,CommunityRating,OriginalTitle',
+          '?Fields=Overview,People,Genres,MediaSources,MediaStreams,ProductionYear,CommunityRating,OriginalTitle,Path,DateCreated',
       ),
     )
     const base = movie(raw)
@@ -471,7 +486,9 @@ export class Emby {
       })),
       seasons,
       nextEpisode,
-      mediaInfo: extractMediaInfo(raw.MediaSources?.[0], raw.MediaStreams),
+      dateCreated: raw.DateCreated ?? undefined,
+      mediaInfo: base.type === 'Series' ? undefined : extractMediaInfo(raw.MediaSources?.[0], raw),
+      otherVersions: base.type === 'Series' ? undefined : raw.MediaSources?.slice(1).map((source) => extractMediaInfo(source)),
     }
   }
   async episodes(seriesId: string, seasonId: string): Promise<Movie[]> {
@@ -659,6 +676,25 @@ export class Emby {
     }
     return 'data:' + mime + ';base64,' + Buffer.concat(chunks).toString('base64')
   }
+  private async thumbnails(itemId: string, signal: AbortSignal) {
+    const res = await request(
+      this.server, this.device, '/Videos/' + itemId + '/index.bif?Width=320',
+      undefined, 3500, 'GET', signal,
+    )
+    const limit = 32 * 1024 * 1024
+    if (!res.body || Number(res.headers.get('content-length')) > limit) {
+      await res.body?.cancel()
+      return
+    }
+    const chunks: Uint8Array[] = []
+    let bytes = 0
+    for await (const chunk of res.body) {
+      bytes += chunk.length
+      if (bytes > limit) return
+      chunks.push(chunk)
+    }
+    return Buffer.concat(chunks)
+  }
   private async resolvePlayableItem(
     itemId: string,
   ): Promise<Movie & { chapters?: Chapter[]; streams?: Stream[] }> {
@@ -824,6 +860,7 @@ export class Emby {
       audioHint: hint('Audio', options?.audioIndex),
       subtitleHint: options?.subtitleIndex === -1 ? 'off' : hint('Subtitle', options?.subtitleIndex),
       chapters: info.chapters,
+      thumbnails: source === data.MediaSources[0] ? (signal) => this.thumbnails(info.id, signal) : undefined,
       episode: info.type === 'Episode',
       entry: this.entry(info),
       lineup: info.type === 'Episode' && info.seriesId ? () => this.lineup(info) : undefined,

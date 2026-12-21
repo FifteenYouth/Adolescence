@@ -311,6 +311,13 @@ async function start() {
       return api().image(data.id, data.type, data.size)
     },
     queue: async () => player.queue(),
+    preview: async (input) => {
+      const { timelineId, time } = z.object({
+        timelineId: z.uuid(),
+        time: z.number().finite().nonnegative().nullable(),
+      }).parse(input)
+      return player.preview(timelineId, time)
+    },
     enqueue: async (input) => {
       const request = playRequest
       const entry = await api().queueEntry(id.parse(input))
@@ -377,11 +384,11 @@ async function start() {
     },
   }
 
-  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue', 'checkConnection'])
+  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue', 'checkConnection', 'preview'])
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }
-      const fromMain = event.senderFrame === win.webContents.mainFrame
+      const fromMain = key !== 'preview' && event.senderFrame === win.webContents.mainFrame
       const fromHud = hudAllowed.has(key) && event.senderFrame === playerWin?.hudFrame
       if (!fromMain && !fromHud) return { ok: false, error: '无效窗口。' }
       try {

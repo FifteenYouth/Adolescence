@@ -9,7 +9,8 @@ import { encode, Lines, Progress, seekMode, type Message } from './protocol'
 import { initialTrack, matchTrack } from './tracks'
 import { defaults, type Preferences, type Segment } from '../../shared/preferences'
 import { playerOptions, subtitleOptions } from '../preferences'
-import { chapters, segments, type Chapter } from './segments'
+import { chapters, segments, timelineChapters, type Chapter } from './segments'
+import { PreviewFrames } from './preview'
 
 import { Lineup, recoveryTarget, type QueueEntry, type MediaSource, type LoadOptions } from './queue'
 
@@ -105,6 +106,13 @@ export class Player {
     control: (input: Controls) => void
   }
   private pending = new Set<Promise<void>>()
+  private frames?: PreviewFrames
+  async preview(timelineId: string, time: number | null) {
+    if (timelineId !== this.state.timelineId || !this.frames) return ''
+    if (time === null || this.state.buffering || this.state.seeking) return this.frames.get(null)
+    if (this.state.duration <= 0 || time > this.state.duration) return ''
+    return this.frames.get(Math.min(time, Math.max(0, this.state.duration - 0.1)))
+  }
   state: Playback = idle
   constructor(
     private executable: string,
@@ -215,6 +223,7 @@ export class Player {
       // Wait for chapter-list before considering fallback durations or skipping over an epilogue.
       if (!embedded) return
       const combined = [...(source.chapters ?? []), ...embedded].sort((a, b) => a.time - b.time)
+      update({ chapters: timelineChapters(combined, this.state.duration) })
       spans = segments(combined, this.state.duration, !!source.episode, prefs)
     }
     const armTimeout = () =>
@@ -228,6 +237,8 @@ export class Player {
       if (ended) return
       this.releaseArrow()
       ended = true
+      this.frames?.dispose()
+      this.frames = undefined
       if (message) this.log('playback-failed')
       clearTimeout(timeout)
       const task = Promise.all([progress.stop(), exited]).then(() => {})
@@ -256,6 +267,8 @@ export class Player {
     }
     // After replacing a file, ignore the outgoing end-file until the next start-file.
     const load = () => {
+      this.frames?.dispose()
+      this.frames = new PreviewFrames(this.executable, source)
       stats = {}
       lastStats = 0
       pendingEntry = undefined
@@ -272,6 +285,8 @@ export class Player {
       update({
         ...lineup.snapshot,
         title: source.title,
+        timelineId: randomUUID(),
+        chapters: [],
         subTitle: source.subTitle,
         itemId: source.itemId,
         segment: undefined,
@@ -329,6 +344,8 @@ export class Player {
       pausedAfterLoad = inPlace && paused
       changing = true
       const hadFile = started
+      this.frames?.dispose()
+      this.frames = undefined
       started = false
       loaded = false
       clearTimeout(timeout)
@@ -346,6 +363,8 @@ export class Player {
       update({
         ...lineup.snapshot,
         status: 'loading',
+        timelineId: undefined,
+        chapters: [],
         segment: undefined,
         remote: !!entry.itemId,
         videoBitrate: undefined,

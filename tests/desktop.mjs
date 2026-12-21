@@ -120,6 +120,7 @@ const movieItem = {
   Id: '9',
   Name: '测试影片',
   Type: 'Movie',
+  DateCreated: '2026-12-21T03:08:00.0000000Z',
   ProductionYear: 2026,
   CommunityRating: 8.9,
   Overview: '这是一部用于验证详情页、续播进度与内嵌玻璃播放器的测试影片。',
@@ -136,6 +137,7 @@ const movieItem = {
   MediaSources: [
     {
       Id: 'file',
+      Path: 'D:\\Films\\测试影片\\Film.2026.1080p.mp4',
       Container: 'mp4',
       Size: video.length,
       Bitrate: 4500000,
@@ -154,6 +156,7 @@ const movieItem = {
         },
       ],
     },
+    { Id: 'altfile', Path: '/movies/测试影片/Film.2026.2160p.mkv', Container: 'mkv', Size: 18 * 1024 ** 3 },
   ],
 }
 const seriesItem = {
@@ -187,6 +190,8 @@ const episode2 = {
   Id: '22',
   IndexNumber: 2,
   Name: '远岸',
+  Path: '/series/S01E02.mkv',
+  DateCreated: 'invalid',
   Overview: '观测站收到一段来自远岸的信号。',
 }
 const episode3 = { ...episodeItem, Id: '23', ParentIndexNumber: 2, IndexNumber: 1, Name: '新航线' }
@@ -286,6 +291,20 @@ const server = createServer(async (req, res) => {
       return res.end()
     }
     return res.end(video.subarray(start))
+  }
+  if (path === '/Videos/9/index.bif') {
+    if (req.headers['x-emby-token'] !== 'fixture-token') return fail('preview token')
+    if (!movieItem.Chapters) {
+      res.writeHead(404)
+      return res.end()
+    }
+    const header = Buffer.alloc(80)
+    header.write('894249460d0a1a0a', 'hex')
+    header.writeUInt32LE(1, 12)
+    header.writeUInt32LE(80, 68)
+    header.writeUInt32LE(0xffffffff, 72)
+    header.writeUInt32LE(80 + image.length, 76)
+    return res.end(Buffer.concat([header, image]))
   }
   if (path.startsWith('/Videos/')) {
     if (url.searchParams.get('api_key') !== 'fixture-token') return fail('media token')
@@ -693,6 +712,8 @@ try {
   await seasonMenu.waitFor({ state: 'hidden' })
   await page.getByText('第 2 集 · 远岸', { exact: true }).click()
   await heroTitle.filter({ hasText: '远岸' }).waitFor()
+  await page.getByText('/series/S01E02.mkv', { exact: true }).waitFor()
+  assert.equal(await page.locator('.media-details time').count(), 0)
   await page.locator('.detail-overview').filter({ hasText: '来自远岸的信号' }).waitFor()
   await page.waitForFunction(() => document.querySelector('.detail-scene img')?.complete)
   await page.mouse.move(20, 200)
@@ -703,6 +724,7 @@ try {
     .first()
     .click({ position: { x: 8, y: 30 } })
   await heroTitle.filter({ hasText: '晨昏线' }).waitFor()
+  assert.equal(await page.locator('.media-path').count(), 0)
   assert.equal(await page.locator('.transport').count(), 0)
   await button('返回剧集').click()
   await heroTitle.filter({ hasText: '苍穹观测窗' }).waitFor()
@@ -719,6 +741,19 @@ try {
   // Open Movie Detail view + verify Watched/Unwatched toggle (POST & DELETE)
   await page.locator('.card').filter({ hasText: '测试影片' }).first().locator('.card-main').click()
   await page.getByText('标为已看').waitFor()
+  const info = page.getByRole('region', { name: '媒体信息' })
+  await info.getByText(movieItem.MediaSources[0].Path, { exact: true }).waitFor()
+  assert.match(await info.locator('time').innerText(), /^添加于 2026\/12\/2\d \d\d:\d\d$/)
+  await button('选择视频版本').click()
+  await page.getByRole('menuitemradio', { name: /版本 2/ }).click()
+  await info.getByText('/movies/测试影片/Film.2026.2160p.mkv').waitFor()
+  await info.getByText('18 GB', { exact: true }).waitFor()
+  assert.equal(await button('选择音频').count(), 0)
+  await button('选择视频版本').click()
+  await page.getByRole('menuitemradio', { name: /版本 1/ }).click()
+  await info.getByText('MP4', { exact: true }).waitFor()
+  await info.screenshot({ path: '.cache/media-info.png', scale: 'css' })
+  console.log('PASS: media path, local added time, episode and version selection')
   await button('影片管理').click()
   await page.getByRole('menu', { name: '影片管理' }).waitFor()
   await page.getByRole('menuitem', { name: '编辑元数据' }).click()
@@ -993,6 +1028,24 @@ Write-Output ($sums -join ',')
 
   await hudButton('暂停').click()
   await hudButton('继续').waitFor()
+  const checkPreview = async (hud, fraction) => {
+    const range = hud.locator('.hud-seek')
+    const rect = await range.boundingBox()
+    const seekCount = events.filter((e) => e.EventName === 'seek').length
+    await hud.mouse.move(rect.x + 5.5 + (rect.width - 11) * fraction, rect.y + rect.height / 2)
+    await hud.locator('.seek-caption time').waitFor({ timeout: 2000 })
+    await hud.waitForFunction(() => document.querySelector('.seek-frame img')?.naturalWidth > 0,
+      undefined, { timeout: 8500 })
+    assert.equal(events.filter((e) => e.EventName === 'seek').length, seekCount)
+  }
+  const beforePreview = await hudPage.locator('.hud-seek').inputValue()
+  await checkPreview(hudPage, 0.35)
+  assert.equal(await hudPage.locator('.hud-seek').inputValue(), beforePreview)
+  assert.equal(await hudPage.locator('.seek-caption time').innerText(), '00:11')
+  await hudButton('显示总时长').click()
+  assert.equal(await hudButton('显示剩余时间').innerText(), '00:32')
+  assert.equal(await hudPage.locator('.seek-preview').count(), 0)
+  console.log('PASS: remote frame fallback, no seek on hover, total duration')
   const playerBounds = () => app.evaluate(({ BrowserWindow }) => {
     const wins = BrowserWindow.getAllWindows()
     const host = wins.find(w => w.getURL().startsWith('data:text/html'))
@@ -1168,6 +1221,10 @@ Write-Output ($sums -join ',')
   await localHud.getByRole('button', { name: '播放信息' }).click()
   const seekSlider = localHud.locator('.hud-seek')
   await seekSlider.waitFor()
+  await checkPreview(localHud, 0.6)
+  assert.equal(await localHud.locator('.seek-caption time').innerText(), '00:19')
+  await localHud.getByRole('button', { name: '显示剩余时间' }).click()
+  assert.match(await localHud.locator('.seek-clock').innerText(), /^-/)
   const box = await seekSlider.boundingBox()
   assert(box)
   const y = box.y + box.height / 2
@@ -1272,6 +1329,18 @@ Write-Output ($sums -join ',')
   await page.evaluate(() => window.desktop.play({ id: '9', subtitleIndex: 3 }))
   const markerHud = await waitHud()
   await markerHud.locator('.hud-title').getByText(/内嵌字幕/).waitFor({ timeout: 3000 })
+  await checkPreview(markerHud, 0.6)
+  assert.equal(await markerHud.locator('.seek-mark').count(), 2)
+  assert.equal(await markerHud.locator('.seek-caption span').innerText(), '正片')
+  assert(await markerHud.locator('.seek-frame img').evaluate((img, data) => img.src === data,
+    'data:image/jpeg;base64,' + image.toString('base64')))
+  await sleep(300)
+  const previewBox = await markerHud.locator('.seek-preview').boundingBox()
+  const controlsBox = await markerHud.locator('.hud-dock').boundingBox()
+  assert(previewBox && previewBox.height > 90 && previewBox.y + previewBox.height < controlsBox.y)
+  await markerHud.screenshot({ path: '.cache/chapter-preview.png', scale: 'css' })
+  await markerHud.mouse.move(260, 160)
+  console.log('PASS: local preview, persisted clock, chapter marks and Emby BIF preview')
   await markerHud.evaluate(() => window.dispatchEvent(new Event('offline')))
   await markerHud.getByText('网络已断开').waitFor({ timeout: 2000 })
   await markerHud.evaluate(() => window.dispatchEvent(new Event('online')))

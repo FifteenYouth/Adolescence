@@ -21,6 +21,41 @@ const client = new Emby(
 const base = { library: '', search: '', offset: 0 }
 afterEach(() => vi.unstubAllGlobals())
 describe('catalog', () => {
+  it('requests file metadata and keeps each version tied to its own path and tracks', async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({
+      Id: 'film', Name: '影片', Type: 'Movie', DateCreated: '2026-12-21T03:08:00.0000000Z',
+      Path: 'D:\\Films\\main.mkv',
+      MediaStreams: [{ Type: 'Audio', Index: 1, Codec: 'aac' }],
+      MediaSources: [
+        { Id: 'main', Container: 'mkv', Size: 12345 },
+        { Id: 'alt', Path: '/mnt/videos/alt.mp4', Container: 'mp4', Size: 6789 },
+        { Id: 'net', Path: '\\\\nas\\videos\\film.mkv' },
+        { Id: 'signed', Path: 'https://cdn.invalid/secret/file?api_key=secret' },
+        { Id: 'relative', Path: '/Videos/01/stream?token=secret' },
+      ],
+    }))
+    vi.stubGlobal('fetch', fetch)
+    const detail = await client.detail('film')
+    const fields = new URL(fetch.mock.calls[0][0]).searchParams.get('Fields')?.split(',')
+    expect(fields).toEqual(expect.arrayContaining(['Path', 'DateCreated', 'MediaSources']))
+    expect(detail.dateCreated).toBe('2026-12-21T03:08:00.0000000Z')
+    expect(detail.mediaInfo).toMatchObject({ path: 'D:\\Films\\main.mkv', container: 'MKV', size: 12345 })
+    expect(detail.otherVersions?.[0]).toMatchObject({
+      path: '/mnt/videos/alt.mp4', container: 'MP4', size: 6789, audio: [],
+    })
+    expect(detail.otherVersions?.[1].path).toBe('\\\\nas\\videos\\film.mkv')
+    expect(detail.otherVersions?.[2].path).toBeUndefined()
+    expect(detail.otherVersions?.[3].path).toBeUndefined()
+    expect(JSON.stringify(detail)).not.toContain('secret')
+  })
+  it('keeps episode file info without MediaSources and tolerates missing dates', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      Id: 'ep', Name: 'Episode', Type: 'Episode', Path: '/shows/01.mp4', Container: 'mp4', Size: 1000,
+    })))
+    const detail = await client.detail('ep')
+    expect(detail.mediaInfo).toMatchObject({ path: '/shows/01.mp4', container: 'MP4', size: 1000 })
+    expect(detail.dateCreated).toBeUndefined()
+  })
   it('presents safe stream metadata and forwards the chosen tracks for direct play', async () => {
     const source = {
       Id: 'v',

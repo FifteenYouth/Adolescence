@@ -26,6 +26,7 @@ import {
 import { idle, type Playback, type Track } from '../../shared/types'
 
 import { useTimeline } from './useTimeline'
+import { clock, SeekBar } from './SeekBar'
 import { ConnectionNotice } from './ConnectionNotice'
 
 const desktop = window.desktop
@@ -33,15 +34,6 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
 function mbps(bits: number) {
   return (bits / 1e6).toFixed(bits < 1e6 ? 2 : 1) + ' Mbps'
-}
-
-function clock(n: number) {
-  if (!Number.isFinite(n) || n < 0) return '00:00'
-  const h = Math.floor(n / 3600)
-  const m = Math.floor(n / 60) % 60
-  const s = Math.floor(n % 60)
-  if (h > 0) return [h, m, s].map((x) => String(x).padStart(2, '0')).join(':')
-  return [m, s].map((x) => String(x).padStart(2, '0')).join(':')
 }
 
 function trackLabel(t: Track, index: number) {
@@ -123,8 +115,6 @@ export function PlayerHud() {
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
   const duration = p.duration || 0
-  const remaining = Math.max(0, duration - current)
-  const fillPct = duration > 0 ? Math.min(100, (current / duration) * 100) : 0
   const volPct = p.mute ? 0 : Math.min(100, Math.max(0, p.volume))
   const paused = p.status === 'paused'
   const opening = p.status === 'loading' || p.status === 'idle'
@@ -637,16 +627,7 @@ export function PlayerHud() {
           </div>
         </div>
 
-        <div className="hud-seek-row">
-          <time>{clock(current)}</time>
-          <input
-            {...slider}
-            className="hud-slider hud-seek"
-            title="按住 Shift 精确定位"
-            style={{ ['--fill' as string]: `${fillPct}%` }}
-          />
-          <time>-{clock(remaining)}</time>
-        </div>
+        <SeekBar p={p} current={current} slider={slider} menuOpen={!!menu} />
       </div>
     </div>
   )

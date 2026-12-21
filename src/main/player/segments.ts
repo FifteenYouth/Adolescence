@@ -19,6 +19,27 @@ export function chapters(raw: unknown): Chapter[] {
   return entries.sort((a, b) => a.time - b.time)
 }
 
+const markerNames: Record<string, string> = {
+  introstart: '片头', introend: '正片', creditsstart: '片尾', creditsend: '片尾后',
+}
+
+// Merge near-identical server/file chapter boundaries only for display. Keep exact skip ranges.
+export function timelineChapters(list: Chapter[], duration: number) {
+  const points: { time: number; title: string }[] = []
+  for (const c of list) {
+    if (c.time >= duration || points.length >= 1000) break
+    const name = /https?:|api_key|token=/i.test(c.name) ? '' : c.name.slice(0, 120)
+    const marker = Object.hasOwn(markerNames, c.marker) ? markerNames[c.marker] : ''
+    const last = points.at(-1)
+    if (last && c.time - last.time < 0.25) {
+      if (name) last.title = name
+      continue
+    }
+    points.push({ time: c.time, title: name || marker || '章节 ' + (points.length + 1) })
+  }
+  return points
+}
+
 // Prefer server markers. A named OP/ED ends at the next chapter, preserving post-credit scenes.
 export function segments(
   list: Chapter[],

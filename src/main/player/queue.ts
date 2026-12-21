@@ -20,6 +20,7 @@ export type MediaSource = {
   audioHint?: TrackHint
   subtitleHint?: TrackHint | 'off'
   chapters?: Chapter[]
+  thumbnails?: (signal: AbortSignal) => Promise<Buffer | undefined>
   episode?: boolean
   itemId?: string
   title: string

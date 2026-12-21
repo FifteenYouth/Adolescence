@@ -5,6 +5,7 @@ import { ChoiceMenu } from './ChoiceMenu'
 import { MetadataTools } from './MetadataTools'
 import type {
   MediaDetail,
+  MediaInfo,
   Movie,
   Person,
   PlayInput,
@@ -68,14 +69,44 @@ function StreamPicker({
 }
 
 function formatSize(bytes?: number) {
-  if (!bytes) return undefined
-  if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + ' GB'
-  return (bytes / 1e6).toFixed(0) + ' MB'
+  if (!bytes || bytes <= 0) return undefined
+  if (bytes >= 1024 ** 3) return Number((bytes / 1024 ** 3).toFixed(1)) + ' GB'
+  return Math.max(1, Math.round(bytes / 1024 ** 2)) + ' MB'
 }
 
 function formatBitrate(bps?: number) {
   if (!bps) return undefined
   return (bps / 1e6).toFixed(1) + ' Mbps'
+}
+
+const addedAt = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+function MediaDetails({ media, created }: { media?: MediaInfo; created?: string }) {
+  const date = created ? Date.parse(created) : NaN
+  const specs = [media?.resolution, media?.videoCodec, media?.audioCodec, formatBitrate(media?.bitrate)]
+    .filter(Boolean)
+    .join(' · ')
+  const size = formatSize(media?.size)
+  if (!media?.path && !media?.container && !size && !specs && !Number.isFinite(date)) return null
+  return (
+    <section className="detail-section media-details" aria-label="媒体信息">
+      <h2>媒体信息</h2>
+      {media?.path && <p className="media-path">{media.path}</p>}
+      <div className="media-facts">
+        {media?.container && <span>{media.container}</span>}
+        {size && <span>{size}</span>}
+        {Number.isFinite(date) && <time dateTime={created}>添加于 {addedAt.format(date)}</time>}
+        {specs && <span className="media-specs">{specs}</span>}
+      </div>
+    </section>
+  )
 }
 
 function epCode(ep: Movie) {
@@ -330,7 +361,18 @@ export function DetailView({
     preview ||
     qc.getQueryData<string>(['image', server, id, series?.image, 'hero'])
   const playTarget = isSeries && targetEpisode ? (episodeQuery.data ?? targetEpisode) : detail
-  const media = isSeries ? episodeQuery.data?.mediaInfo : detail.mediaInfo
+  const playable = isSeries ? episodeQuery.data : detail
+  const versions = playable?.mediaInfo
+    ? [playable.mediaInfo, ...(playable.otherVersions ?? [])]
+    : []
+  const media = (selection?.id === playTarget.id
+    ? versions.find((v) => v.sourceId === selection.sourceId)
+    : undefined) ?? versions[0]
+  function versionLabel(v: MediaInfo, index: number) {
+    return ['版本 ' + (index + 1), v.videoLabel || v.container, formatSize(v.size)]
+      .filter(Boolean)
+      .join(' · ')
+  }
   const current =
     selection?.id === playTarget.id && selection.sourceId === media?.sourceId ? selection : undefined
   const audioIndex =
@@ -345,7 +387,8 @@ export function DetailView({
     pick({ ...current, ...change, id: playTarget.id, sourceId: media?.sourceId })
   }
   function play(itemId: string, fromStart = false) {
-    const apply = itemId === playTarget.id && media && (media.audio.length || media.subtitles.length)
+    const apply = itemId === playTarget.id && media &&
+      (versions.length > 1 || media.audio.length || media.subtitles.length)
     onPlay({
       id: itemId,
       fromStart,
@@ -373,17 +416,6 @@ export function DetailView({
     : hasResume
       ? '继续播放'
       : '立即播放'
-
-  const specs = detail.mediaInfo
-    ? [
-        ['容器', detail.mediaInfo.container],
-        ['分辨率', detail.mediaInfo.resolution],
-        ['视频编码', detail.mediaInfo.videoCodec],
-        ['音频', detail.mediaInfo.audioCodec],
-        ['文件大小', formatSize(detail.mediaInfo.size)],
-        ['码率', formatBitrate(detail.mediaInfo.bitrate)],
-      ].filter(([, v]) => Boolean(v))
-    : []
 
   return (
     <div className="detail-shell">
@@ -429,9 +461,28 @@ export function DetailView({
           </div>
           {detail.overview && <p className="detail-overview">{detail.overview}</p>}
 
-          {media && !!(media.videoLabel || media.audio.length || media.subtitles.length) && (
+          {media && !!(versions.length > 1 || media.videoLabel || media.audio.length || media.subtitles.length) && (
             <div className="detail-streams">
-              {media.videoLabel && (
+              {versions.length > 1 ? (
+                <div className="stream-field">
+                  <b>视频</b>
+                  <ChoiceMenu
+                    name="version"
+                    label="选择视频版本"
+                    value={media.sourceId!}
+                    options={versions.map((v, i) => ({
+                      value: v.sourceId!,
+                      content: <span className="truncate">{versionLabel(v, i)}</span>,
+                    }))}
+                    change={(sourceId) => {
+                      if (sourceId !== media.sourceId) pick({ id: playTarget.id, sourceId })
+                    }}
+                  >
+                    <span className="truncate">{versionLabel(media, versions.indexOf(media))}</span>
+                    <ChevronDown />
+                  </ChoiceMenu>
+                </div>
+              ) : media.videoLabel && (
                 <div className="stream-field">
                   <b>视频</b>
                   <span className="truncate" title={media.videoLabel}>
@@ -489,6 +540,7 @@ export function DetailView({
         </div>
       </section>
 
+      {isEpisode && <MediaDetails media={media} created={detail.dateCreated} />}
       {season && series && (
         <section className="detail-section">
           <div className="detail-season-head">
@@ -542,37 +594,21 @@ export function DetailView({
         </section>
       )}
 
-      {(specs.length > 0 || people.length > 0) && (
-        <section className="detail-section detail-info-grid">
-          {people.length > 0 && (
-            <div>
-              <h2>演职人员</h2>
-              <div className="detail-cast">
-                {people.map((person, i) => (
-                  <CastMember
-                    key={[person.id ?? person.name, person.imageTag, i].join('-')}
-                    server={server}
-                    person={person}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-          {specs.length > 0 && (
-            <div>
-              <h2>媒体规格</h2>
-              <div className="detail-specs">
-                {specs.map(([label, value]) => (
-                  <div key={label} className="spec-item">
-                    <span>{label}</span>
-                    <b>{value}</b>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+      {people.length > 0 && (
+        <section className="detail-section">
+          <h2>演职人员</h2>
+          <div className="detail-cast">
+            {people.map((person, i) => (
+              <CastMember
+                key={[person.id ?? person.name, person.imageTag, i].join('-')}
+                server={server}
+                person={person}
+              />
+            ))}
+          </div>
         </section>
       )}
+      {!isSeries && !isEpisode && <MediaDetails media={media} created={detail.dateCreated} />}
     </div>
   )
 }

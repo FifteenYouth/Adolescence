@@ -36,6 +36,7 @@ const desktop: Desktop = {
   image: call('image'),
   play: call('play'),
   queue: call('queue'),
+  preview: call('preview'),
   enqueue: call('enqueue'),
   local: call('local'),
   control: call('control'),

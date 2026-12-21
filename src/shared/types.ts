@@ -42,6 +42,7 @@ export type StreamOption = { index: number; label: string; isDefault: boolean; e
 export type StreamSelection = { sourceId?: string; audioIndex?: number; subtitleIndex?: number }
 export type MediaInfo = {
   sourceId?: string
+  path?: string
   videoLabel?: string
   audio: StreamOption[]
   subtitles: StreamOption[]
@@ -58,7 +59,9 @@ export type MediaDetail = Movie & {
   people: Person[]
   seasons: Season[]
   nextEpisode?: Movie
+  dateCreated?: string
   mediaInfo?: MediaInfo
+  otherVersions?: MediaInfo[]
 }
 export type MetadataUpdate = {
   id: string
@@ -108,6 +111,8 @@ export type Track = {
 }
 export type Playback = {
   segment?: Segment
+  chapters?: { time: number; title: string }[]
+  timelineId?: string
   remote?: boolean
   retry?: { id: string; resume?: number }
   controlsHidden?: boolean
@@ -213,6 +218,7 @@ export interface Desktop {
   play(input: PlayInput): Promise<void>
   enqueue(id: string): Promise<void>
   queue(): Promise<string[]>
+  preview(input: { timelineId: string; time: number | null }): Promise<string>
   local(): Promise<void>
   control(input: Controls): Promise<void>
   playerWindow(input: PlayerWindowCommand): Promise<void>
