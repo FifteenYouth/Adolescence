@@ -2,6 +2,8 @@
 
 Windows 桌面 Emby 播放器。当前进展见 [Phase 4 设置与播放体验](./docs/phase-04.md)，播放队列与故障恢复见 [Phase 3](./docs/phase-03.md)。接手开发请先读 [开发交接](./docs/handoff.md)。
 
+下一步建议从 [Phase 5 播放体验与个性化](./docs/phase-05.md) 的时间轴预览和操作偏好开始。[Emby 媒体库管理](./docs/emby-api-guide.md#六媒体库管理接口评估) 已核对接口，两项均处于规划阶段。
+
 ## 在这台电脑上启动
 
 先彻底退出旧窗口，再双击项目根目录下的 `Adolescence.lnk`。可以把这个快捷方式固定到 Dock。也可使用 [Adolescence.cmd](./Adolescence.cmd) 或在项目根目录运行 `pnpm.cmd start`。修改源代码后先运行 `pnpm.cmd build`，或使用 `pnpm.cmd dev` 开发。
