@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }))
-vi.mock('node:child_process', () => ({ execFile: execFileMock }))
+const { execFileMock, spawnMock } = vi.hoisted(() => ({
+  execFileMock: vi.fn(),
+  spawnMock: vi.fn(),
+}))
+vi.mock('node:child_process', () => ({ execFile: execFileMock, spawn: spawnMock }))
 
 import { bifFrame, PreviewFrames } from '../src/main/player/preview'
 import { chapters, timelineChapters } from '../src/main/player/segments'
 
 beforeEach(() => {
   execFileMock.mockReset()
+  spawnMock.mockReset()
 })
 
 function twoFrames() {
@@ -109,6 +113,39 @@ describe('seek previews', () => {
     )
     expect(await frames.get(5, false)).toBe('')
     expect(noBif).toHaveBeenCalledTimes(1)
+    expect(execFileMock).not.toHaveBeenCalled()
+    expect(spawnMock).not.toHaveBeenCalled()
+    frames.dispose()
+  })
+
+  it('falls back to single-shot decode without delay when persistent local worker fails', async () => {
+    spawnMock.mockImplementation(() => {
+      throw new Error('spawn failed')
+    })
+    execFileMock.mockImplementation((_exe, _args, _opts, cb) => {
+      cb(null, Buffer.from('ffd801', 'hex'))
+      return { stdin: { on: vi.fn(), end: vi.fn() } }
+    })
+    const frames = new PreviewFrames('mpv.exe', { url: 'D:\\Videos\\movie.mkv', title: 'Local' })
+    const start = Date.now()
+    const result = await frames.get(12)
+    expect(result).toBe('data:image/jpeg;base64,/9gB')
+    expect(Date.now() - start).toBeLessThan(80)
+    expect(spawnMock).toHaveBeenCalledTimes(1)
+    expect(execFileMock).toHaveBeenCalledTimes(1)
+    frames.dispose()
+  })
+
+  it('never spawns a persistent worker for remote sources', async () => {
+    const noBif = vi.fn(async () => undefined)
+    const frames = new PreviewFrames(
+      'mpv.exe',
+      { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-4', thumbnails: noBif },
+      'bif-only',
+    )
+    frames.warm()
+    expect(await frames.get(5)).toBe('')
+    expect(spawnMock).not.toHaveBeenCalled()
     expect(execFileMock).not.toHaveBeenCalled()
     frames.dispose()
   })

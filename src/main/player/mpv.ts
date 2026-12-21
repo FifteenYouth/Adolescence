@@ -461,7 +461,12 @@ export class Player {
     // After replacing a file, ignore the outgoing end-file until the next start-file.
     const load = () => {
       this.frames?.dispose()
-      this.frames = new PreviewFrames(this.executable, source, this.preferences.remotePreview)
+      this.frames = new PreviewFrames(
+        this.executable,
+        source,
+        this.preferences.remotePreview,
+        this.dirs?.diskCacheDir,
+      )
       stats = {}
       lastStats = 0
       pendingEntry = undefined
@@ -766,6 +771,7 @@ export class Player {
             ]),
           )
         }
+        if (!source.itemId) this.frames?.warm()
         send(['get_property', 'track-list'], 102)
         send(['get_property', 'duration'], 101)
         send(['get_property', 'chapter-list'], 103)

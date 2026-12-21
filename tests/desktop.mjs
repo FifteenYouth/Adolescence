@@ -1011,6 +1011,7 @@ Write-Output ($sums -join ',')
     )
   }
   // Verify fullscreen toggle ON and OFF restores bounds cleanly on transparent host
+  const windowedDockWidth = (await hudPage.locator('.hud-dock').boundingBox())?.width ?? 0
   await hudPage.evaluate(() => window.desktop.playerWindow({ action: 'fullscreen' }))
   await sleep(400)
   const fsState = await app.evaluate(({ BrowserWindow }) => {
@@ -1018,6 +1019,11 @@ Write-Output ($sums -join ',')
     return host ? host.getContentBounds() : null
   })
   assert(fsState && fsState.width >= hostRect.bounds.width, 'Fullscreen did not expand host')
+  const fsDockWidth = (await hudPage.locator('.hud-dock').boundingBox())?.width ?? 0
+  assert(
+    fsDockWidth > windowedDockWidth + 200,
+    `Fullscreen dock did not widen: ${fsDockWidth} vs ${windowedDockWidth}`,
+  )
   await hudPage.evaluate(() => window.desktop.playerWindow({ action: 'fullscreen' }))
   await sleep(400)
   const restored = await app.evaluate(({ BrowserWindow }) => {
@@ -1027,6 +1033,11 @@ Write-Output ($sums -join ',')
   assert(
     restored && Math.abs(restored.width - hostRect.bounds.width) <= 40,
     `Fullscreen exit did not restore bounds: ${JSON.stringify(restored)} vs ${JSON.stringify(hostRect.bounds)}`,
+  )
+  const restoredDockWidth = (await hudPage.locator('.hud-dock').boundingBox())?.width ?? 0
+  assert(
+    restoredDockWidth <= windowedDockWidth + 5,
+    `Fullscreen exit did not restore dock width: ${restoredDockWidth} vs ${windowedDockWidth}`,
   )
 
   await hudButton('暂停').click()

@@ -1,4 +1,9 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { createConnection, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { RemotePreviewMode } from '../../shared/preferences'
 import type { MediaSource } from './queue'
@@ -54,7 +59,10 @@ function decodeFrame(exe: string, source: MediaSource, time: number, signal: Abo
       '--no-cache',
       '--network-timeout=4',
       '--tls-verify=yes',
+      '--vd-lavc-fast',
+      '--vd-lavc-skiploopfilter=nonkey',
       '--vd-lavc-threads=2',
+      '--hr-seek=no',
       '--start=' + time,
       '--frames=1',
       '--vf=scale=320:180:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
@@ -83,16 +91,270 @@ function decodeFrame(exe: string, source: MediaSource, time: number, signal: Abo
   })
 }
 
+type IpcReply = { request_id?: number; error?: string; event?: string }
+
+// Persistent headless mpv worker for local files: keeps the demuxer/decoder warm so
+// keyframe-first thumbnail seeks resolve in ~20-30ms instead of cold-starting mpv per hover.
+class LocalPreviewWorker {
+  private readonly pipe: string
+  private readonly outPath: string
+  private ready?: Promise<boolean>
+  private queue: Promise<void> = Promise.resolve()
+  private child?: ChildProcess
+  private socket?: Socket
+  private dead = false
+  private waiters = new Map<number, (m: IpcReply) => void>()
+  private nextId = 1
+  private onEvent?: (event: string) => void
+
+  constructor(
+    private exe: string,
+    private url: string,
+    tempDir?: string,
+  ) {
+    const id = randomUUID()
+    this.pipe = `\\\\.\\pipe\\adolescence-thumb-${process.pid}-${id}`
+    const dir = tempDir ? join(tempDir, 'preview') : tmpdir()
+    try {
+      mkdirSync(dir, { recursive: true })
+    } catch {
+      // Fallback below handles write failure gracefully.
+    }
+    this.outPath = join(dir, `thumb-${id}.jpg`)
+  }
+
+  private send(command: unknown[]): Promise<IpcReply> {
+    if (this.dead || !this.socket || !this.socket.writable) {
+      return Promise.resolve({ error: 'disposed' })
+    }
+    const id = this.nextId++
+    return new Promise<IpcReply>((resolve) => {
+      const timer = setTimeout(() => {
+        if (this.waiters.delete(id)) resolve({ error: 'timeout' })
+      }, 2500)
+      this.waiters.set(id, (msg) => {
+        clearTimeout(timer)
+        resolve(msg)
+      })
+      try {
+        this.socket!.write(JSON.stringify({ command, request_id: id }) + '\n')
+      } catch {
+        clearTimeout(timer)
+        this.waiters.delete(id)
+        resolve({ error: 'write-failed' })
+      }
+    })
+  }
+
+  private waitEvent(name: string, timeoutMs: number): Promise<boolean> {
+    if (this.dead) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => {
+        clearTimeout(timer)
+        if (this.onEvent === handler) this.onEvent = undefined
+        resolve(ok)
+      }
+      const handler = (event: string) => {
+        if (event === name) done(true)
+      }
+      const timer = setTimeout(() => done(false), timeoutMs)
+      this.onEvent = handler
+    })
+  }
+
+  private failAll() {
+    this.dead = true
+    this.onEvent = undefined
+    for (const [, fn] of this.waiters) fn({ error: 'disposed' })
+    this.waiters.clear()
+  }
+
+  private async connectPipe(): Promise<Socket | undefined> {
+    const deadline = Date.now() + 3000
+    while (!this.dead && Date.now() < deadline) {
+      const sock = await new Promise<Socket | undefined>((resolve) => {
+        const client = createConnection(this.pipe)
+        const fail = () => {
+          client.destroy()
+          resolve(undefined)
+        }
+        client.once('error', fail)
+        client.once('connect', () => {
+          client.removeListener('error', fail)
+          resolve(client)
+        })
+      })
+      if (sock) return sock
+      if (this.dead) break
+      await delay(20)
+    }
+    return undefined
+  }
+
+  start(): Promise<boolean> {
+    if (this.ready) return this.ready
+    this.ready = (async () => {
+      if (this.dead || !this.exe || !this.url || /[\r\n]/.test(this.url)) {
+        this.dead = true
+        return false
+      }
+      const args = [
+        '--no-config',
+        '--load-scripts=no',
+        '--no-ytdl',
+        '--no-terminal',
+        '--no-osc',
+        '--no-osd-bar',
+        '--no-audio',
+        '--no-sub',
+        '--no-sub-auto',
+        '--no-audio-file-auto',
+        '--no-resume-playback',
+        '--no-save-position-on-quit',
+        '--no-cache',
+        '--idle=yes',
+        '--pause=yes',
+        '--keep-open=yes',
+        '--vo=null',
+        '--ao=null',
+        '--hwdec=no',
+        '--vd-lavc-fast',
+        '--vd-lavc-skiploopfilter=nonkey',
+        '--vd-lavc-threads=2',
+        '--hr-seek=no',
+        '--demuxer-readahead-secs=0',
+        '--vf=scale=320:180:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+        '--screenshot-format=jpg',
+        '--screenshot-jpeg-quality=80',
+        '--input-ipc-server=' + this.pipe,
+      ]
+      try {
+        const child = spawn(this.exe, args, { windowsHide: true, stdio: 'ignore' })
+        if (!child || typeof child.once !== 'function') {
+          this.dead = true
+          return false
+        }
+        this.child = child
+        child.once('error', () => this.failAll())
+        child.once('exit', () => this.failAll())
+      } catch {
+        this.dead = true
+        return false
+      }
+
+      const socket = await this.connectPipe()
+      if (!socket || this.dead) {
+        socket?.destroy()
+        this.dispose()
+        return false
+      }
+      this.socket = socket
+      let buf = ''
+      socket.on('data', (chunk) => {
+        buf += chunk.toString('utf8')
+        for (let i = buf.indexOf('\n'); i >= 0; i = buf.indexOf('\n')) {
+          const line = buf.slice(0, i)
+          buf = buf.slice(i + 1)
+          if (!line) continue
+          try {
+            const msg = JSON.parse(line) as IpcReply
+            if (typeof msg.request_id === 'number') {
+              const fn = this.waiters.get(msg.request_id)
+              if (fn) {
+                this.waiters.delete(msg.request_id)
+                fn(msg)
+              }
+            }
+            if (msg.event) this.onEvent?.(msg.event)
+          } catch {
+            // Ignore malformed IPC lines.
+          }
+        }
+      })
+      socket.once('error', () => this.failAll())
+      socket.once('close', () => this.failAll())
+
+      const restarted = this.waitEvent('playback-restart', 4000)
+      const loadRes = await this.send(['loadfile', this.url, 'replace'])
+      if (loadRes.error !== 'success' || !(await restarted) || this.dead) {
+        this.dispose()
+        return false
+      }
+      return true
+    })()
+    return this.ready
+  }
+
+  capture(time: number, signal: AbortSignal): Promise<string> {
+    const run = async (): Promise<string> => {
+      if (signal.aborted || this.dead) return ''
+      const ok = await this.start()
+      if (!ok || signal.aborted || this.dead) return ''
+      const restarted = this.waitEvent('playback-restart', 1200)
+      const seekRes = await this.send(['seek', time, 'absolute+keyframes'])
+      if (seekRes.error !== 'success') return ''
+      await restarted
+      if (signal.aborted || this.dead) return ''
+      const shotRes = await this.send(['screenshot-to-file', this.outPath, 'video'])
+      if (shotRes.error !== 'success' || signal.aborted || this.dead) return ''
+      try {
+        return jpeg(readFileSync(this.outPath))
+      } catch {
+        return ''
+      }
+    }
+    const next = this.queue.then(run, run)
+    this.queue = next.then(
+      () => {},
+      () => {},
+    )
+    return next
+  }
+
+  dispose() {
+    if (this.dead && !this.socket && !this.child) return
+    const socket = this.socket
+    const child = this.child
+    this.socket = undefined
+    this.child = undefined
+    if (socket && socket.writable && !this.dead) {
+      try {
+        socket.write(JSON.stringify({ command: ['quit'], request_id: this.nextId++ }) + '\n')
+      } catch {
+        // Ignore errors during shutdown.
+      }
+    }
+    this.failAll()
+    try {
+      socket?.destroy()
+    } catch {
+      // Ignore socket cleanup errors.
+    }
+    try {
+      child?.kill()
+    } catch {
+      // Ignore process cleanup errors.
+    }
+    try {
+      unlinkSync(this.outPath)
+    } catch {
+      // Ignore missing temp thumbnail.
+    }
+  }
+}
+
 export class PreviewFrames {
   private archive?: Promise<Buffer | undefined>
   private session = new AbortController()
   private pending?: AbortController
   private cache = new Map<number, string>()
+  private worker?: LocalPreviewWorker
 
   constructor(
     private exe: string,
     private source: MediaSource,
     private mode: RemotePreviewMode = 'auto',
+    private tempDir?: string,
   ) {}
 
   configure(mode: RemotePreviewMode) {
@@ -102,9 +364,18 @@ export class PreviewFrames {
     }
   }
 
+  warm() {
+    if (this.source.itemId || this.source.thumbnails || this.session.signal.aborted) return
+    if (!this.exe || !this.source.url) return
+    this.worker ??= new LocalPreviewWorker(this.exe, this.source.url, this.tempDir)
+    void this.worker.start().catch(() => {})
+  }
+
   dispose() {
     this.session.abort()
     this.pending?.abort()
+    this.worker?.dispose()
+    this.worker = undefined
     this.cache.clear()
   }
 
@@ -126,16 +397,24 @@ export class PreviewFrames {
       if (data) frame = bifFrame(data, time)
     }
     if (!frame) {
-      if (isRemote && (this.mode === 'bif-only' || !allowRemoteDecode)) return ''
-      // Only start a decoder once the pointer settles. Index hits stay immediate.
-      await delay(isRemote ? 160 : 85, undefined, { signal: pending.signal }).catch(
-        () => {},
-      )
-      if (pending.signal.aborted) return ''
-      frame = await decodeFrame(this.exe, this.source, key, pending.signal)
+      if (isRemote) {
+        if (this.mode === 'bif-only' || !allowRemoteDecode) return ''
+        // Only start a remote decoder once the pointer settles. Index hits stay immediate.
+        await delay(160, undefined, { signal: pending.signal }).catch(() => {})
+        if (pending.signal.aborted) return ''
+        frame = await decodeFrame(this.exe, this.source, key, pending.signal)
+      } else {
+        if (this.exe && this.source.url) {
+          this.worker ??= new LocalPreviewWorker(this.exe, this.source.url, this.tempDir)
+          frame = await this.worker.capture(key, pending.signal)
+        }
+        if (!frame && !pending.signal.aborted) {
+          frame = await decodeFrame(this.exe, this.source, key, pending.signal)
+        }
+      }
     }
     if (pending.signal.aborted || !frame) return ''
-    if (this.cache.size >= 60) this.cache.delete(this.cache.keys().next().value!)
+    if (this.cache.size >= 200) this.cache.delete(this.cache.keys().next().value!)
     this.cache.set(key, frame)
     return frame
   }

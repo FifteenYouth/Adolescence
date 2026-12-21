@@ -12,7 +12,10 @@ export function clock(n: number) {
 }
 
 function Thumbnail({ timelineId, second }: { timelineId: string; second: number }) {
-  const [image, setImage] = useState<{ second: number; url: string }>()
+  const [image, setImage] = useState<{ url: string; empty?: boolean }>({ url: '' })
+  useEffect(() => {
+    setImage({ url: '' })
+  }, [timelineId])
   useEffect(() => {
     let active = true
     const timer = setTimeout(() => {
@@ -20,9 +23,9 @@ function Thumbnail({ timelineId, second }: { timelineId: string; second: number 
         .preview({ timelineId, time: second })
         .catch(() => '')
         .then((url) => {
-          if (active) setImage({ second, url })
+          if (active) setImage(url ? { url, empty: false } : { url: '', empty: true })
         })
-    }, 32)
+    }, 16)
     return () => {
       active = false
       clearTimeout(timer)
@@ -34,11 +37,11 @@ function Thumbnail({ timelineId, second }: { timelineId: string; second: number 
     },
     [timelineId],
   )
-  if (image?.second === second && !image.url) return null
+  if (image.empty && !image.url) return null
   return (
     <div className="seek-frame">
-      {image?.second === second ? (
-        <img src={image.url} alt="" onError={() => setImage({ second, url: '' })} />
+      {image.url ? (
+        <img src={image.url} alt="" onError={() => setImage({ url: '', empty: true })} />
       ) : (
         <LoaderCircle aria-label="正在读取预览" size={18} />
       )}

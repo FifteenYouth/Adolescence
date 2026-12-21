@@ -1196,6 +1196,13 @@ html.player-hud-mode body {
   padding: 9px 16px 10px;
   border-radius: 20px;
 }
+.hud-root[data-fullscreen='true'] .hud-dock {
+  width: min(1600px, 88vw);
+  padding: 14px 24px;
+}
+.hud-root[data-fullscreen='true'].hud-minimal .hud-dock {
+  width: min(1320px, 84vw);
+}
 .hud-minimal .hud-dock .hud-play-btn {
   width: 38px;
   height: 38px;

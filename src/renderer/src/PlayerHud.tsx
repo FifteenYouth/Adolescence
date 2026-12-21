@@ -408,6 +408,7 @@ export function PlayerHud() {
       style={{ ['--hud-alpha' as string]: String(hudAlpha) } as CSSProperties}
       data-wait={wait}
       data-state={p.status}
+      data-fullscreen={p.fullscreen ? 'true' : 'false'}
       data-controls={p.controlsHidden || p.boosting ? 'hidden' : 'visible'}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
