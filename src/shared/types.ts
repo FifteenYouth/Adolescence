@@ -23,6 +23,7 @@ export type Movie = {
   unplayedCount?: number
   overview?: string
   image?: string
+  posterId?: string
 }
 export type Season = {
   id: string
@@ -126,6 +127,11 @@ export type Playback = {
   cacheSeconds?: number
   droppedFrames?: number
   videoBitrate?: number
+  sourceBitrate?: number
+  networkBitrate?: number
+  lastNetworkBitrate?: number
+  cacheIdle?: boolean
+  mini?: boolean
   syncFailed?: boolean
   status: 'idle' | 'loading' | 'playing' | 'paused' | 'failed'
   title: string
@@ -172,7 +178,7 @@ export type Controls =
   | { action: 'setAudio'; id: number }
   | { action: 'setSubtitle'; id: number }
 export type PlayerWindowCommand =
-  | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'wake' }
+  | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' }
   | { action: 'pin'; pinned: boolean }
   | { action: 'drag'; dx: number; dy: number }
 export type PlayInput = string | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)

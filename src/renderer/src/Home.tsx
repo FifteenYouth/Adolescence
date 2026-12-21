@@ -174,11 +174,13 @@ function Feature({
 function Shelf({
   title,
   items,
+  poster,
   actions,
   open,
 }: {
   title: string
   items: Movie[]
+  poster: boolean
   actions: Actions
   open: () => void
 }) {
@@ -199,7 +201,7 @@ function Shelf({
       observer.disconnect()
       el.removeEventListener('scroll', measure)
     }
-  }, [items.length])
+  }, [items.length, poster])
   const move = (direction: number) => {
     const el = rail.current!
     el.scrollBy({
@@ -227,9 +229,9 @@ function Shelf({
           </div>
         )}
       </div>
-      <div className="rail" ref={rail}>
+      <div className={poster ? 'rail posters' : 'rail'} ref={rail}>
         {items.map((item) => (
-          <Card key={item.id} item={item} actions={actions} />
+          <Card key={item.id} item={item} actions={actions} poster={poster} />
         ))}
       </div>
     </section>
@@ -237,10 +239,12 @@ function Shelf({
 }
 function Latest({
   view,
+  poster,
   actions,
   navigate,
 }: {
   view: Catalog['views'][number]
+  poster: boolean
   actions: Actions
   navigate: Navigate
 }) {
@@ -263,6 +267,7 @@ function Latest({
       ) : query.data.items.length ? (
         <Shelf
           title={view.name}
+          poster={poster}
           items={query.data.items}
           open={() => navigate(route)}
           actions={actions}
@@ -274,6 +279,7 @@ function Latest({
 
 export function Home({
   data,
+  poster,
   actions,
   navigate,
   layout,
@@ -281,6 +287,7 @@ export function Home({
   tint,
 }: {
   data: Catalog
+  poster: boolean
   actions: Actions
   navigate: Navigate
   layout: Layout
@@ -301,6 +308,7 @@ export function Home({
       {!!data.resume.length && (
         <Shelf
           title="继续观看"
+          poster={poster}
           items={data.resume}
           actions={actions}
           open={() => navigate({ library: '', mode: 'resume', search: '', label: '继续观看' })}
@@ -309,6 +317,7 @@ export function Home({
       {!!data.items.length && (
         <Shelf
           title="最近添加"
+          poster={poster}
           items={data.items}
           actions={actions}
           open={() => navigate({ library: '', mode: 'library', search: '', label: '全部片库' })}
@@ -316,7 +325,7 @@ export function Home({
       )}
       {data.views.length > 1 &&
         data.views.map((view) => (
-          <Latest key={view.id} view={view} actions={actions} navigate={navigate} />
+          <Latest key={view.id} view={view} actions={actions} navigate={navigate} poster={poster} />
         ))}
     </>
   )

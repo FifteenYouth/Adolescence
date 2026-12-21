@@ -134,12 +134,21 @@ function Filters({ route, replace, total }: Omit<Props, 'actions'> & { total?: n
   )
 }
 
-export function Wall({ route, actions, replace }: Props) {
+export function Wall({ route, actions, replace, poster }: Props & { poster: boolean }) {
   const { label, ...criteria } = route
   const pane = useRef<HTMLDivElement>(null)
   const [viewport, set] = useState({ width: 900, height: 600, top: 0 })
+  const previousPoster = useRef(poster)
   useLayoutEffect(() => {
     const target = pane.current!
+    if (previousPoster.current !== poster) {
+      const { width, height, top } = viewport
+      const before = wallLayout(width, height, top, 0, previousPoster.current)
+      const after = wallLayout(width, height, top, 0, poster)
+      const index = Math.floor(top / before.stride) * before.columns
+      target.scrollTop = Math.floor(index / after.columns) * after.stride
+      previousPoster.current = poster
+    }
     let frame = 0
     const measure = () => {
       frame = 0
@@ -150,7 +159,7 @@ export function Wall({ route, actions, replace }: Props) {
           const height = target.clientHeight
           const top = target.scrollTop
           if (old.width === width && old.height === height) {
-            const { stride } = wallLayout(width, height, top, 0)
+            const { stride } = wallLayout(width, height, top, 0, poster)
             if (
               Math.floor(top / stride) === Math.floor(old.top / stride) &&
               Math.ceil((top + height) / stride) === Math.ceil((old.top + height) / stride)
@@ -172,7 +181,7 @@ export function Wall({ route, actions, replace }: Props) {
       cancelAnimationFrame(frame)
       target.removeEventListener('scroll', schedule)
     }
-  }, [])
+  }, [poster])
   const page = (offset: number) => ({
     queryKey: ['catalog', actions.server, criteria, offset],
     queryFn: () => window.desktop.browse({ ...criteria, offset }),
@@ -186,6 +195,7 @@ export function Wall({ route, actions, replace }: Props) {
     viewport.height,
     viewport.top,
     total,
+    poster,
   )
   const more = useQueries({ queries: offsets.filter((n) => n > 0).map(page) })
   const pages = new Map([
@@ -200,7 +210,7 @@ export function Wall({ route, actions, replace }: Props) {
     const item = data?.items[index]
     cells.push(
       item ? (
-        <Card key={i + '-' + item.id} item={item} actions={actions} />
+        <Card key={i + '-' + item.id} item={item} actions={actions} poster={poster} />
       ) : (
         <div className="placeholder" key={i} />
       ),
@@ -228,7 +238,7 @@ export function Wall({ route, actions, replace }: Props) {
         ) : null}
         <div style={{ height: stride * rows, position: 'relative' }}>
           <div
-            className="wall-rows"
+            className={poster ? 'wall-rows posters' : 'wall-rows'}
             style={{
               top: (start / columns) * stride,
               gridTemplateColumns: 'repeat(' + columns + ',minmax(0,1fr))',

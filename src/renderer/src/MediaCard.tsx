@@ -31,7 +31,7 @@ export function useVisible<T extends HTMLElement>() {
   return { ref, seen }
 }
 
-export function useArtwork(server: string, item: Movie, size: 'card' | 'hero', enabled = true) {
+export function useArtwork(server: string, item: Pick<Movie, 'id' | 'image'>, size: 'card' | 'hero', enabled = true) {
   return useQuery({
     queryKey: ['image', server, item.id, item.image, size],
     enabled: enabled && !!item.image,
@@ -46,9 +46,13 @@ function epShortCode(item: Movie) {
   return s + 'E' + String(item.episodeNumber).padStart(2, '0')
 }
 
-export function Card({ item, actions }: { item: Movie; actions: Actions }) {
+export function Card({ item, actions, poster = false }: { item: Movie; actions: Actions; poster?: boolean }) {
   const { ref, seen } = useVisible<HTMLElement>()
-  const { data } = useArtwork(actions.server, item, 'card', seen)
+  const art = poster && item.posterId ? { id: item.posterId, image: 'Primary' } : item
+  const primary = useArtwork(actions.server, art, 'card', seen)
+  const fallback = useArtwork(actions.server, item, 'card',
+    seen && art !== item && primary.isFetched && !primary.data)
+  const data = primary.data || (primary.isFetched ? fallback.data : undefined)
   const watching = item.duration > item.resume && item.resume > 0
   const isSeries = item.type === 'Series'
   const displayTitle = item.type === 'Episode' && item.seriesName ? item.seriesName : item.title
@@ -67,7 +71,7 @@ export function Card({ item, actions }: { item: Movie; actions: Actions }) {
         .filter(Boolean)
         .join(' · ')
   return (
-    <article ref={ref} className="card">
+    <article ref={ref} className={poster ? 'card poster' : 'card'}>
       <div className="card-surface">
         <button
           type="button"

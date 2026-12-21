@@ -7,25 +7,18 @@ import {
   ChevronLeft,
   ChevronDown,
   FolderOpen,
-  Play,
-  Pause,
-  Square,
   Maximize,
-  Languages,
-  Captions,
   X,
   Minus,
   LockKeyhole,
   UserRound,
   Server,
   Settings2,
-  PictureInPicture2,
 } from 'lucide-react'
 import { idle, type Playback, type Session, type Login } from '../../shared/types'
 import { Library } from './Library'
 import { Settings } from './Settings'
 import { ConnectionNotice } from './ConnectionNotice'
-import { useTimeline } from './useTimeline'
 import { PlayerHud } from './PlayerHud'
 import wordmark from '../../../prototype/assets/adolescence-wordmark.svg'
 import icon from '../../../prototype/assets/adolescence-128.png'
@@ -41,11 +34,6 @@ const cache = new QueryClient({
 const usePlayer = create<{ playback: Playback }>(() => ({ playback: idle }))
 function message(error: unknown) {
   return error instanceof Error ? error.message : '操作未完成。'
-}
-function clock(n: number) {
-  return [Math.floor(n / 3600), Math.floor(n / 60) % 60, Math.floor(n % 60)]
-    .map((x) => String(x).padStart(2, '0'))
-    .join(':')
 }
 function Brand() {
   return (
@@ -204,86 +192,36 @@ function Connect({ change, back }: { change: (s: Session) => void; back?: () => 
   )
 }
 
-function Transport() {
+function PlaybackError() {
   const p = usePlayer((s) => s.playback)
   const [retrying, retry] = useState(false)
   const [failure, report] = useState('')
   useEffect(() => report(''), [p.retry])
-  const { slider, position } = useTimeline(p)
-  if (p.status === 'idle') return null
-  const paused = p.status === 'paused'
+  if (p.status !== 'failed' || !p.message) return null
   return (
-    <div className="transport flex items-center gap-4" data-state={p.status}>
-      {p.message ? (
-        <>
-          <span>{failure || p.message}</span>
-          {p.retry && (
-            <button
-              disabled={retrying}
-              onClick={async () => {
-                if (!p.retry) return
-                retry(true)
-                try {
-                  await desktop.play(p.retry)
-                } catch (e) {
-                  report(message(e))
-                  window.dispatchEvent(new Event('check-emby'))
-                } finally {
-                  retry(false)
-                }
-              }}
-            >
-              {retrying ? '正在重试…' : '重试播放'}
-            </button>
-          )}
-        </>
-      ) : (
-        <>
-          <div className="track">
-            <strong className="truncate block">
-              {[p.title, p.subTitle].filter(Boolean).join(' · ')}
-            </strong>
-            <small>
-              {[
-                p.status === 'loading'
-                  ? p.loadingText || '正在打开…'
-                  : p.buffering
-                    ? '正在缓冲…'
-                    : clock(position),
-                p.decoder,
-                p.subtitle,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </small>
-          </div>
-          <button
-            aria-label={paused ? '继续' : '暂停'}
-            onClick={() => desktop.control({ action: 'pause' })}
-          >
-            {paused ? <Play /> : <Pause />}
-          </button>
-          <input {...slider} title="按住 Shift 精确定位" />
-          <button aria-label="音轨" onClick={() => desktop.control({ action: 'audio' })}>
-            <Languages />
-          </button>
-          <button aria-label="字幕" onClick={() => desktop.control({ action: 'subtitle' })}>
-            <Captions />
-          </button>
-          <button
-            aria-label="回到播放器"
-            title="回到播放器"
-            onClick={() => desktop.control({ action: 'focus' })}
-          >
-            <PictureInPicture2 />
-          </button>
-          <button aria-label="全屏" onClick={() => desktop.control({ action: 'fullscreen' })}>
-            <Maximize />
-          </button>
-        </>
+    <div role="alert" className="playback-error flex items-center gap-4">
+      <span>{failure || p.message}</span>
+      {p.retry && (
+        <button
+          disabled={retrying}
+          onClick={async () => {
+            if (!p.retry) return
+            retry(true)
+            try {
+              await desktop.play(p.retry)
+            } catch (e) {
+              report(message(e))
+              window.dispatchEvent(new Event('check-emby'))
+            } finally {
+              retry(false)
+            }
+          }}
+        >
+          {retrying ? '正在重试…' : '重试播放'}
+        </button>
       )}
-      <button aria-label="停止" onClick={() => desktop.control({ action: 'stop' })}>
-        {p.message ? <X /> : <Square />}
+      <button aria-label="关闭错误提示" onClick={() => desktop.control({ action: 'stop' })}>
+        <X />
       </button>
     </div>
   )
@@ -350,7 +288,7 @@ function App() {
             add={() => add(true)}
           />
         ))}
-      <Transport />
+      <PlaybackError />
     </>
   )
 }

@@ -69,7 +69,7 @@ export const control = z.union([
   z.object({ action: z.literal('setSubtitle'), id: z.int().min(0) }),
 ])
 export const playerWindowCommand = z.union([
-  z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'wake']) }),
+  z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake']) }),
   z.object({ action: z.literal('pin'), pinned: z.boolean() }),
   z.object({
     action: z.literal('drag'),

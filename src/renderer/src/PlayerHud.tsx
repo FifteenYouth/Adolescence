@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ChevronLeft,
+  PictureInPicture2,
+  Square,
   Info,
   Minus,
   Maximize,
@@ -29,6 +30,10 @@ import { ConnectionNotice } from './ConnectionNotice'
 
 const desktop = window.desktop
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
+
+function mbps(bits: number) {
+  return (bits / 1e6).toFixed(bits < 1e6 ? 2 : 1) + ' Mbps'
+}
 
 function clock(n: number) {
   if (!Number.isFinite(n) || n < 0) return '00:00'
@@ -74,7 +79,8 @@ export function PlayerHud() {
   }, [p.queueIndex, p.itemId])
   const [showStats, setShowStats] = useState(false)
   const [hovered, setHovered] = useState(false)
-  const dragRef = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
+  const suppressClick = useRef(false)
 
   useEffect(() => {
     document.documentElement.classList.add('player-hud-mode')
@@ -122,28 +128,45 @@ export function PlayerHud() {
   const volPct = p.mute ? 0 : Math.min(100, Math.max(0, p.volume))
   const paused = p.status === 'paused'
   const opening = p.status === 'loading' || p.status === 'idle'
+  const decoder = opening ? undefined : p.decoder && p.decoder !== 'no' ? '硬解' : '软解'
+  const actual = !p.remote
+    ? '本地文件'
+    : p.cacheIdle && !p.buffering
+      ? p.lastNetworkBitrate
+        ? '上次 ' + mbps(p.lastNetworkBitrate)
+        : '缓存充足'
+      : p.networkBitrate == null
+        ? '采样中…'
+        : mbps(p.networkBitrate)
   const wait = opening ? 'loading' : p.buffering ? 'buffering' : p.seeking ? 'seeking' : undefined
   const label = opening ? p.loadingText || '正在加载视频' : p.buffering ? '正在缓冲' : '正在跳转'
   const percentage = p.buffering ? p.bufferPercent : undefined
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest('button,input')) return
-    dragRef.current = { x: e.screenX, y: e.screenY, moved: false }
+    if (!e.isPrimary || e.button !== 0) return
+    suppressClick.current = false
+    if (
+      p.fullscreen ||
+      (e.target as Element).closest('button,input,.hud-dock,.hud-stats,.network-notice,.hud-skip')
+    )
+      return
+    suppressClick.current = e.target !== e.currentTarget
+    dragRef.current = { id: e.pointerId, x: e.screenX, y: e.screenY }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const moveDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return
+    if (dragRef.current?.id !== e.pointerId || p.fullscreen) return
     const dx = e.screenX - dragRef.current.x
     const dy = e.screenY - dragRef.current.y
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
-      dragRef.current.moved = true
+    if (Math.hypot(dx, dy) >= (suppressClick.current ? 1 : 4)) {
+      suppressClick.current = true
       dragRef.current.x = e.screenX
       dragRef.current.y = e.screenY
       void desktop.playerWindow({ action: 'drag', dx, dy })
     }
   }
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (dragRef.current) {
+    if (dragRef.current?.id === e.pointerId) {
       if (e.currentTarget.hasPointerCapture(e.pointerId))
         e.currentTarget.releasePointerCapture(e.pointerId)
       dragRef.current = null
@@ -158,15 +181,21 @@ export function PlayerHud() {
       data-wait={wait}
       data-state={p.status}
       data-controls={p.controlsHidden || p.boosting ? 'hidden' : 'visible'}
+      onPointerDown={startDrag}
+      onPointerMove={moveDrag}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onLostPointerCapture={endDrag}
       onMouseMove={() => void desktop.playerWindow({ action: 'wake' })}
       onClick={(e) => {
-        if (e.target === e.currentTarget) {
+        if (e.target === e.currentTarget && !suppressClick.current) {
           if (menu) setMenu(null)
           else void desktop.control({ action: 'pause' })
         }
       }}
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) void desktop.playerWindow({ action: 'fullscreen' })
+        if (e.target === e.currentTarget && !suppressClick.current)
+          void desktop.playerWindow({ action: 'fullscreen' })
       }}
     >
       <div className="hud-scrim" aria-hidden="true" />
@@ -196,22 +225,34 @@ export function PlayerHud() {
         className="hud-top"
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
-        onPointerDown={startDrag}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
       >
-        <button
-          className="hud-circle"
-          aria-label="停止并返回"
-          title="停止并返回"
-          onClick={() => void desktop.playerWindow({ action: 'close' })}
-        >
-          <ChevronLeft />
-        </button>
+        <div className="lights flex">
+          <button
+            aria-label="关闭播放器"
+            title="停止并返回"
+            onClick={() => desktop.playerWindow({ action: 'close' })}
+          >
+            <X />
+          </button>
+          <button
+            aria-label="最小化"
+            title="最小化"
+            onClick={() => desktop.playerWindow({ action: 'minimize' })}
+          >
+            <Minus />
+          </button>
+          <button
+            aria-label="最大化或还原"
+            title="最大化或还原"
+            onClick={() => desktop.playerWindow({ action: 'maximize' })}
+          >
+            <Maximize />
+          </button>
+        </div>
         <div className="hud-title">
           <strong className="truncate">{p.title || 'Adolescence'}</strong>
           <small className="truncate">
-            {[p.subTitle, p.syncFailed ? '进度未同步' : undefined, p.decoder, p.videoSize, p.subtitle]
+            {[p.subTitle, p.syncFailed ? '进度未同步' : undefined, decoder, p.videoSize, p.subtitle]
               .filter(Boolean)
               .join(' · ')}
           </small>
@@ -236,11 +277,13 @@ export function PlayerHud() {
             <Info />
           </button>
           <button
-            aria-label="最小化"
-            title="最小化"
-            onClick={() => void desktop.playerWindow({ action: 'minimize' })}
+            aria-label={p.mini ? '退出小窗' : '小窗播放'}
+            title={p.mini ? '退出小窗' : '小窗播放并置顶'}
+            aria-pressed={!!p.mini}
+            className={p.mini ? 'active' : ''}
+            onClick={() => void desktop.playerWindow({ action: 'mini' })}
           >
-            <Minus />
+            <PictureInPicture2 />
           </button>
           <button
             aria-label={p.fullscreen ? '退出全屏' : '全屏'}
@@ -248,13 +291,6 @@ export function PlayerHud() {
             onClick={() => void desktop.playerWindow({ action: 'fullscreen' })}
           >
             {p.fullscreen ? <Minimize /> : <Maximize />}
-          </button>
-          <button
-            aria-label="关闭播放器"
-            title="关闭播放器"
-            onClick={() => void desktop.playerWindow({ action: 'close' })}
-          >
-            <X />
           </button>
         </div>
       </div>
@@ -266,8 +302,8 @@ export function PlayerHud() {
           onMouseLeave={() => setHovered(false)}
         >
           <div>
-            <span>硬件解码</span>
-            <b>{p.decoder || '软解'}</b>
+            <span>解码方式</span>
+            <b>{decoder ?? '初始化中'}</b>
           </div>
           <div>
             <span>分辨率</span>
@@ -277,9 +313,19 @@ export function PlayerHud() {
             <span>播放速度</span>
             <b>{p.speed}×</b>
           </div>
-          <div>
+          <div title="优先显示视频流码率，缺失时用片源总码率估算">
             <span>视频码率</span>
-            <b>{p.videoBitrate ? (p.videoBitrate / 1e6).toFixed(1) + ' Mbps' : '—'}</b>
+            <b>
+              {p.videoBitrate
+                ? mbps(p.videoBitrate)
+                : p.sourceBitrate
+                  ? '约 ' + mbps(p.sourceBitrate)
+                  : '—'}
+            </b>
+          </div>
+          <div title="最近一秒的网络读取速率。缓存充足时暂停下载，显示上次有数据时的速率。">
+            <span>实际码率</span>
+            <b>{actual}</b>
           </div>
           <div>
             <span>已缓冲</span>
@@ -483,6 +529,13 @@ export function PlayerHud() {
 
         <div className="hud-row">
           <div className="hud-sound">
+            <button
+              aria-label="停止"
+              title="停止播放"
+              onClick={() => desktop.control({ action: 'stop' })}
+            >
+              <Square />
+            </button>
             <button
               aria-label={p.mute ? '取消静音' : '静音'}
               title={p.mute ? '取消静音' : '静音'}

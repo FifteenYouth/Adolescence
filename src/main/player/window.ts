@@ -18,6 +18,7 @@ export class PlayerWindow {
   private closed = false
   private fullscreen = false
   private restoreBounds?: Electron.Rectangle
+  private miniRestore?: { bounds: Electron.Rectangle; maximized: boolean }
   private lastPlayback?: Playback
   private hudReady = false
 
@@ -60,6 +61,7 @@ export class PlayerWindow {
     this.pinned = false
     this.fullscreen = false
     this.restoreBounds = undefined
+    this.miniRestore = undefined
     this.hudReady = false
 
     const host = new BrowserWindow({
@@ -190,10 +192,11 @@ export class PlayerWindow {
 
   private sendPlayback() {
     if (!this.hudReady || !this.hud || this.hud.isDestroyed() || !this.lastPlayback) return
-    this.hud.webContents.send(
-      'playback',
-      this.controlsHidden ? { ...this.lastPlayback, controlsHidden: true } : this.lastPlayback,
-    )
+    this.hud.webContents.send('playback', {
+      ...this.lastPlayback,
+      controlsHidden: this.controlsHidden,
+      mini: !!this.miniRestore,
+    })
   }
 
   // Fully transparent areas can pass pointer input to the mpv child HWND.
@@ -280,9 +283,31 @@ export class PlayerWindow {
     this.wakeHud()
   }
 
+  private setMini(value: boolean) {
+    const host = this.host
+    if (!host || host.isDestroyed() || value === !!this.miniRestore) return
+    if (value) {
+      if (this.fullscreen) this.setFullScreen(false)
+      this.miniRestore = { bounds: host.getNormalBounds(), maximized: host.isMaximized() }
+      if (this.miniRestore.maximized) host.unmaximize()
+      const work = screen.getDisplayMatching(host.getBounds()).workArea
+      host.setBounds({ x: work.x + work.width - 660, y: work.y + work.height - 400, width: 640, height: 380 })
+      host.setAlwaysOnTop(true)
+    } else if (this.miniRestore) {
+      host.setAlwaysOnTop(false)
+      host.setBounds(this.miniRestore.bounds)
+      if (this.miniRestore.maximized) host.maximize()
+      this.miniRestore = undefined
+    }
+    this.syncBounds()
+    this.sendPlayback()
+    this.wakeHud()
+  }
+
   setFullScreen(value: boolean) {
     if (!this.host || this.host.isDestroyed() || value === this.fullscreen) return
     if (value) {
+      this.setMini(false)
       this.restoreBounds = this.host.getBounds()
       const display = screen.getDisplayMatching(this.restoreBounds)
       this.fullscreen = true
@@ -307,7 +332,10 @@ export class PlayerWindow {
       this.callbacks.onClose()
     } else if (cmd.action === 'minimize') {
       this.host.minimize()
+    } else if (cmd.action === 'mini') {
+      this.setMini(!this.miniRestore)
     } else if (cmd.action === 'maximize') {
+      this.setMini(false)
       if (this.fullscreen) {
         this.setFullScreen(false)
       } else if (this.host.isMaximized()) {

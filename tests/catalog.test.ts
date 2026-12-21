@@ -157,6 +157,14 @@ describe('catalog', () => {
   })
 })
 describe('windowed wall', () => {
+  it('sizes poster rows for 2:3 covers and loads the final page', () => {
+    const top = wallLayout(920, 675, 0, 2048, true)
+    expect(top.columns).toBe(5)
+    expect(top.stride).toBe(330)
+    const end = wallLayout(920, 675, top.rows * top.stride - 675, 2048, true)
+    expect(end.end).toBe(2048)
+    expect(end.offsets).toContain(Math.floor(2047 / pageSize) * pageSize)
+  })
   it('renders only nearby rows and covers every intersecting page', () => {
     const top = wallLayout(920, 675, 0, 12000)
     expect(top.columns).toBe(4)

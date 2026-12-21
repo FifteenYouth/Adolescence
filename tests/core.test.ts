@@ -65,7 +65,7 @@ describe('Emby', () => {
         ImageTags: { Primary: 'p' },
         UserData: { Played: false, UnplayedItemCount: 4 },
       }),
-    ).toMatchObject({ type: 'Series', image: 'Backdrop', played: false, unplayedCount: 4 })
+    ).toMatchObject({ type: 'Series', image: 'Backdrop', posterId: 's1', played: false, unplayedCount: 4 })
     expect(
       movie({
         Id: 'e1',
@@ -83,6 +83,7 @@ describe('Emby', () => {
       type: 'Episode',
       title: '越过静海',
       seriesId: 's1',
+      posterId: 's1',
       seriesName: '苍穹观测窗',
       seasonNumber: 2,
       episodeNumber: 4,
@@ -152,25 +153,29 @@ describe('Emby', () => {
     expect(fetch.mock.calls[5][0]).toContain('/Items/item1/ExternalId/Imdb')
     expect(fetch.mock.calls[5][1].method).toBe('POST')
   })
-  it('searches and applies a remote image with its provider metadata', async () => {
+  it.each(['Primary', 'Backdrop'] as const)('applies a remote %s with the original URL via POST', async (type) => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json({ Images: [{ Url: 'https://images.example/poster.jpg', ThumbnailUrl: 'https://images.example/poster-small.jpg', ProviderName: 'TheMovieDb', Width: 1000, Height: 1500, Language: 'en', CommunityRating: 8.2, VoteCount: 12 }] }))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockImplementationOnce((_url, init) => Promise.resolve(new Response(null, { status: init.method === 'POST' ? 204 : 404 })))
     vi.stubGlobal('fetch', fetch)
     const api = new Emby(
       { id: 'srv', name: 'Test', url: target.url, username: 'U', userId: 'u1', token: 'tok', userAgent: target.userAgent, referer: target.referer, allowBadCert: false },
       'dev',
     )
-    const images = await api.searchImages('item1', 'Primary')
+    const images = await api.searchImages('item1', type)
     expect(new URL(fetch.mock.calls[0][0] as string).pathname).toMatch(/\/Items\/item1\/RemoteImages$/)
-    expect(new URL(fetch.mock.calls[0][0] as string).searchParams.get('Type')).toBe('Primary')
+    expect(new URL(fetch.mock.calls[0][0] as string).searchParams.get('Type')).toBe(type)
+    expect(fetch.mock.calls[0][1].method).toBe('GET')
     expect(images[0]).toMatchObject({ url: 'https://images.example/poster.jpg', thumbnailUrl: 'https://images.example/poster-small.jpg', providerName: 'TheMovieDb', width: 1000, height: 1500 })
-    await api.applyRemoteImage('item1', 'Primary', images[0])
+    await api.applyRemoteImage('item1', type, images[0])
+    expect(fetch.mock.calls[1][1].method).toBe('POST')
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual(type === 'Backdrop' ? { ImageIndex: 0 } : {})
     const applyUrl = new URL(fetch.mock.calls[1][0] as string)
     expect(applyUrl.pathname).toMatch(/\/Items\/item1\/RemoteImages\/Download$/)
     expect(applyUrl.searchParams.get('ImageUrl')).toBe('https://images.example/poster.jpg')
     expect(applyUrl.searchParams.get('ProviderName')).toBe('TheMovieDb')
+    expect(applyUrl.searchParams.get('Type')).toBe(type)
   })
 })
 describe('mpv', () => {

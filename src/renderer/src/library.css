@@ -592,10 +592,16 @@
   overflow: auto;
   margin: 0 22px;
   padding: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: #14223438 transparent;
+}
+.remote-image-grid.backdrops {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
 }
 .remote-image-grid button {
   display: grid;
-  grid-template-rows: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 4px;
   min-width: 0;
   overflow: hidden;
   border-radius: 12px;
@@ -608,15 +614,21 @@
   position: relative;
   display: grid;
   place-items: center;
-  min-height: 142px;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  border-radius: 9px;
   overflow: hidden;
   background: linear-gradient(145deg, #cfd6dc, #eef2f5);
+}
+.backdrops .remote-image-preview {
+  aspect-ratio: 16 / 9;
 }
 .remote-image-preview img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  object-fit: contain;
   opacity: 0;
   transition: opacity 0.18s ease;
 }
@@ -626,22 +638,11 @@
 .remote-image-failed { display: grid; place-items: center; gap: 7px; color: #69717d; }
 .remote-image-failed svg { width: 20px; height: 20px; }
 @keyframes metadata-spin { to { transform: rotate(360deg); } }
-.remote-image-grid button.is-loading .remote-image-preview img { opacity: 0.06; }
-.remote-image-grid button.is-loading:hover .remote-image-preview img { opacity: 0.14; }
-.remote-image-grid button.is-loading > span:not(.remote-image-preview) { display: none; }
-.remote-image-grid button.is-loading::after { content: '加载中'; margin: -24px auto 9px; color: #69717d; font-size: 11px; }
 .remote-image-grid button:hover {
   background: #ffffffac;
   box-shadow: inset 0 0 0 2px #ffffffd9, 0 4px 14px #22304720;
 }
-.remote-image-grid img {
-  display: block;
-  width: 100%;
-  height: 142px;
-  object-fit: contain;
-  background: #10151b16;
-}
-.remote-image-grid span {
+.remote-image-grid button > span:not(.remote-image-preview) {
   margin: 7px 5px 2px;
   overflow: hidden;
   font-size: 12px;
@@ -1201,6 +1202,22 @@
 }
 .rail .card {
   scroll-snap-align: start;
+}
+.rail.posters {
+  --cols: max(3, round((100cqw + 20px) / 185px, 1));
+}
+.posters .frame,
+.posters .placeholder {
+  aspect-ratio: 2 / 3;
+  border-radius: 11px;
+}
+.posters .card-hover-actions {
+  inset: auto 7px 9px;
+  gap: 4px;
+}
+.posters .card-hover-actions button {
+  width: 28px;
+  height: 28px;
 }
 .card .frame {
   transition: box-shadow 0.2s;

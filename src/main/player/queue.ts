@@ -15,6 +15,8 @@ export type QueueEntry = {
 }
 export type TrackHint = { index: number; ordinal: number; external: boolean }
 export type MediaSource = {
+  videoBitrate?: number
+  sourceBitrate?: number
   audioHint?: TrackHint
   subtitleHint?: TrackHint | 'off'
   chapters?: Chapter[]

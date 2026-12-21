@@ -12,7 +12,10 @@ import {
   LayoutGrid,
   LibraryBig,
   PanelLeft,
+  PictureInPicture2,
   Plus,
+  RectangleHorizontal,
+  RectangleVertical,
   RefreshCw,
   Search,
   Settings,
@@ -136,6 +139,7 @@ export function Library({
   const active = session.activeServerId!
   const qc = useQueryClient()
   const [layout, setLayout] = useState<Layout>(saved)
+  const [poster, setPoster] = useState(() => localStorage.getItem('home-artwork') !== 'backdrop')
   const [art, tint] = useState('')
   const [collapsed, collapse] = useState(false)
   const [routes, history] = useState<Section[]>([home])
@@ -300,6 +304,12 @@ export function Library({
               ]),
             )}
           </div>
+          {playing && (
+            <button onClick={() => desktop.control({ action: 'focus' })}>
+              <PictureInPicture2 />
+              回到播放器
+            </button>
+          )}
           <button title="设置 (Ctrl+,)" onClick={openSettings}>
             <Settings />
             设置
@@ -319,7 +329,14 @@ export function Library({
               value={active}
               options={session.servers.map((s) => ({
                 value: s.id,
-                content: <><span>{s.name} · {s.username}</span><small>{s.username}</small></>,
+                content: (
+                  <>
+                    <span>
+                      {s.name} · {s.username}
+                    </span>
+                    <small>{s.username}</small>
+                  </>
+                ),
               }))}
               change={(next) => perform(() => desktop.select(next).then(change))}
             >
@@ -358,6 +375,47 @@ export function Library({
               <h1 className="truncate">{route.label}</h1>
             )}
             <div className="toolbar-tools">
+              {collapsed && playing && (
+                <button
+                  title="回到播放器"
+                  aria-label="回到播放器"
+                  onClick={() => desktop.control({ action: 'focus' })}
+                >
+                  <PictureInPicture2 />
+                </button>
+              )}
+              <ChoiceMenu
+                name="layout"
+                label="片架封面"
+                title={poster ? '片架封面 · 竖版海报' : '片架封面 · 横版剧照'}
+                value={poster ? 'poster' : 'backdrop'}
+                options={[
+                  {
+                    value: 'poster',
+                    content: (
+                      <>
+                        <RectangleVertical />
+                        竖版海报
+                      </>
+                    ),
+                  },
+                  {
+                    value: 'backdrop',
+                    content: (
+                      <>
+                        <RectangleHorizontal />
+                        横版剧照
+                      </>
+                    ),
+                  },
+                ]}
+                change={(value) => {
+                  setPoster(value === 'poster')
+                  localStorage.setItem('home-artwork', value)
+                }}
+              >
+                {poster ? <RectangleVertical /> : <RectangleHorizontal />}
+              </ChoiceMenu>
               {isHome && <LayoutMenu layout={layout} change={setLayout} />}
               {collapsed && (
                 <button aria-label="设置" title="设置 (Ctrl+,)" onClick={openSettings}>
@@ -422,6 +480,7 @@ export function Library({
               ) : (
                 <Home
                   data={homeQuery.data}
+                  poster={poster}
                   actions={actions}
                   navigate={visit}
                   layout={layout}
@@ -432,6 +491,7 @@ export function Library({
             </div>
           ) : (
             <Wall
+              poster={poster}
               key={JSON.stringify(route)}
               route={route}
               actions={actions}

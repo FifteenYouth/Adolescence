@@ -4,6 +4,44 @@ import type { Identification, MediaDetail, RemoteImage } from '../../shared/type
 
 const desktop = window.desktop
 
+function ImageChoice({ image, busy, apply }: {
+  image: RemoteImage
+  busy: boolean
+  apply: (image: RemoteImage) => Promise<void>
+}) {
+  const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const size = image.width && image.height ? image.width + ' × ' + image.height : ''
+  const failed = state === 'failed'
+  return (
+    <button
+      className={state === 'loading' ? 'is-loading' : ''}
+      disabled={busy || state === 'loading'}
+      onClick={() => failed ? setState('loading') : void apply(image)}
+      aria-label={(failed ? '重试预览 ' : '应用图片 ') + image.providerName + ' ' + size}
+    >
+      <span className="remote-image-preview">
+        {failed ? (
+          <span className="remote-image-failed"><RotateCw /><small>点击重试预览</small></span>
+        ) : (
+          <>
+            {state === 'loading' && <LoaderCircle className="metadata-spinner remote-image-spinner" />}
+            <img
+              src={image.thumbnailUrl ?? image.url}
+              alt=""
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onLoad={() => setState('ready')}
+              onError={() => setState('failed')}
+            />
+          </>
+        )}
+      </span>
+      <span>{image.providerName}</span>
+      <small>{size || image.language}</small>
+    </button>
+  )
+}
+
 export function MetadataTools({ detail, changed, failed }: {
   detail: MediaDetail
   changed: () => Promise<void>
@@ -20,8 +58,7 @@ export function MetadataTools({ detail, changed, failed }: {
   const [overview, setOverview] = useState(detail.overview ?? '')
   const [results, setResults] = useState<Identification[]>([])
   const [imageResults, setImageResults] = useState<RemoteImage[]>([])
-  const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set())
-  const [failedImages, setFailedImages] = useState<Set<string>>(() => new Set())
+  const [imageTask, setImageTask] = useState<'search' | 'apply' | 'upload' | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [imageType, setImageType] = useState<'Primary' | 'Backdrop' | null>(null)
@@ -41,8 +78,6 @@ export function MetadataTools({ detail, changed, failed }: {
   useEffect(() => {
     if (imageType) {
       setImageResults([])
-      setLoadedImages(new Set())
-      setFailedImages(new Set())
       setNotice('')
       setError('')
     }
@@ -90,6 +125,7 @@ export function MetadataTools({ detail, changed, failed }: {
       setError(message)
       failed(message)
     } finally {
+      setImageTask(null)
       setBusy(false)
     }
   }
@@ -110,6 +146,7 @@ export function MetadataTools({ detail, changed, failed }: {
 
   async function chooseImage(type: 'Primary' | 'Backdrop') {
     await run(async () => {
+      setImageTask('upload')
       if (await desktop.selectImage({ id: detail.id, type })) {
         await changed()
         setNotice(type === 'Primary' ? '海报已更新。' : '背景图已更新。')
@@ -119,27 +156,21 @@ export function MetadataTools({ detail, changed, failed }: {
   async function searchImages() {
     if (!imageType) return
     await run(async () => {
+      setImageTask('search')
+      setImageResults([])
       const found = await desktop.searchImages({ id: detail.id, type: imageType })
       setImageResults(found)
-      setLoadedImages(new Set())
-      setFailedImages(new Set())
       setNotice(found.length ? '选择图片以替换当前图像。' : '没有找到在线图片，可上传本地图片。')
     })
   }
   async function applyImage(image: RemoteImage) {
     if (!imageType) return
     await run(async () => {
+      setImageTask('apply')
       await desktop.applyRemoteImage({ id: detail.id, type: imageType, image })
       await changed()
       setImageType(null)
     })
-  }
-  function retryPreview(image: RemoteImage, key: string) {
-    setFailedImages((prev) => { const next = new Set(prev); next.delete(key); return next })
-    const probe = new window.Image()
-    probe.onload = () => setLoadedImages((prev) => new Set(prev).add(key))
-    probe.onerror = () => setFailedImages((prev) => new Set(prev).add(key))
-    probe.src = image.thumbnailUrl ?? image.url
   }
 
   return (
@@ -219,11 +250,27 @@ export function MetadataTools({ detail, changed, failed }: {
         <header><div><small>{detail.title}</small><h2>{imageType === 'Primary' ? '更换海报' : '更换背景图'}</h2></div><button aria-label="关闭" onClick={() => setImageType(null)}><X /></button></header>
         <div className="remote-image-controls">
           <p>搜索 Emby 图片库，或从本机上传 JPG、PNG、WebP（最大 16 MiB）。</p>
-          <button className="metadata-primary" disabled={busy} aria-busy={busy} onClick={() => void searchImages()}>{busy ? <LoaderCircle className="metadata-spinner" size={15} /> : <ScanSearch size={15} />}{busy ? '正在搜索…' : '搜索在线图片'}</button>
+          <button className="metadata-primary" disabled={busy} aria-busy={imageTask === 'search'} onClick={() => void searchImages()}>
+            {imageTask === 'search' ? <><LoaderCircle className="metadata-spinner" size={15} />正在搜索…</> : <><ScanSearch size={15} />搜索在线图片</>}
+          </button>
         </div>
         {notice && <p role="status">{notice}</p>}
-        {imageResults.length > 0 && <div className="remote-image-grid">{imageResults.map((image, index) => { const key = image.url + index; return <button key={key} className={!loadedImages.has(key) ? 'is-loading' : ''} disabled={busy} title={image.providerName + (image.width && image.height ? ' · ' + image.width + ' × ' + image.height : '')} onClick={() => failedImages.has(key) ? retryPreview(image, key) : void applyImage(image)} aria-label={failedImages.has(key) ? '重试 ' + image.providerName + ' 图片预览' : '应用 ' + image.providerName + ' 图片'}><span className="remote-image-preview">{failedImages.has(key) ? <span className="remote-image-failed"><RotateCw /><small>点击重试预览</small></span> : <>{!loadedImages.has(key) && <LoaderCircle className="metadata-spinner remote-image-spinner" />}<img src={image.thumbnailUrl ?? image.url} alt="" loading="lazy" referrerPolicy="no-referrer" onLoad={() => setLoadedImages((prev) => new Set(prev).add(key))} onError={() => setFailedImages((prev) => new Set(prev).add(key))} /></>}</span><span>{image.providerName}</span><small>{image.width && image.height ? image.width + ' × ' + image.height : image.language ?? ''}</small></button> })}</div>}
-        <footer><span role="status" className={error ? 'error' : ''}>{error || (busy ? '正在处理，请稍候…' : '')}</span><button onClick={() => setImageType(null)}>取消</button><button disabled={busy} aria-busy={busy} onClick={() => void chooseImage(imageType)}>{busy ? <LoaderCircle className="metadata-spinner" /> : <>上传本地图片… <Upload size={15} /></>}</button></footer>
+        {imageResults.length > 0 && (
+          <div className={'remote-image-grid' + (imageType === 'Backdrop' ? ' backdrops' : '')}>
+            {imageResults.map((image, index) => (
+              <ImageChoice key={image.url + index} image={image} busy={busy} apply={applyImage} />
+            ))}
+          </div>
+        )}
+        <footer>
+          <span role="status" className={error ? 'error' : ''}>
+            {error || (imageTask === 'apply' && <><LoaderCircle className="metadata-spinner" size={15} /> 正在应用图片…</>)}
+          </span>
+          <button onClick={() => setImageType(null)}>取消</button>
+          <button disabled={busy} onClick={() => void chooseImage(imageType)}>
+            上传本地图片… {imageTask === 'upload' ? <LoaderCircle className="metadata-spinner" /> : <Upload size={15} />}
+          </button>
+        </footer>
       </dialog>}
 
       {confirmRemove && <dialog ref={removeDialog} className="metadata-dialog metadata-confirm" aria-modal="true" aria-label="移除识别" onCancel={() => setConfirmRemove(false)}>

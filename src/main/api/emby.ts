@@ -22,6 +22,8 @@ import { id, mediaURL, normalize, seconds, ticks, UserError } from '../utils'
 
 const mediaStreamSchema = z.object({
   Type: z.string(),
+  BitRate: z.number().nullish(),
+  Bitrate: z.number().nullish(),
   Language: z.string().nullish(),
   IsExternal: z.boolean().optional(),
   Index: z.int().nonnegative(),
@@ -217,6 +219,7 @@ export function movie(it: z.infer<typeof item>): Movie {
     unplayedCount: it.UserData?.UnplayedItemCount,
     overview: it.Overview ?? undefined,
     image,
+    posterId: type === 'Episode' ? it.SeriesId : it.ImageTags?.Primary ? it.Id : undefined,
   }
 }
 
@@ -587,8 +590,9 @@ export class Emby {
       this.server,
       this.device,
       '/Items/' + itemId + '/RemoteImages/Download?' + query,
-      undefined,
+      type === 'Backdrop' ? { ImageIndex: 0 } : {},
       30000,
+      'POST',
     )
     await response.body?.cancel()
   }
@@ -756,6 +760,7 @@ export class Emby {
     )
     const subtitles: NonNullable<MediaSource['subtitles']> = []
     const streams = source.MediaStreams?.length ? source.MediaStreams : (info.streams ?? [])
+    const video = streams.find((stream) => stream.Type === 'Video')
     for (const t of streams) {
       if (!supportedSub(t) || !t.IsExternal) continue
       const ext = t.Codec?.toLowerCase()
@@ -814,6 +819,8 @@ export class Emby {
     }
     return {
       itemId: info.id,
+      videoBitrate: video?.BitRate || video?.Bitrate || undefined,
+      sourceBitrate: source.Bitrate || undefined,
       audioHint: hint('Audio', options?.audioIndex),
       subtitleHint: options?.subtitleIndex === -1 ? 'off' : hint('Subtitle', options?.subtitleIndex),
       chapters: info.chapters,

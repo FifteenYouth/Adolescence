@@ -193,7 +193,7 @@ export class Player {
     let voReady = false
     let audioChoice: Track | undefined, subtitleChoice: Track | 'off' | undefined
     if (initial.subtitleHint === 'off') subtitleChoice = 'off'
-    const stats: Partial<Playback> = {}
+    let stats: Partial<Playback> = {}
     const createProgress = () => {
       const reporter = new Progress(
         source.report,
@@ -256,6 +256,8 @@ export class Player {
     }
     // After replacing a file, ignore the outgoing end-file until the next start-file.
     const load = () => {
+      stats = {}
+      lastStats = 0
       pendingEntry = undefined
       embedded = undefined
       spans = []
@@ -289,7 +291,11 @@ export class Player {
         videoSize: undefined,
         cacheSeconds: undefined,
         droppedFrames: undefined,
-        videoBitrate: undefined,
+        videoBitrate: source.videoBitrate,
+        sourceBitrate: source.sourceBitrate,
+        networkBitrate: undefined,
+        lastNetworkBitrate: undefined,
+        cacheIdle: undefined,
         syncFailed: false,
       })
       send(['set_property', 'force-media-title', source.title], 1)
@@ -342,6 +348,12 @@ export class Player {
         status: 'loading',
         segment: undefined,
         remote: !!entry.itemId,
+        videoBitrate: undefined,
+        sourceBitrate: undefined,
+        networkBitrate: undefined,
+        lastNetworkBitrate: undefined,
+        cacheIdle: undefined,
+        decoder: undefined,
         buffering: false,
         bufferPercent: undefined,
         seeking: false,
@@ -433,6 +445,7 @@ export class Player {
       }
       if (m.request_id === 101 && loaded && typeof m.data === 'number') {
         update({ duration: m.data })
+        if (!source.sourceBitrate) send(['get_property', 'file-size'], 104)
         refreshSpans()
       }
       if (m.request_id && loaded && !changing) {
@@ -499,6 +512,7 @@ export class Player {
       } else if (m.event === 'playback-restart' && loaded && started) {
         if (changing) {
           clearTimeout(timeout)
+          send(['get_property', 'hwdec-current'], 105)
           changing = false
           update({
             status: paused ? 'paused' : 'playing',
@@ -514,6 +528,11 @@ export class Player {
           positionRequest = ++seekId
           send(['get_property', 'time-pos'], positionRequest)
         }
+      } else if (m.request_id === 104 && loaded && typeof m.data === 'number') {
+        if (!source.sourceBitrate && m.data > 0 && this.state.duration > 0)
+          update({ sourceBitrate: (m.data * 8) / this.state.duration })
+      } else if (m.request_id === 105 && loaded && typeof m.data === 'string') {
+        update({ decoder: m.data })
       } else if (m.request_id === 103 && loaded) {
         embedded = chapters(m.data)
         refreshSpans()
@@ -540,17 +559,24 @@ export class Player {
             })
           return
         }
-        if (
-          m.name === 'demuxer-cache-duration' ||
-          m.name === 'frame-drop-count' ||
-          m.name === 'video-bitrate'
-        ) {
-          const key =
-            m.name === 'demuxer-cache-duration'
-              ? 'cacheSeconds'
-              : m.name === 'frame-drop-count'
-                ? 'droppedFrames'
-                : 'videoBitrate'
+        if (m.name === 'cache-speed' && started && source.itemId) {
+          const networkBitrate = typeof v === 'number' && v >= 0 ? v * 8 : undefined
+          update({
+            networkBitrate,
+            lastNetworkBitrate: networkBitrate || this.state.lastNetworkBitrate,
+          })
+          return
+        }
+        if (m.name === 'demuxer-cache-idle' && started && source.itemId) {
+          update({ cacheIdle: v === true })
+          return
+        }
+        if (m.name === 'video-bitrate') {
+          if (started && typeof v === 'number' && v > 0) update({ videoBitrate: v })
+          return
+        }
+        if (m.name === 'demuxer-cache-duration' || m.name === 'frame-drop-count') {
+          const key = m.name === 'demuxer-cache-duration' ? 'cacheSeconds' : 'droppedFrames'
           stats[key] = typeof v === 'number' ? v : undefined
           if (Date.now() - lastStats >= 600) {
             lastStats = Date.now()
@@ -662,6 +688,8 @@ export class Player {
           'demuxer-cache-duration',
           'frame-drop-count',
           'video-bitrate',
+          'cache-speed',
+          'demuxer-cache-idle',
         ]
         names.forEach((key, i) => send(['observe_property', i + 1, key]))
         send(['request_log_messages', 'warn'])

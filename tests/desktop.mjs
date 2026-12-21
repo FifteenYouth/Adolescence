@@ -132,6 +132,7 @@ const movieItem = {
   RunTimeTicks: 320000000,
   UserData: { PlaybackPositionTicks: 30000000, Played: false },
   BackdropImageTags: ['tag'],
+  ImageTags: { Primary: 'poster' },
   MediaSources: [
     {
       Id: 'file',
@@ -165,6 +166,7 @@ const seriesItem = {
   Genres: ['科幻', '悬疑'],
   UserData: { Played: false, UnplayedItemCount: 2 },
   BackdropImageTags: ['stag'],
+  ImageTags: { Primary: 'series-poster' },
 }
 const episodeItem = {
   Id: '21',
@@ -275,7 +277,13 @@ const server = createServer(async (req, res) => {
       const cut = Math.floor(video.length * 0.25)
       if (start < cut) res.write(video.subarray(start, cut))
       await refill.promise
-      return res.end(video.subarray(Math.max(cut, start)))
+      // Span more than one mpv cache-speed sampling interval.
+      const step = Math.ceil(video.length / 24)
+      for (let offset = Math.max(cut, start); offset < video.length && !res.destroyed; offset += step) {
+        res.write(video.subarray(offset, offset + step))
+        await sleep(100)
+      }
+      return res.end()
     }
     return res.end(video.subarray(start))
   }
@@ -328,9 +336,24 @@ const server = createServer(async (req, res) => {
     res.writeHead(204)
     return res.end()
   }
-  if (path === '/Items/9/RemoteImages' && req.method === 'GET')
-    return json({ Images: [{ Url: 'http://images.example/poster.jpg', ThumbnailUrl: 'http://images.example/poster-small.jpg', ProviderName: 'TheMovieDb', Width: 1000, Height: 1500 }] })
-  if (path === '/Items/9/RemoteImages/Download' && req.method === 'GET') {
+  if (path === '/Items/9/RemoteImages' && req.method === 'GET') {
+    const wide = url.searchParams.get('Type') === 'Backdrop'
+    const file = wide ? 'scene' : 'poster'
+    return json({ Images: [{
+      Url: 'http://images.example/' + file + '.jpg',
+      ThumbnailUrl: 'http://images.example/' + file + '-small.jpg',
+      ProviderName: 'TheMovieDb', Width: wide ? 1920 : 1000, Height: wide ? 1080 : 1500,
+    }] })
+  }
+  if (path === '/Items/9/RemoteImages/Download') {
+    const wide = url.searchParams.get('Type') === 'Backdrop'
+    if (req.method !== 'POST') {
+      res.writeHead(404)
+      return res.end()
+    }
+    if (wide && body?.ImageIndex !== 0) return fail('background index')
+    if (url.searchParams.get('ImageUrl') !== 'http://images.example/' + (wide ? 'scene' : 'poster') + '.jpg')
+      return fail('original image')
     res.writeHead(204)
     return res.end()
   }
@@ -344,7 +367,7 @@ const server = createServer(async (req, res) => {
   if (path === '/Users/u/Items/23') return json(episode3)
   if (path.startsWith('/Items/') && path.includes('/Images/')) {
     const imageId = path.split('/')[2]
-    if (imageId === '881') {
+    if (imageId === '881' || path === '/Items/102/Images/Primary') {
       res.writeHead(404)
       return res.end()
     }
@@ -533,6 +556,18 @@ try {
   await page.locator('.card img').first().waitFor()
   await page.locator('.scene').waitFor()
   await sleep(650)
+  const cover = page.locator('.rail').first().locator('.frame').first()
+  const ratio = async (node) => node.evaluate(el => el.clientWidth / el.clientHeight)
+  assert(Math.abs(await ratio(cover) - 2/3) < 0.02)
+  assert(requests.includes('/Items/9/Images/Primary'))
+  await page.locator('.rail').first().locator('.frame').nth(1).locator('img').waitFor()
+  assert(requests.includes('/Items/102/Images/Primary') && requests.includes('/Items/102/Images/Backdrop'))
+  await choose('片架封面', '横版剧照')
+  assert(Math.abs(await ratio(cover) - 16/9) < 0.02)
+  assert.equal(await page.evaluate(() => localStorage.getItem('home-artwork')), 'backdrop')
+  await choose('片架封面', '竖版海报')
+  assert(Math.abs(await ratio(cover) - 2/3) < 0.02)
+  console.log('PASS: poster shelves, missing poster fallback and landscape switch')
   const featureTitle = page.locator('.feature h1.feature-title-link')
   await featureTitle.waitFor()
   assert.equal(await featureTitle.evaluate((element) => getComputedStyle(element).cursor), 'pointer')
@@ -560,7 +595,15 @@ try {
   await button('取消收藏').click()
   await page.getByText(/还没有收藏/).waitFor()
   assert.deepEqual(favoriteOps, ['POST', 'DELETE'])
+  await button('剧集').click()
+  const wallCover = page.locator('.wall-rows .frame').first()
+  assert(Math.abs(await ratio(wallCover) - 2/3) < 0.02)
   await button('电影').click()
+  assert(Math.abs(await ratio(wallCover) - 2/3) < 0.02)
+  await choose('片架封面', '横版剧照')
+  assert(Math.abs(await ratio(wallCover) - 16/9) < 0.02)
+  await choose('片架封面', '竖版海报')
+  assert(Math.abs(await ratio(wallCover) - 2/3) < 0.02)
   await page.locator('.wall-scroll .card img').first().waitFor()
   await page.locator('.wall-scroll').evaluate((e) => {
     e.scrollTop = e.scrollHeight
@@ -710,6 +753,16 @@ try {
   await page.getByRole('dialog', { name: '编辑海报图像' }).waitFor({ state: 'detached' })
   assert(requests.includes('/Items/9/RemoteImages'))
   await button('影片管理').click()
+  await page.getByRole('menuitem', { name: '编辑背景图像' }).click()
+  await button('搜索在线图片').click()
+  await page.waitForFunction(() => document.querySelector('.remote-image-preview img')?.naturalWidth > 0)
+  assert(Math.abs(await ratio(page.locator('.remote-image-preview')) - 16/9) < 0.03)
+  await page.screenshot({ path: '.cache/backdrop-picker.png', scale: 'css' })
+  await page.getByRole('button', { name: /应用图片 TheMovieDb/ }).click()
+  await page.getByRole('dialog', { name: '编辑背景图像' }).waitFor({ state: 'detached' })
+  assert.equal(requests.filter(p => p === '/Items/9/RemoteImages/Download').length, 2)
+  console.log('PASS: applied online poster and background via POST')
+  await button('影片管理').click()
   await page.getByRole('menuitem', { name: '移除识别' }).click()
   await page.getByRole('dialog', { name: '移除识别' }).getByRole('button', { name: '取消' }).click()
   await page.waitForFunction(() => document.querySelector('.cast-photo img')?.naturalWidth > 0)
@@ -736,9 +789,21 @@ try {
   await page.getByRole('menuitemradio', { name: /简体中文 ASS/ }).click()
   // Play from detail page -> embedded PlayerWindow + glass HUD
   await button('继续播放').click()
-  await page.locator('.transport[data-state="loading"]').waitFor()
-  const hudPage = app.windows().find((w) => w.url().includes('mode=player'))
-  assert(hudPage, 'Expected transparent Player HUD window')
+  const currentHud = () => app.windows().find(w => !w.isClosed() && w.url().includes('mode=player'))
+  const waitHud = async (state = 'playing') => {
+    for (let i = 0; i < 200 && !currentHud(); i++) await sleep(50)
+    const target = currentHud()
+    assert(target, 'Expected transparent Player HUD window')
+    await target.locator('.hud-root[data-state=' + state + ']').waitFor({ timeout: 20000 })
+    return target
+  }
+  const waitClosed = async () => {
+    for (let i = 0; i < 100 && currentHud(); i++) await sleep(50)
+    assert(!currentHud(), 'Expected player to close')
+  }
+  const hudPage = await waitHud('loading')
+  const hudButton = name => hudPage.getByRole('button', { name, exact: true })
+  assert.equal(await page.locator('.transport').count(), 0)
   const mask = hudPage.locator('.hud-root')
   await hudPage.locator('[data-wait="loading"] [role=progressbar]').waitFor({ timeout: 4000 })
   assert.equal(await mask.evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)')
@@ -746,7 +811,7 @@ try {
   await hudPage.screenshot({ path: '.cache/black-loading.png', scale: 'css' })
   holdStartup = false
   startup.resolve()
-  await page.locator('[data-state="playing"]').waitFor({ timeout: 22000 })
+  await waitHud()
   await hudPage.locator('.hud-root:not(.hud-black)[data-state=playing]').waitFor({ timeout: 5000 })
   if (starve) {
     const waiting = hudPage.locator('[data-wait="buffering"] [role=progressbar]')
@@ -766,10 +831,19 @@ try {
     console.log('PASS: cache starvation, seeking while stalled and refill')
   }
   console.log('PASS: opaque startup and progress bar until playback restart')
-  await page
-    .locator('.transport')
-    .getByText(/外挂字幕/)
-    .waitFor()
+  await hudPage.locator('.hud-title').getByText(/外挂字幕/).waitFor()
+  await button('回到播放器').waitFor()
+  assert.equal(await page.getByLabel('进度', { exact: true }).count(), 0)
+  assert.equal(await hudPage.locator('.lights button').count(), 3)
+  await hudButton('播放信息').click()
+  const stats = hudPage.locator('.hud-stats')
+  await stats.getByText(/^(软解|硬解)$/).waitFor()
+  await stats.getByText('视频码率').locator('..').getByText(/Mbps/).waitFor({ timeout: 3000 })
+  await stats.getByText('实际码率').waitFor()
+  if (!hdr)
+    await stats.getByText('实际码率').locator('..').getByText(/[1-9].* Mbps/).waitFor({ timeout: 4000 })
+  await hudPage.screenshot({ path: '.cache/player-info.png', scale: 'css' })
+  await hudButton('播放信息').click()
   await hudPage.mouse.move(380, 210)
   const audioMenu = hudPage.getByRole('button', { name: '音轨', exact: true })
   const subMenu = hudPage.getByRole('button', { name: '字幕', exact: true })
@@ -917,16 +991,44 @@ Write-Output ($sums -join ',')
     `Fullscreen exit did not restore bounds: ${JSON.stringify(restored)} vs ${JSON.stringify(hostRect.bounds)}`,
   )
 
-  await button('暂停').click()
-  await button('继续').waitFor()
-  console.log('Playback:', await page.locator('.track').innerText())
-  await input('进度').press('ArrowRight')
+  await hudButton('暂停').click()
+  await hudButton('继续').waitFor()
+  const playerBounds = () => app.evaluate(({ BrowserWindow }) => {
+    const wins = BrowserWindow.getAllWindows()
+    const host = wins.find(w => w.getURL().startsWith('data:text/html'))
+    const overlay = wins.find(w => w.getURL().includes('mode=player'))
+    return { host: host.getContentBounds(), overlay: overlay.getBounds(), pinned: host.isAlwaysOnTop() }
+  })
+  const initialBounds = await playerBounds()
+  await hudPage.mouse.move(320, 215)
+  await hudPage.mouse.down()
+  await hudPage.mouse.move(360, 240, { steps: 8 })
+  await hudPage.mouse.up()
+  await sleep(250)
+  const moved = await playerBounds()
+  assert(moved.host.x !== initialBounds.host.x && moved.host.y !== initialBounds.host.y)
+  // Windows rounds the host and its overlay separately at fractional display scales.
+  for (const key of ['x', 'y', 'width', 'height'])
+    assert(Math.abs(moved.host[key] - moved.overlay[key]) <= 1, JSON.stringify(moved))
+  for (const key of ['width', 'height'])
+    assert(Math.abs(initialBounds.host[key] - moved.host[key]) <= 1, JSON.stringify({ initialBounds, moved }))
+  assert.equal(await mask.getAttribute('data-state'), 'paused')
+  await hudButton('小窗播放').click()
+  await hudButton('退出小窗').waitFor()
+  assert((await playerBounds()).pinned)
+  await hudButton('退出小窗').click()
+  await hudButton('小窗播放').waitFor()
+  assert(!(await playerBounds()).pinned)
+  await hudPage.getByLabel('进度').press('ArrowRight')
+  await sleep(200)
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 12 }))
-  await page.getByText(/00:00:12/).waitFor()
-  await button('继续').click()
-  await button('暂停').waitFor()
+  await hudPage.locator('.hud-seek-row').getByText('00:12', { exact: true }).waitFor()
+  await hudButton('继续').click()
+  await hudButton('暂停').waitFor()
   await sleep(500)
-  await button('停止').click()
+  await hudButton('停止').click()
+  await waitClosed()
+  console.log('PASS: single HUD, decoder, bitrate comparison, drag, mini window and stop')
   for (let i = 0; i < 50 && !events.some((e) => e.EventName === 'stop'); i++) await sleep(100)
   assert.equal(events[0].PositionTicks, 30000000)
   for (const ev of events) {
@@ -958,8 +1060,7 @@ Write-Output ($sums -join ',')
         Math.abs(box.y + box.height / 2 - center.y - center.height / 2) < 2,
     )
     await play.click()
-    await page.locator('[data-state="playing"]').waitFor()
-    const hud = app.windows().find((w) => w.url().includes('mode=player'))
+    const hud = await waitHud()
     assert(hud)
     hud.setDefaultTimeout(9000)
     await hud.locator('.hud-title').filter({ hasText: '晨昏线' }).waitFor()
@@ -1020,10 +1121,11 @@ Write-Output ($sums -join ',')
   await started('晨昏线')
   const count = secondRequests
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 31 }))
-  await page.locator('.transport').waitFor({ state: 'detached' })
+  await waitClosed()
   assert.equal(secondRequests, count)
-  await playEpisode()
-  await button('停止').click()
+  const shortPlay = await playEpisode()
+  await shortPlay.getByRole('button', { name: '关闭播放器' }).click()
+  await waitClosed()
   await sleep(300)
   assert.equal(secondRequests, count)
   const pendingHud = await playEpisode()
@@ -1037,7 +1139,7 @@ Write-Output ($sums -join ',')
       .find((w) => w.getURL().startsWith('data:text/html'))
       .close(),
   )
-  await page.locator('.transport').waitFor({ state: 'detached' })
+  await waitClosed()
   await sleep(1100)
   assert.equal(events.filter((e) => e.EventName === 'start').length, lastStart)
   assert.equal(await page.evaluate(() => window.desktop.queue().then((list) => list.length)), 0)
@@ -1059,9 +1161,11 @@ Write-Output ($sums -join ',')
     [resolve(clip), secondLocal],
   )
   await button('打开本地视频').click()
-  await page.locator('[data-state="playing"]').waitFor()
+  const localHud = await waitHud()
   assert.equal((await page.evaluate(() => window.desktop.queue())).length, 2)
-  const localHud = app.windows().find((w) => w.url().includes('mode=player'))
+  await localHud.getByRole('button', { name: '播放信息' }).click()
+  await localHud.getByText('本地文件', { exact: true }).waitFor()
+  await localHud.getByRole('button', { name: '播放信息' }).click()
   const seekSlider = localHud.locator('.hud-seek')
   await seekSlider.waitFor()
   const box = await seekSlider.boundingBox()
@@ -1101,7 +1205,7 @@ Write-Output ($sums -join ',')
   await sleep(250)
   assert(Math.abs(Number(await seekSlider.inputValue()) - 7.75) < 0.7)
   await page.evaluate(() => window.desktop.control({ action: 'next' }))
-  await page.locator('.transport[data-state="playing"]').filter({ hasText: 'local-2.mp4' }).waitFor()
+  await localHud.locator('.hud-root[data-state="playing"] .hud-title').filter({ hasText: 'local-2.mp4' }).waitFor()
   // Regress the lost-controls bug. Do not call the player's wake IPC from this test.
   const dock = localHud.locator('.hud-dock')
   const top = localHud.locator('.hud-top')
@@ -1158,20 +1262,16 @@ Write-Output ($sums -join ',')
   console.log(
     'PASS: HUD survives idle, wakes on pointer movement in window and fullscreen, remains usable for queue, pause and resume',
   )
-  await button('停止').click()
-  await page.locator('.transport').waitFor({ state: 'detached' })
+  await localHud.getByRole('button', { name: '停止', exact: true }).click()
+  await waitClosed()
   movieItem.Chapters = [
     { MarkerType: 'IntroStart', StartPositionTicks: 0 },
     { MarkerType: 'IntroEnd', StartPositionTicks: 120000000 },
     { MarkerType: 'CreditsStart', StartPositionTicks: 230000000 },
   ]
   await page.evaluate(() => window.desktop.play({ id: '9', subtitleIndex: 3 }))
-  await page.locator('.transport[data-state=playing]').waitFor()
-  await page
-    .locator('.transport')
-    .getByText(/内嵌字幕/)
-    .waitFor({ timeout: 3000 })
-  const markerHud = app.windows().find((w) => w.url().includes('mode=player'))
+  const markerHud = await waitHud()
+  await markerHud.locator('.hud-title').getByText(/内嵌字幕/).waitFor({ timeout: 3000 })
   await markerHud.evaluate(() => window.dispatchEvent(new Event('offline')))
   await markerHud.getByText('网络已断开').waitFor({ timeout: 2000 })
   await markerHud.evaluate(() => window.dispatchEvent(new Event('online')))
@@ -1180,7 +1280,7 @@ Write-Output ($sums -join ',')
   await markerHud.waitForFunction(() => Number(document.querySelector('.hud-seek')?.value) >= 11.9)
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 24 }))
   await markerHud.getByRole('button', { name: '跳过片尾' }).click({ timeout: 5000 })
-  await page.locator('.transport').waitFor({ state: 'detached' })
+  await waitClosed()
   await page.evaluate(async () => {
     await window.desktop.savePreferences({
       ...(await window.desktop.preferences()),
@@ -1194,8 +1294,8 @@ Write-Output ($sums -join ',')
     })
     await window.desktop.play({ id: '9', subtitleIndex: -1 })
   })
-  await page.locator('.transport[data-state=playing]').waitFor()
-  const autoHud = app.windows().find((w) => w.url().includes('mode=player'))
+  const autoHud = await waitHud()
+  await autoHud.locator('.hud-title').getByText(/软解/).waitFor()
   await autoHud.getByRole('button', { name: '字幕', exact: true }).click()
   await autoHud
     .locator('[role=menuitem].selected')
@@ -1211,7 +1311,7 @@ Write-Output ($sums -join ',')
     timeout: 5000,
   })
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 24 }))
-  await page.locator('.transport').waitFor({ state: 'detached', timeout: 5000 })
+  await waitClosed()
   console.log('PASS: Emby intro and credits markers, manual and automatic skipping')
   await button('移除账号').click()
   await button('确认移除此本地账号').click()
