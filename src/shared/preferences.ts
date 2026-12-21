@@ -17,6 +17,7 @@ export type RemotePreviewMode = 'auto' | 'bif-only' | 'off'
 export type AudioLang = '' | 'zho' | 'eng' | 'jpn'
 export type SubLang = '' | 'off' | 'zho' | 'eng' | 'jpn'
 export type HudStyle = 'standard' | 'minimal'
+export type ThemeMode = 'system' | 'light' | 'dark'
 
 export type Preferences = {
   // Existing Phase 4 fields (unchanged defaults)
@@ -83,6 +84,7 @@ export type Preferences = {
   volumeMax: number
 
   // 5.5 HUD Appearance & Experience
+  theme: ThemeMode
   hudStyle: HudStyle
   hudOpacity: number
   hideControlsOnPause: boolean
@@ -153,6 +155,7 @@ export const defaults: Preferences = {
   audioNormalize: 'off',
   volumeMax: 100,
 
+  theme: 'system',
   hudStyle: 'standard',
   hudOpacity: 66,
   hideControlsOnPause: false,

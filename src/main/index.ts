@@ -1,7 +1,8 @@
-import { app, BrowserWindow, dialog, ipcMain, session, powerSaveBlocker } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, powerSaveBlocker } from 'electron'
 import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
+import type { ThemeMode } from '../shared/preferences'
 import type { Operations, Result } from '../shared/types'
 import { Accounts } from './storage'
 import {
@@ -18,6 +19,7 @@ import {
   setPlayedInput,
   UserError,
 } from './utils'
+import { EmbyAdmin } from './api/admin'
 import { authenticate, Emby, probe } from './api/emby'
 import { BookmarkStore } from './player/bookmarks'
 import { PlaybackMemoryStore } from './player/memory'
@@ -81,6 +83,9 @@ async function start() {
     }
   }
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false))
+  nativeTheme.themeSource = preferences.value.theme
+  const themeBackground = (mode: ThemeMode) =>
+    mode === 'dark' || (mode === 'system' && nativeTheme.shouldUseDarkColors) ? '#0f1218' : '#f7f8fa'
   const win = new BrowserWindow({
     width: 1240,
     height: 800,
@@ -88,7 +93,7 @@ async function start() {
     minHeight: 620,
     frame: false,
     show: false,
-    backgroundColor: '#f7f8fa',
+    backgroundColor: themeBackground(preferences.value.theme),
     title: 'Adolescence',
     icon: appIcon,
     webPreferences: {
@@ -97,6 +102,13 @@ async function start() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+  const syncTheme = (mode: ThemeMode) => {
+    nativeTheme.themeSource = mode
+    if (!win.isDestroyed()) win.setBackgroundColor(themeBackground(mode))
+  }
+  nativeTheme.on('updated', () => {
+    if (preferences.value.theme === 'system') syncTheme('system')
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
@@ -200,12 +212,18 @@ async function start() {
   })
 
   const api = () => new Emby(accounts.active, accounts.deviceId)
+  const adminApi = () => new EmbyAdmin(accounts.active, accounts.deviceId)
+  const assertActiveServer = (serverId: string) => {
+    if (accounts.active.id !== serverId)
+      throw new UserError('当前服务器已切换，请重新打开管理页面。')
+  }
   let checking: { id: string; request: Promise<boolean> } | undefined
 
   const handlers: Operations = {
     preferences: async () => preferences.value,
     savePreferences: async (input) => {
       const saved = preferences.save(input)
+      syncTheme(saved.theme)
       player.configure(saved)
       playerWin?.configure(saved)
       return saved
@@ -434,6 +452,90 @@ async function start() {
       if (action === 'close') win.close()
       if (action === 'minimize') win.minimize()
       if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize()
+    },
+    adminStatus: () => adminApi().status(),
+    adminOverview: () => adminApi().overview(),
+    adminTasks: () => adminApi().tasks(),
+    adminRefreshLibrary: async (serverId) => {
+      assertActiveServer(id.parse(serverId))
+      return adminApi().refreshLibrary()
+    },
+    adminListDirs: async (input) => {
+      const d = z.object({ serverId: id, path: z.string().max(1024).optional() }).parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().listDirs(d.path)
+    },
+    adminCreateLibrary: async (input) => {
+      const d = z
+        .object({
+          serverId: id,
+          name: z.string().trim().min(1).max(120),
+          collectionType: z.enum(['movies', 'tvshows', 'mixed', 'musicvideos', 'homevideos']),
+          paths: z.array(z.string().trim().min(1).max(1024)).max(20),
+          enableRealtimeMonitor: z.boolean(),
+        })
+        .parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().createLibrary(d)
+    },
+    adminRenameLibrary: async (input) => {
+      const d = z
+        .object({
+          serverId: id,
+          name: z.string().trim().min(1).max(120),
+          newName: z.string().trim().min(1).max(120),
+        })
+        .parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().renameLibrary(d)
+    },
+    adminAddLibraryPath: async (input) => {
+      const d = z
+        .object({
+          serverId: id,
+          libraryName: z.string().trim().min(1).max(120),
+          path: z.string().trim().min(1).max(1024),
+        })
+        .parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().addPath(d)
+    },
+    adminRemoveLibraryPath: async (input) => {
+      const d = z
+        .object({
+          serverId: id,
+          libraryName: z.string().trim().min(1).max(120),
+          path: z.string().trim().min(1).max(1024),
+        })
+        .parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().removePath(d)
+    },
+    adminUpdateLibraryOptions: async (input) => {
+      const d = z
+        .object({
+          serverId: id,
+          id: z.string().trim().min(1).max(128),
+          enableRealtimeMonitor: z.boolean(),
+          enableChapterImageExtraction: z.boolean(),
+          metadataFetchers: z.array(z.string().min(1).max(120)).max(50).optional(),
+          disabledMetadataFetchers: z.array(z.string().min(1).max(120)).max(50).optional(),
+          imageFetchers: z.array(z.string().min(1).max(120)).max(50).optional(),
+          disabledImageFetchers: z.array(z.string().min(1).max(120)).max(50).optional(),
+        })
+        .parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().updateLibraryOptions(d)
+    },
+    refreshItem: async (input) => {
+      const d = z
+        .object({
+          id,
+          mode: z.enum(['missing', 'replace']),
+          replaceImages: z.boolean(),
+        })
+        .parse(input)
+      return adminApi().refreshItem(d)
     },
   }
 

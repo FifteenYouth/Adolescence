@@ -47,6 +47,17 @@ const desktop: Desktop = {
   control: call('control'),
   playerWindow: call('playerWindow'),
   window: call('window'),
+  adminStatus: call('adminStatus'),
+  adminOverview: call('adminOverview'),
+  adminTasks: call('adminTasks'),
+  adminRefreshLibrary: call('adminRefreshLibrary'),
+  adminListDirs: call('adminListDirs'),
+  adminCreateLibrary: call('adminCreateLibrary'),
+  adminRenameLibrary: call('adminRenameLibrary'),
+  adminAddLibraryPath: call('adminAddLibraryPath'),
+  adminRemoveLibraryPath: call('adminRemoveLibraryPath'),
+  adminUpdateLibraryOptions: call('adminUpdateLibraryOptions'),
+  refreshItem: call('refreshItem'),
   subscribe(fn) {
     const listener = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
     ipcRenderer.on('playback', listener)

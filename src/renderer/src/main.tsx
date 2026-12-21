@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -16,14 +16,17 @@ import {
   Settings2,
 } from 'lucide-react'
 import { idle, type Playback, type Session, type Login } from '../../shared/types'
+import { type ThemeMode } from '../../shared/preferences'
 import { Library } from './Library'
 import { Settings } from './Settings'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerHud } from './PlayerHud'
+import { applyDocumentTheme, bindThemeSync } from './theme'
 import wordmark from '../../../prototype/assets/adolescence-wordmark.svg'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './style.css'
 import './library.css'
+import './theme.css'
 
 const desktop = window.desktop
 const isPlayerMode = new URLSearchParams(window.location.search).get('mode') === 'player'
@@ -231,8 +234,27 @@ function App() {
   const [session, set] = useState<Session>()
   const [adding, add] = useState(false)
   const [settings, showSettings] = useState(false)
+  const [, setThemeMode] = useState<ThemeMode>('system')
+  const themeModeRef = useRef<ThemeMode>('system')
   const server = session?.servers.find((s) => s.id === session.activeServerId)
   const failed = usePlayer((s) => !!s.playback.retry || !!s.playback.syncFailed)
+  useEffect(() => {
+    let active = true
+    void desktop
+      .preferences()
+      .then((prefs) => {
+        if (!active) return
+        themeModeRef.current = prefs.theme
+        setThemeMode(prefs.theme)
+        applyDocumentTheme(prefs.theme)
+      })
+      .catch(() => {})
+    const unbind = bindThemeSync(() => themeModeRef.current)
+    return () => {
+      active = false
+      unbind()
+    }
+  }, [])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key === ',') {
@@ -273,7 +295,17 @@ function App() {
           设置
         </button>
       )}
-      {settings && <Settings close={() => showSettings(false)} server={server?.name} />}
+      {settings && (
+        <Settings
+          close={() => showSettings(false)}
+          server={server?.name}
+          onThemeSaved={(mode) => {
+            themeModeRef.current = mode
+            setThemeMode(mode)
+            applyDocumentTheme(mode)
+          }}
+        />
+      )}
       {session &&
         (adding || !session.activeServerId ? (
           <Connect change={change} back={adding ? () => add(false) : undefined} />
@@ -292,6 +324,7 @@ function App() {
     </>
   )
 }
+if (!isPlayerMode) applyDocumentTheme('system')
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={cache}>{isPlayerMode ? <PlayerHud /> : <App />}</QueryClientProvider>,
 )

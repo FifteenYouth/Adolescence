@@ -116,6 +116,49 @@ const sub =
   '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,18,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:31.00,Default,,0,0,0,,Adolescence ASS\n'
 
 let unreachable = false
+let isAdminUser = true
+const adminState = {
+  folders: [
+    {
+      ItemId: '2',
+      Name: '电影',
+      CollectionType: 'movies',
+      Locations: ['D:\\Media\\Movies'],
+      LibraryOptions: {
+        EnableRealtimeMonitor: true,
+        EnableChapterImageExtraction: false,
+        PathInfos: [{ Path: 'D:\\Media\\Movies' }],
+        TypeOptions: [
+          {
+            Type: 'Movie',
+            MetadataFetchers: ['TheMovieDb', 'The Open Movie Database'],
+            MetadataFetcherOrder: ['TheMovieDb', 'The Open Movie Database'],
+            DisabledMetadataFetchers: [],
+            ImageFetchers: ['TheMovieDb'],
+            ImageFetcherOrder: ['TheMovieDb'],
+            DisabledImageFetchers: [],
+          },
+        ],
+      },
+    },
+    {
+      ItemId: '3',
+      Name: '剧集',
+      CollectionType: 'tvshows',
+      Locations: ['D:\\Media\\Shows'],
+      LibraryOptions: {
+        EnableRealtimeMonitor: false,
+        EnableChapterImageExtraction: false,
+        PathInfos: [{ Path: 'D:\\Media\\Shows' }],
+        TypeOptions: [],
+      },
+    },
+  ],
+  scanState: 'Idle',
+  scanProgress: 0,
+  scanChecks: 0,
+  refreshes: [],
+}
 const movieItem = {
   Id: '9',
   Name: '测试影片',
@@ -340,6 +383,146 @@ const server = createServer(async (req, res) => {
         { Id: '3', Name: '剧集' },
       ],
     })
+  if (path === '/Users/u')
+    return json({ Id: 'u', Name: 'Test', Policy: { IsAdministrator: isAdminUser } })
+  if (path === '/System/Info') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    return json({ ServerName: '测试片库', Version: '4.10.3.0', OperatingSystem: 'Windows' })
+  }
+  if (path === '/Items/Counts')
+    return json({ MovieCount: 12, SeriesCount: 4, EpisodeCount: 48 })
+  if (path === '/Libraries/AvailableOptions')
+    return json({
+      TypeOptions: [
+        {
+          Type: 'Movie',
+          MetadataFetchers: [{ Name: 'TheMovieDb' }, { Name: 'The Open Movie Database' }],
+          ImageFetchers: [{ Name: 'TheMovieDb' }],
+        },
+      ],
+    })
+  if (path === '/Library/VirtualFolders/Query' && req.method === 'GET') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    return json({ Items: adminState.folders })
+  }
+  if (path === '/ScheduledTasks' && req.method === 'GET') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    if (adminState.scanState === 'Running') {
+      adminState.scanChecks++
+      if (adminState.scanChecks >= 2) {
+        adminState.scanState = 'Idle'
+        adminState.scanProgress = 100
+      } else {
+        adminState.scanProgress = 55
+      }
+    }
+    return json([
+      {
+        Id: 'task-scan',
+        Name: '扫描媒体库',
+        Key: 'RefreshLibrary',
+        State: adminState.scanState,
+        CurrentProgressPercentage: adminState.scanProgress,
+        LastExecutionResult: { Status: 'Completed' },
+      },
+    ])
+  }
+  if (path === '/Library/Refresh' && req.method === 'POST') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    adminState.scanState = 'Running'
+    adminState.scanProgress = 25
+    adminState.scanChecks = 0
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Environment/Drives' && req.method === 'GET') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    return json([{ Name: 'D:\\', Path: 'D:\\', Type: 'Drive' }])
+  }
+  if (path === '/Environment/DirectoryContents' && req.method === 'GET') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    return json([
+      { Name: 'Movies4K', Path: 'D:\\Media\\Movies4K', Type: 'Directory' },
+      { Name: 'Anime', Path: 'D:\\Media\\Anime', Type: 'Directory' },
+    ])
+  }
+  if (path === '/Library/VirtualFolders' && req.method === 'POST') {
+    if (!isAdminUser) {
+      res.writeHead(403)
+      return res.end()
+    }
+    const name = url.searchParams.get('name')
+    const collectionType = url.searchParams.get('collectionType') || 'movies'
+    const paths = (body?.LibraryOptions?.PathInfos ?? []).map((p) => p.Path)
+    adminState.folders.push({
+      ItemId: 'lib-' + (adminState.folders.length + 1),
+      Name: name,
+      CollectionType: collectionType,
+      Locations: paths,
+      LibraryOptions: { EnableRealtimeMonitor: !!body?.LibraryOptions?.EnableRealtimeMonitor, EnableChapterImageExtraction: false, PathInfos: body?.LibraryOptions?.PathInfos ?? [], TypeOptions: [] },
+    })
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Library/VirtualFolders/Name' && req.method === 'POST') {
+    const f = adminState.folders.find((x) => x.Name === url.searchParams.get('name'))
+    if (f) f.Name = url.searchParams.get('newName')
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Library/VirtualFolders/Paths' && req.method === 'POST') {
+    const f = adminState.folders.find((x) => x.Name === body?.Name)
+    if (f && body?.PathInfo?.Path && !f.Locations.includes(body.PathInfo.Path)) {
+      f.Locations.push(body.PathInfo.Path)
+      f.LibraryOptions.PathInfos.push({ Path: body.PathInfo.Path })
+    }
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Library/VirtualFolders/Paths' && req.method === 'DELETE') {
+    const f = adminState.folders.find((x) => x.Name === url.searchParams.get('name'))
+    const targetPath = url.searchParams.get('path')
+    if (f) {
+      f.Locations = f.Locations.filter((p) => p !== targetPath)
+      f.LibraryOptions.PathInfos = f.LibraryOptions.PathInfos.filter((p) => p.Path !== targetPath)
+    }
+    res.writeHead(204)
+    return res.end()
+  }
+  if (path === '/Library/VirtualFolders/LibraryOptions' && req.method === 'POST') {
+    const f = adminState.folders.find((x) => x.ItemId === body?.Id)
+    if (f && body?.LibraryOptions) f.LibraryOptions = body.LibraryOptions
+    res.writeHead(204)
+    return res.end()
+  }
+  if (/^\/Items\/[^/]+\/Refresh$/.test(path) && req.method === 'POST') {
+    const itemId = path.split('/')[2]
+    adminState.refreshes.push(itemId)
+    if (itemId === '20' && adminState.refreshes.filter((id) => id === '20').length === 1) {
+      res.writeHead(500)
+      return res.end()
+    }
+    res.writeHead(204)
+    return res.end()
+  }
   if (path === '/Users/u/Items/9') {
     if (url.searchParams.get('Fields') === 'ProviderIds') return json({ Id: '9', Name: movieItem.Name, ProviderIds: { Imdb: 'tt-test' } })
     return json(movieItem)
@@ -1409,6 +1592,90 @@ Write-Output ($sums -join ',')
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 24 }))
   await waitClosed()
   console.log('PASS: Emby intro and credits markers, manual and automatic skipping')
+
+  // Phase 6: Dark visual mode (default system -> dark -> light -> system)
+  assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).theme), 'system')
+  await button('设置').click()
+  await page.locator('.pref-content:not([disabled])').waitFor()
+  await button('深色').click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  await sleep(150)
+  await page.screenshot({ path: '.cache/settings-dark.png', scale: 'css' })
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).theme), 'dark')
+  await button('首页').click()
+  await sleep(300)
+  await page.screenshot({ path: '.cache/home-dark.png', scale: 'css' })
+  console.log('PASS: dark mode preview, persistence, and home styling')
+
+  // Phase 6: Media Library Management Center (6.1 - 6.4)
+  await button('媒体库管理').waitFor()
+  await button('媒体库管理').click()
+  await page.getByText('正在管理服务器：测试片库').waitFor()
+  await page.getByText('D:\\Media\\Movies').waitFor()
+  await sleep(200)
+  await page.screenshot({ path: '.cache/library-admin-dark.png', scale: 'css' })
+  await button('全库扫描').click()
+  await page.getByText(/扫描已完成|已受理|扫描进行中/).first().waitFor({ timeout: 5000 })
+  await page.waitForFunction(() => !document.body.innerText.includes('扫描进行中…'), null, { timeout: 8000 })
+  await page.getByRole('tab', { name: '媒体库配置' }).click()
+  await page.locator('.admin-config-grid').getByText('电影').first().click()
+  await page.getByRole('button', { name: '浏览服务器目录' }).first().click()
+  await page.locator('.admin-picker').getByText('D:\\').click()
+  await page.locator('.admin-picker').getByText('Movies4K').click()
+  await page.locator('.admin-picker').getByRole('button', { name: '选择此目录' }).click()
+  await page.locator('.admin-list-row').filter({ hasText: 'D:\\Media\\Movies4K' }).waitFor()
+  await page.locator('.admin-list-row').filter({ hasText: 'D:\\Media\\Movies4K' }).getByRole('button', { name: '移除' }).click()
+  await page.locator('.admin-danger-box').getByText('仅从媒体库移除路径，不会删除服务器物理文件').waitFor()
+  await page.getByRole('button', { name: '确认仅移除路径' }).click()
+  await page.locator('.admin-list-row').filter({ hasText: 'D:\\Media\\Movies4K' }).waitFor({ state: 'detached' })
+  await page.getByRole('tab', { name: '批量元数据' }).click()
+  await page.getByRole('button', { name: '加载条目' }).click()
+  await page.locator('.admin-item-row input[type="checkbox"]').first().waitFor()
+  await page.getByRole('button', { name: '全选当前页' }).click()
+  await page.getByRole('button', { name: '开始批量刷新' }).click()
+  await page.getByRole('button', { name: '确认执行' }).click()
+  await page.getByText(/批量刷新完成/).waitFor({ timeout: 8000 })
+  await page.getByRole('button', { name: /重试失败项/ }).click()
+  await page.getByText(/批量刷新完成：成功 1 项，失败 0 项/).waitFor({ timeout: 8000 })
+
+  // Switch to light mode and capture light admin screenshot
+  await button('设置').click()
+  await page.locator('.pref-content:not([disabled])').waitFor()
+  await button('浅色').click()
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  await page.getByRole('tab', { name: '概览与扫描' }).click()
+  await sleep(200)
+  await page.screenshot({ path: '.cache/library-admin-light.png', scale: 'css' })
+
+  // Restore system theme
+  await button('设置').click()
+  await page.locator('.pref-content:not([disabled])').waitFor()
+  await button('跟随系统').click()
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+
+  // Verify non-admin user hides entry & rejects admin mutation
+  isAdminUser = false
+  await page.reload()
+  await button('首页').waitFor()
+  await sleep(300)
+  assert.equal(await page.getByRole('button', { name: '媒体库管理' }).count(), 0)
+  const denied = await page.evaluate(async () => {
+    const s = await window.desktop.session()
+    try {
+      await window.desktop.adminRefreshLibrary(s.activeServerId)
+      return false
+    } catch {
+      return true
+    }
+  })
+  assert.equal(denied, true)
+  isAdminUser = true
+  console.log('PASS: Phase 6 admin center (overview, scan, dir picker, path remove, batch refresh/retry, non-admin guard)')
+
   await button('移除账号').click()
   await button('确认移除此本地账号').click()
   await button('登录').waitFor()

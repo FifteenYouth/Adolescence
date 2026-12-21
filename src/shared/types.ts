@@ -249,6 +249,95 @@ export type PlayerWindowCommand =
 export type PlayInput =
   | string
   | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)
+export type AdminStatus = {
+  serverId: string
+  serverName: string
+  username: string
+  isAdmin: boolean
+  version?: string
+  operatingSystem?: string
+}
+export type LibraryCounts = {
+  movies: number
+  series: number
+  episodes: number
+  total: number
+}
+export type LibraryFolder = {
+  id: string
+  name: string
+  collectionType: string
+  locations: string[]
+  refreshStatus?: string
+  refreshProgress?: number
+  enableRealtimeMonitor: boolean
+  enableChapterImageExtraction: boolean
+  metadataFetchers: string[]
+  disabledMetadataFetchers: string[]
+  imageFetchers: string[]
+  disabledImageFetchers: string[]
+  rawOptions?: Record<string, unknown>
+}
+export type ScheduledTask = {
+  id: string
+  name: string
+  key?: string
+  state: 'Idle' | 'Running' | 'Cancelling'
+  progress?: number
+  lastStatus?: string
+  lastStart?: string
+  lastEnd?: string
+  lastError?: string
+}
+export type AvailableFetcherGroup = {
+  type: string
+  metadataFetchers: string[]
+  imageFetchers: string[]
+}
+export type AdminOverview = {
+  status: AdminStatus
+  counts?: LibraryCounts
+  folders: LibraryFolder[]
+  tasks: ScheduledTask[]
+  availableOptions: AvailableFetcherGroup[]
+}
+export type ServerDirEntry = {
+  name: string
+  path: string
+  type: 'Drive' | 'Directory'
+}
+export type CreateLibraryInput = {
+  serverId: string
+  name: string
+  collectionType: 'movies' | 'tvshows' | 'mixed' | 'musicvideos' | 'homevideos'
+  paths: string[]
+  enableRealtimeMonitor: boolean
+}
+export type RenameLibraryInput = {
+  serverId: string
+  name: string
+  newName: string
+}
+export type LibraryPathMutation = {
+  serverId: string
+  libraryName: string
+  path: string
+}
+export type UpdateLibraryOptionsInput = {
+  serverId: string
+  id: string
+  enableRealtimeMonitor: boolean
+  enableChapterImageExtraction: boolean
+  metadataFetchers?: string[]
+  disabledMetadataFetchers?: string[]
+  imageFetchers?: string[]
+  disabledImageFetchers?: string[]
+}
+export type RefreshItemInput = {
+  id: string
+  mode: 'missing' | 'replace'
+  replaceImages: boolean
+}
 export interface Desktop {
   preferences(): Promise<Preferences>
   savePreferences(input: Preferences): Promise<Preferences>
@@ -299,6 +388,17 @@ export interface Desktop {
   control(input: Controls): Promise<void>
   playerWindow(input: PlayerWindowCommand): Promise<void>
   window(action: 'minimize' | 'maximize' | 'close'): Promise<void>
+  adminStatus(): Promise<AdminStatus>
+  adminOverview(): Promise<AdminOverview>
+  adminTasks(): Promise<ScheduledTask[]>
+  adminRefreshLibrary(serverId: string): Promise<{ accepted: boolean; alreadyRunning: boolean }>
+  adminListDirs(input: { serverId: string; path?: string }): Promise<ServerDirEntry[]>
+  adminCreateLibrary(input: CreateLibraryInput): Promise<void>
+  adminRenameLibrary(input: RenameLibraryInput): Promise<void>
+  adminAddLibraryPath(input: LibraryPathMutation): Promise<void>
+  adminRemoveLibraryPath(input: LibraryPathMutation): Promise<void>
+  adminUpdateLibraryOptions(input: UpdateLibraryOptionsInput): Promise<void>
+  refreshItem(input: RefreshItemInput): Promise<void>
   subscribe(fn: (p: Playback) => void): () => void
 }
 export type Operations = Omit<Desktop, 'subscribe'>

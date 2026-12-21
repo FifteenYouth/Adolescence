@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Trash2,
   Tv,
   X,
@@ -27,9 +28,12 @@ import type { Movie, Session } from '../../shared/types'
 import { ChoiceMenu } from './ChoiceMenu'
 import { DetailView } from './DetailView'
 import { Home, type Layout } from './Home'
+import { LibraryAdmin } from './LibraryAdmin'
 import { Wall, type Section } from './Wall'
 import type { Actions } from './MediaCard'
 import homeArt from '../../../prototype/assets/home-wordmark.svg'
+
+type Route = Section | { label: string; mode: 'admin'; library: string; search: string }
 
 const desktop = window.desktop
 const home: Section = { label: '首页', mode: 'home', library: '', search: '' }
@@ -142,7 +146,7 @@ export function Library({
   const [poster, setPoster] = useState(() => localStorage.getItem('home-artwork') !== 'backdrop')
   const [art, tint] = useState('')
   const [collapsed, collapse] = useState(false)
-  const [routes, history] = useState<Section[]>([home])
+  const [routes, history] = useState<Route[]>([home])
   const [index, go] = useState(0)
   const [selected, select] = useState('')
   const [text, type] = useState('')
@@ -158,17 +162,23 @@ export function Library({
   const search = useRef<HTMLInputElement>(null)
   const route = routes[index]
   const isHome = route.mode === 'home'
+  const isAdmin = route.mode === 'admin'
   const homeQuery = useQuery({
     queryKey: ['catalog', active, 'home'],
     staleTime: 90000,
     queryFn: () => desktop.browse({ library: '', search: '', offset: 0, mode: 'home' }),
+  })
+  const adminQuery = useQuery({
+    queryKey: ['admin-status', active],
+    staleTime: 60000,
+    queryFn: () => desktop.adminStatus().catch(() => null),
   })
   function reset() {
     select('')
     warn('')
     ask(false)
   }
-  function visit(next: Section) {
+  function visit(next: Route) {
     reset()
     type(next.search)
     if (JSON.stringify(next) === JSON.stringify(route)) return
@@ -304,6 +314,15 @@ export function Library({
               ]),
             )}
           </div>
+          {adminQuery.data?.isAdmin && (
+            <button
+              className={route.mode === 'admin' ? 'chosen' : ''}
+              onClick={() => visit({ label: '媒体库管理', mode: 'admin', library: '', search: '' })}
+            >
+              <ShieldCheck />
+              <span className="truncate">媒体库管理</span>
+            </button>
+          )}
           {playing && (
             <button onClick={() => desktop.control({ action: 'focus' })}>
               <PictureInPicture2 />
@@ -384,38 +403,40 @@ export function Library({
                   <PictureInPicture2 />
                 </button>
               )}
-              <ChoiceMenu
-                name="layout"
-                label="片架封面"
-                title={poster ? '片架封面 · 竖版海报' : '片架封面 · 横版剧照'}
-                value={poster ? 'poster' : 'backdrop'}
-                options={[
-                  {
-                    value: 'poster',
-                    content: (
-                      <>
-                        <RectangleVertical />
-                        竖版海报
-                      </>
-                    ),
-                  },
-                  {
-                    value: 'backdrop',
-                    content: (
-                      <>
-                        <RectangleHorizontal />
-                        横版剧照
-                      </>
-                    ),
-                  },
-                ]}
-                change={(value) => {
-                  setPoster(value === 'poster')
-                  localStorage.setItem('home-artwork', value)
-                }}
-              >
-                {poster ? <RectangleVertical /> : <RectangleHorizontal />}
-              </ChoiceMenu>
+              {!isAdmin && (
+                <ChoiceMenu
+                  name="layout"
+                  label="片架封面"
+                  title={poster ? '片架封面 · 竖版海报' : '片架封面 · 横版剧照'}
+                  value={poster ? 'poster' : 'backdrop'}
+                  options={[
+                    {
+                      value: 'poster',
+                      content: (
+                        <>
+                          <RectangleVertical />
+                          竖版海报
+                        </>
+                      ),
+                    },
+                    {
+                      value: 'backdrop',
+                      content: (
+                        <>
+                          <RectangleHorizontal />
+                          横版剧照
+                        </>
+                      ),
+                    },
+                  ]}
+                  change={(value) => {
+                    setPoster(value === 'poster')
+                    localStorage.setItem('home-artwork', value)
+                  }}
+                >
+                  {poster ? <RectangleVertical /> : <RectangleHorizontal />}
+                </ChoiceMenu>
+              )}
               {isHome && <LayoutMenu layout={layout} change={setLayout} />}
               {collapsed && (
                 <button aria-label="设置" title="设置 (Ctrl+,)" onClick={openSettings}>
@@ -469,7 +490,27 @@ export function Library({
               </form>
             </div>
           </div>
-          {isHome ? (
+          {isAdmin ? (
+            <LibraryAdmin
+              key={active}
+              serverId={active}
+              serverName={
+                adminQuery.data?.serverName ??
+                session.servers.find((s) => s.id === active)?.name ??
+                ''
+              }
+              username={
+                adminQuery.data?.username ??
+                session.servers.find((s) => s.id === active)?.username ??
+                ''
+              }
+              onCatalogChanged={() => void refresh()}
+              onOpenItem={(id) => {
+                warn('')
+                select(id)
+              }}
+            />
+          ) : isHome ? (
             <div className="content home-scroll">
               {homeQuery.isPending ? (
                 <div className="skeleton large" />

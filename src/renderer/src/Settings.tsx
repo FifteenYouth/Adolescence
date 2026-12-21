@@ -55,10 +55,12 @@ import {
   type SkipMode,
   type StartWindowMode,
   type SubLang,
+  type ThemeMode,
   type ToneMapping,
   type VideoSyncMode,
   type WheelAction,
 } from '../../shared/preferences'
+import { applyDocumentTheme } from './theme'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
 
@@ -189,8 +191,23 @@ function Mode({
   )
 }
 
-export function Settings({ close, server }: { close: () => void; server?: string }) {
+function readDocumentThemeMode(): ThemeMode {
+  const value = document.documentElement.dataset.themeMode
+  return value === 'light' || value === 'dark' || value === 'system' ? value : defaults.theme
+}
+
+export function Settings({
+  close,
+  server,
+  onThemeSaved,
+}: {
+  close: () => void
+  server?: string
+  onThemeSaved?: (mode: ThemeMode) => void
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const initialThemeRef = useRef<ThemeMode>(readDocumentThemeMode())
+  const savedRef = useRef(false)
   const cache = useQueryClient()
   const [tab, select] = useState(0)
   const [p, set] = useState<Preferences>(defaults)
@@ -205,12 +222,21 @@ export function Settings({ close, server }: { close: () => void; server?: string
     void window.desktop
       .preferences()
       .then((data) => {
+        initialThemeRef.current = data.theme
         set(data)
         loaded(true)
       })
       .catch(() => warn('无法读取设置，请重新打开。'))
-    return () => node.close()
+    return () => {
+      if (!savedRef.current) applyDocumentTheme(initialThemeRef.current)
+      node.close()
+    }
   }, [])
+
+  function dismiss() {
+    applyDocumentTheme(initialThemeRef.current)
+    close()
+  }
 
   const change =
     <K extends keyof Preferences>(key: K) =>
@@ -306,7 +332,11 @@ export function Settings({ close, server }: { close: () => void; server?: string
       return
     }
     void run(async () => {
-      await window.desktop.savePreferences(p)
+      const saved = await window.desktop.savePreferences(p)
+      initialThemeRef.current = saved.theme
+      savedRef.current = true
+      applyDocumentTheme(saved.theme)
+      onThemeSaved?.(saved.theme)
       close()
     })
   }
@@ -346,7 +376,7 @@ export function Settings({ close, server }: { close: () => void; server?: string
       aria-label="设置"
       onCancel={(e) => {
         e.preventDefault()
-        if (!busy) close()
+        if (!busy) dismiss()
       }}
     >
       <nav className="pref-nav">
@@ -374,6 +404,7 @@ export function Settings({ close, server }: { close: () => void; server?: string
           disabled={!ready || busy}
           onClick={() => {
             set(defaults)
+            applyDocumentTheme(defaults.theme)
             warn('')
             notify('已恢复默认值，保存后生效')
           }}
@@ -385,13 +416,40 @@ export function Settings({ close, server }: { close: () => void; server?: string
       <section className="pref-panel">
         <header>
           <h1>{sections[tab][0]}</h1>
-          <button type="button" aria-label="关闭设置" disabled={busy} onClick={close}>
+          <button type="button" aria-label="关闭设置" disabled={busy} onClick={dismiss}>
             <X />
           </button>
         </header>
         <fieldset disabled={!ready || busy} className="pref-content" key={tab}>
           {tab === 0 && (
             <>
+              <h2>外观</h2>
+              <div className="pref-group">
+                <Row title="外观主题" detail="默认跟随 Windows 深浅色设置，切换即时预览">
+                  <div className="pref-modes" role="group" aria-label="外观主题">
+                    {(
+                      [
+                        ['system', '跟随系统'],
+                        ['light', '浅色'],
+                        ['dark', '深色'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={p.theme === mode}
+                        onClick={() => {
+                          change('theme')(mode)
+                          applyDocumentTheme(mode)
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+              </div>
+
               <h2>播放习惯</h2>
               <div className="pref-group">
                 <Row title="自动连播" detail="本集结束后继续播放队列中的下一项">
@@ -1128,7 +1186,7 @@ export function Settings({ close, server }: { close: () => void; server?: string
           <span role="status" className={error ? 'pref-error' : ''}>
             {error || notice || (busy ? '正在处理…' : '')}
           </span>
-          <button type="button" disabled={busy} onClick={close}>
+          <button type="button" disabled={busy} onClick={dismiss}>
             取消
           </button>
           <button type="button" className="pref-save" disabled={!ready || busy} onClick={save}>

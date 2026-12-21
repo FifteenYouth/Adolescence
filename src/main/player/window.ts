@@ -18,6 +18,8 @@ export class PlayerWindow {
   private hideTimer?: NodeJS.Timeout
   private pointerTimer?: NodeJS.Timeout
   private saveTimer?: NodeJS.Timeout
+  private dragSize?: { width: number; height: number }
+  private dragTimer?: NodeJS.Timeout
   private savedState?: WindowState
   private controlsHidden = false
   private pinned = false
@@ -124,6 +126,14 @@ export class PlayerWindow {
       clearTimeout(this.saveTimer)
       this.saveTimer = undefined
     }
+  }
+
+  private clearDragState() {
+    if (this.dragTimer) {
+      clearTimeout(this.dragTimer)
+      this.dragTimer = undefined
+    }
+    this.dragSize = undefined
   }
 
   private resolveInitialBounds(saved?: Electron.Rectangle): Electron.Rectangle | undefined {
@@ -455,6 +465,7 @@ export class PlayerWindow {
   private setMini(value: boolean) {
     const host = this.host
     if (!host || host.isDestroyed() || value === !!this.miniRestore) return
+    this.clearDragState()
     if (value) {
       if (this.fullscreen) this.setFullScreen(false)
       this.miniRestore = { bounds: host.getNormalBounds(), maximized: host.isMaximized() }
@@ -475,6 +486,7 @@ export class PlayerWindow {
 
   setFullScreen(value: boolean) {
     if (!this.host || this.host.isDestroyed() || value === this.fullscreen) return
+    this.clearDragState()
     if (value) {
       this.setMini(false)
       this.restoreBounds = this.host.getBounds()
@@ -529,8 +541,22 @@ export class PlayerWindow {
       }
     } else if (cmd.action === 'drag') {
       if (!this.fullscreen && !this.host.isMaximized()) {
-        const [x, y] = this.host.getPosition()
-        this.host.setPosition(Math.round(x + cmd.dx), Math.round(y + cmd.dy))
+        const current = this.host.getBounds()
+        if (!this.dragSize) {
+          this.dragSize = { width: current.width, height: current.height }
+        }
+        if (this.dragTimer) clearTimeout(this.dragTimer)
+        this.dragTimer = setTimeout(() => {
+          this.dragTimer = undefined
+          this.dragSize = undefined
+        }, 250)
+        // Lock width/height across drag steps to prevent Windows fractional-DPI size ratcheting.
+        this.host.setBounds({
+          x: Math.round(current.x + cmd.dx),
+          y: Math.round(current.y + cmd.dy),
+          width: this.dragSize.width,
+          height: this.dragSize.height,
+        })
         this.syncBounds()
       }
     }
@@ -539,6 +565,7 @@ export class PlayerWindow {
   close() {
     if (this.closed) return
     this.clearSaveTimer()
+    this.clearDragState()
     if (this.statePath && this.preferences.rememberWindow) {
       const current = this.captureState()
       if (current) this.savedState = current

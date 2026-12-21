@@ -98,6 +98,7 @@ const schema = z.strictObject({
   hideControlsOnPause: z.boolean(),
   showTopTitle: z.boolean(),
   liftSubtitlesWithHud: z.boolean(),
+  theme: z.enum(['system', 'light', 'dark']),
 
   glslShaders: z.array(shaderPath).max(8),
   scenePreset: z.enum(['default', 'cinema', 'anime', 'night']),

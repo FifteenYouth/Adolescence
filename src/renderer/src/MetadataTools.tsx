@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Image, LoaderCircle, MoreHorizontal, Pencil, RotateCw, ScanSearch, Unlink, Upload, X } from 'lucide-react'
+import { Image, LoaderCircle, MoreHorizontal, Pencil, RefreshCw, RotateCw, ScanSearch, Unlink, Upload, X } from 'lucide-react'
 import type { Identification, MediaDetail, RemoteImage } from '../../shared/types'
 
 const desktop = window.desktop
@@ -199,6 +199,9 @@ export function MetadataTools({ detail, changed, failed }: {
         </button>
         <button role="menuitem" onClick={() => { setName(detail.title); setYear(detail.year?.toString() ?? ''); setResults([]); setNotice(''); setOpen('identify'); closeMenu() }}>
           <ScanSearch /><span>识别影片</span>
+        </button>
+        <button role="menuitem" disabled={busy} onClick={() => { closeMenu(); void run(async () => { await desktop.refreshItem({ id: detail.id, mode: 'missing', replaceImages: false }); await changed() }) }}>
+          <RefreshCw /><span>刷新元数据</span>
         </button>
         <button role="menuitem" className="metadata-danger" onClick={() => { setConfirmRemove(true); closeMenu() }}>
           <Unlink /><span>移除识别</span>
