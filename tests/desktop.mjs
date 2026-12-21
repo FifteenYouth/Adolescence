@@ -49,7 +49,64 @@ if (!existsSync(clip))
     ],
     { timeout: 150000 },
   )
-const video = readFileSync(clip)
+const multi = clip.replace('.mp4', '-multi.mp4')
+if (!existsSync(multi)) {
+  execFileSync(
+    'ffmpeg.exe',
+    [
+      '-loglevel',
+      'error',
+      '-i',
+      clip,
+      '-f',
+      'lavfi',
+      '-i',
+      'anullsrc=r=48000:cl=stereo:d=32',
+      '-f',
+      'srt',
+      '-i',
+      'pipe:0',
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-map',
+      '1:a',
+      '-map',
+      '2:s',
+      '-c:v',
+      'copy',
+      '-c:a',
+      'aac',
+      '-c:s',
+      'mov_text',
+      '-metadata:s:a:0',
+      'language=eng',
+      '-metadata:s:a:1',
+      'language=jpn',
+      '-metadata:s:s:0',
+      'language=eng',
+      '-movflags',
+      'faststart',
+      multi,
+    ],
+    {
+      input: Array.from(
+        { length: 15 },
+        (_, i) =>
+          i +
+          1 +
+          '\n00:00:' +
+          String(i * 2).padStart(2, '0') +
+          ',000 --> 00:00:' +
+          String(i * 2 + 1).padStart(2, '0') +
+          ',000\nEmbedded\n\n',
+      ).join(''),
+      timeout: 20000,
+    },
+  )
+}
+const video = readFileSync(multi)
 let holdStartup = true
 let starve = !hdr
 const startup = Promise.withResolvers()
@@ -58,6 +115,7 @@ const image = readFileSync('prototype/assets/still-orbit.jpg')
 const sub =
   '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,18,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:31.00,Default,,0,0,0,,Adolescence ASS\n'
 
+let unreachable = false
 const movieItem = {
   Id: '9',
   Name: '测试影片',
@@ -66,7 +124,11 @@ const movieItem = {
   CommunityRating: 8.9,
   Overview: '这是一部用于验证详情页、续播进度与内嵌玻璃播放器的测试影片。',
   Genres: ['科幻', '冒险'],
-  People: [{ Name: '林屿', Role: '主角' }],
+  People: [
+    { Id: '882', Name: '林屿', Role: '主角', PrimaryImageTag: 'portrait' },
+    { Id: '881', Name: '周远', Type: 'Director' },
+    { Name: '陈希', Type: 'Writer' },
+  ],
   RunTimeTicks: 320000000,
   UserData: { PlaybackPositionTicks: 30000000, Played: false },
   BackdropImageTags: ['tag'],
@@ -78,7 +140,17 @@ const movieItem = {
       Bitrate: 4500000,
       MediaStreams: [
         { Type: 'Video', Index: 0, Codec: 'h264', Width: 1920, Height: 1080 },
-        { Type: 'Audio', Index: 1, Codec: 'aac', Channels: 2 },
+        { Type: 'Audio', Index: 1, Codec: 'aac', Channels: 2, Language: 'eng', IsDefault: true },
+        { Type: 'Audio', Index: 2, Codec: 'aac', Channels: 2, Language: 'jpn' },
+        { Type: 'Subtitle', Index: 3, Codec: 'mov_text', DisplayTitle: '英语' },
+        {
+          Type: 'Subtitle',
+          Index: 8,
+          Codec: 'ass',
+          IsExternal: true,
+          Language: 'chi',
+          DisplayTitle: '简体中文 ASS',
+        },
       ],
     },
   ],
@@ -108,7 +180,13 @@ const episodeItem = {
   ImageTags: { Primary: 'ep1' },
 }
 const playedOps = []
-const episode2 = { ...episodeItem, Id: '22', IndexNumber: 2, Name: '远岸' }
+const episode2 = {
+  ...episodeItem,
+  Id: '22',
+  IndexNumber: 2,
+  Name: '远岸',
+  Overview: '观测站收到一段来自远岸的信号。',
+}
 const episode3 = { ...episodeItem, Id: '23', ParentIndexNumber: 2, IndexNumber: 1, Name: '新航线' }
 let refusedReports = 0
 let secondRequests = 0,
@@ -211,6 +289,10 @@ const server = createServer(async (req, res) => {
     return res.end()
   }
   if (!req.headers['x-emby-authorization']?.includes('Adolescence')) return fail('client')
+  if (path === '/System/Info/Public' && unreachable) {
+    res.writeHead(503)
+    return res.end()
+  }
   if (path === '/System/Info/Public') return json({ ServerName: '测试片库' })
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
@@ -268,13 +350,19 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/Shows/20/Seasons')
     return json({
-      Items: [{ Id: 's1', Name: '第 1 季', IndexNumber: 1, UserData: { UnplayedItemCount: 2 } }],
+      Items: [
+        { Id: 's1', Name: '第 1 季', IndexNumber: 1, UserData: { UnplayedItemCount: 2 } },
+        { Id: 's2', Name: '第 2 季', IndexNumber: 2, UserData: { UnplayedItemCount: 1 } },
+      ],
     })
   if (path === '/Shows/20/Episodes')
     return json({
-      Items: url.searchParams.has('SeasonId')
-        ? [episodeItem, episode2]
-        : [episode3, episode2, episodeItem],
+      Items:
+        url.searchParams.get('SeasonId') === 's2'
+          ? [episode3]
+          : url.searchParams.has('SeasonId')
+            ? [episodeItem, episode2]
+            : [episode3, episode2, episodeItem],
     })
   if (path === '/Shows/NextUp') return json({ Items: [episodeItem] })
   if (path.startsWith('/Users/u/PlayedItems/')) {
@@ -284,6 +372,10 @@ const server = createServer(async (req, res) => {
     if (targetId === '9') movieItem.UserData.Played = isPlayed
     if (targetId === '21') episodeItem.UserData.Played = isPlayed
     return json({})
+  }
+  if (path === '/Items/881/Images/Primary') {
+    res.writeHead(404)
+    return res.end()
   }
   if (path.startsWith('/Items/') && path.includes('/Images/')) {
     res.writeHead(200, { 'content-type': 'image/jpeg' })
@@ -311,9 +403,7 @@ const server = createServer(async (req, res) => {
   if (path === '/Items/9/PlaybackInfo')
     return json({
       PlaySessionId: 'play',
-      MediaSources: [
-        { Id: 'file', MediaStreams: [{ Type: 'Subtitle', IsExternal: true, Index: 1, Codec: 'ass' }] },
-      ],
+      MediaSources: [movieItem.MediaSources[0]],
     })
   if (path.startsWith('/Sessions/Playing')) {
     if (body.ItemId === '21' && body.EventName === 'start' && refusedReports === 0) {
@@ -349,6 +439,12 @@ try {
   await button('登录').waitFor()
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: '.cache/login.png' })
+  await button('设置').click()
+  await input('硬件加速').selectOption('no')
+  await button('字幕外观').click()
+  await page.screenshot({ path: '.cache/settings.png', scale: 'css' })
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
   await input('服务器地址').fill('http://127.0.0.1:' + server.address().port + '/proxy/emby/')
   await input('用户名').fill('Test')
   await input('密码').fill('fixture-password')
@@ -367,11 +463,41 @@ try {
   await app.close()
   await launch()
   assert.deepEqual(await page.evaluate(() => window.desktop.session()), account)
+  assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).hwdec), 'no')
+  await button('设置').click()
+  await button('恢复默认设置').click()
+  await button('片头与片尾').click()
+  await page.screenshot({ path: '.cache/skip-settings.png', scale: 'css' })
+  await button('缓存与网络').click()
+  await button('检测连接').click()
+  await page.getByText('Emby 连接正常').waitFor()
+  await button('清理缓存').click()
+  await page.getByText('缓存已清理').waitFor()
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).hwdec), 'auto-safe')
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await page.getByText('网络已断开').waitFor()
+  unreachable = true
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await page.getByText('无法连接 Emby 服务器').waitFor()
+  unreachable = false
+  await button('重新检测').click()
+  await page.getByText('连接已恢复').waitFor()
+  await page.locator('.network-notice').waitFor({ state: 'detached' })
+  console.log('PASS: settings, persistence, cache clearing, offline, Emby failure and reconnection')
   await page.locator('.card img').first().waitFor()
   await page.locator('.scene').waitFor()
   await sleep(650)
   await page.screenshot({ path: '.cache/catalog.png', scale: 'css' })
-  await input('首页布局').selectOption('split')
+  const layoutMenu = page.getByRole('menu', { name: '首页布局' })
+  const layoutItem = (name) => layoutMenu.getByRole('menuitemradio', { name })
+  await button('首页布局').click()
+  await layoutItem('沉浸大图').waitFor()
+  await sleep(200)
+  await page.screenshot({ path: '.cache/layout-menu.png', scale: 'css' })
+  await layoutItem('图文并排').click()
+  await layoutMenu.waitFor({ state: 'hidden' })
   await button('下一张').click()
   await page.locator('.feature h1').filter({ hasText: '孤峰黎明' }).waitFor()
   await sleep(600)
@@ -425,8 +551,24 @@ try {
   await button('下一张').click()
   await sleep(550)
   await page.screenshot({ path: '.cache/narrow.png', scale: 'css' })
+  await button('首页布局').click()
+  await layoutItem('图文并排').waitFor()
+  assert.equal(await layoutItem('图文并排').getAttribute('aria-checked'), 'true')
+  await sleep(200)
+  await page.screenshot({ path: '.cache/layout-menu-narrow.png', scale: 'css' })
+  await page.keyboard.press('Escape')
+  await layoutMenu.waitFor({ state: 'hidden' })
+  await button('首页布局').click()
+  await input('搜索').click()
+  await layoutMenu.waitFor({ state: 'hidden' })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 800))
-  await input('首页布局').selectOption('wide')
+  await button('首页布局').press('ArrowDown')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-checked') === 'true')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('Enter')
+  await layoutMenu.waitFor({ state: 'hidden' })
+  assert.equal(await page.evaluate(() => localStorage.getItem('home-layout')), 'wide')
+  console.log('PASS: layout picker, mouse selection, dismissal and keyboard navigation')
   await button('最近添加向右').click()
   await page.waitForFunction(() => document.querySelectorAll('.rail')[1].scrollLeft > 900)
   await page.locator('.rail').nth(0).locator('.card-main').first().click()
@@ -444,11 +586,48 @@ try {
   await page.locator('.card').filter({ hasText: '苍穹观测窗' }).first().locator('.card-main').click()
   await page.getByText('第 1 集 · 晨昏线').waitFor()
   await page.screenshot({ path: '.cache/series.png' })
+  const seasonMenu = page.getByRole('menu', { name: '选择季' })
+  const heroTitle = page.locator('.detail-hero h1')
+  await button('选择季').click()
+  await seasonMenu.waitFor()
+  await sleep(200)
+  await page.screenshot({ path: '.cache/season-menu.png', scale: 'css' })
+  await page.keyboard.press('Escape')
+  await seasonMenu.waitFor({ state: 'hidden' })
+  await page.getByText('第 2 集 · 远岸', { exact: true }).click()
+  await heroTitle.filter({ hasText: '远岸' }).waitFor()
+  await page.locator('.detail-overview').filter({ hasText: '来自远岸的信号' }).waitFor()
+  await page.waitForFunction(() => document.querySelector('.detail-scene img')?.complete)
+  await page.mouse.move(20, 200)
+  await sleep(300)
+  await page.screenshot({ path: '.cache/episode-detail.png', scale: 'css' })
+  await page
+    .locator('.ep-frame')
+    .first()
+    .click({ position: { x: 8, y: 30 } })
+  await heroTitle.filter({ hasText: '晨昏线' }).waitFor()
+  assert.equal(await page.locator('.transport').count(), 0)
+  await button('返回剧集').click()
+  await heroTitle.filter({ hasText: '苍穹观测窗' }).waitFor()
+  await button('选择季').click()
+  await seasonMenu.getByRole('menuitemradio', { name: /第 2 季/ }).click()
+  await page.getByText('第 1 集 · 新航线').waitFor()
+  await page.locator('.ep-overview').first().click()
+  await heroTitle.filter({ hasText: '新航线' }).waitFor()
+  await page.keyboard.press('Escape')
+  await heroTitle.filter({ hasText: '苍穹观测窗' }).waitFor()
+  console.log('PASS: seasons, episode title, cover, description and return to series')
   await button('返回').click()
 
   // Open Movie Detail view + verify Watched/Unwatched toggle (POST & DELETE)
   await page.locator('.card').filter({ hasText: '测试影片' }).first().locator('.card-main').click()
   await page.getByText('标为已看').waitFor()
+  await page.waitForFunction(() => document.querySelector('.cast-photo img')?.naturalWidth > 0)
+  assert(requests.includes('/Items/882/Images/Primary'))
+  assert(requests.includes('/Items/881/Images/Primary'))
+  assert.deepEqual(await page.locator('.cast-photo').allTextContents(), ['', '周', '陈'])
+  assert.equal(await page.locator('.network-notice').count(), 0)
+  console.log('PASS: cast image, missing photo and missing person ID')
   await page.screenshot({ path: '.cache/detail.png' })
   await button('标为已看').click()
   await button('已看过').waitFor()
@@ -459,6 +638,12 @@ try {
     { method: 'DELETE', id: '9' },
   ])
 
+  await button('选择音频').click()
+  await page.getByRole('menuitemradio', { name: /日语 AAC/ }).click()
+  await button('选择字幕').click()
+  await sleep(240)
+  await page.screenshot({ path: '.cache/stream-picker.png', scale: 'css' })
+  await page.getByRole('menuitemradio', { name: /简体中文 ASS/ }).click()
   // Play from detail page -> embedded PlayerWindow + glass HUD
   await button('继续播放').click()
   await page.locator('.transport[data-state="loading"]').waitFor()
@@ -491,7 +676,25 @@ try {
     console.log('PASS: cache starvation, seeking while stalled and refill')
   }
   console.log('PASS: opaque startup and progress bar until playback restart')
-  await page.getByText(/外挂字幕/).waitFor()
+  await page
+    .locator('.transport')
+    .getByText(/外挂字幕/)
+    .waitFor()
+  await hudPage.mouse.move(380, 210)
+  const audioMenu = hudPage.getByRole('button', { name: '音轨', exact: true })
+  const subMenu = hudPage.getByRole('button', { name: '字幕', exact: true })
+  await audioMenu.click()
+  await hudPage
+    .locator('[role=menuitem].selected')
+    .filter({ hasText: /jpn/i })
+    .waitFor({ timeout: 3000 })
+  await subMenu.click()
+  await hudPage
+    .locator('[role=menuitem].selected')
+    .filter({ hasText: /简体中文 ASS/ })
+    .waitFor({ timeout: 3000 })
+  await subMenu.click()
+  console.log('PASS: detail selections landed on second audio and external ASS in mpv')
   await sleep(1200)
 
   // Inspect Player HUD window & verify NO api_key leak
@@ -652,8 +855,19 @@ Write-Output ($sums -join ',')
   assert(requests.some((p) => p.endsWith('.ass')))
   assert.deepEqual(errors, [])
 
+  await button('返回').click()
+  await page.locator('.card').filter({ hasText: '苍穹观测窗' }).first().locator('.card-main').click()
   const playEpisode = async () => {
-    await page.evaluate(() => window.desktop.play('21'))
+    const frame = page.locator('.ep-frame').first()
+    await frame.hover({ position: { x: 18, y: 40 } })
+    const play = button('播放 第 1 集 · 晨昏线')
+    const box = await frame.boundingBox()
+    const center = await play.boundingBox()
+    assert(
+      Math.abs(box.x + box.width / 2 - center.x - center.width / 2) < 2 &&
+        Math.abs(box.y + box.height / 2 - center.y - center.height / 2) < 2,
+    )
+    await play.click()
     await page.locator('[data-state="playing"]').waitFor()
     const hud = app.windows().find((w) => w.url().includes('mode=player'))
     assert(hud)
@@ -855,6 +1069,60 @@ Write-Output ($sums -join ',')
     'PASS: HUD survives idle, wakes on pointer movement in window and fullscreen, remains usable for queue, pause and resume',
   )
   await button('停止').click()
+  await page.locator('.transport').waitFor({ state: 'detached' })
+  movieItem.Chapters = [
+    { MarkerType: 'IntroStart', StartPositionTicks: 0 },
+    { MarkerType: 'IntroEnd', StartPositionTicks: 120000000 },
+    { MarkerType: 'CreditsStart', StartPositionTicks: 230000000 },
+  ]
+  await page.evaluate(() => window.desktop.play({ id: '9', subtitleIndex: 3 }))
+  await page.locator('.transport[data-state=playing]').waitFor()
+  await page
+    .locator('.transport')
+    .getByText(/内嵌字幕/)
+    .waitFor({ timeout: 3000 })
+  const markerHud = app.windows().find((w) => w.url().includes('mode=player'))
+  await markerHud.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await markerHud.getByText('网络已断开').waitFor({ timeout: 2000 })
+  await markerHud.evaluate(() => window.dispatchEvent(new Event('online')))
+  await markerHud.getByText('连接已恢复').waitFor({ timeout: 2000 })
+  await markerHud.getByRole('button', { name: '跳过片头' }).click({ timeout: 5000 })
+  await markerHud.waitForFunction(() => Number(document.querySelector('.hud-seek')?.value) >= 11.9)
+  await page.evaluate(() => window.desktop.control({ action: 'seek', time: 24 }))
+  await markerHud.getByRole('button', { name: '跳过片尾' }).click({ timeout: 5000 })
+  await page.locator('.transport').waitFor({ state: 'detached' })
+  await page.evaluate(async () => {
+    await window.desktop.savePreferences({
+      ...(await window.desktop.preferences()),
+      intro: 'auto',
+      credits: 'auto',
+      speed: 1.25,
+      hwdec: 'no',
+      cacheMB: 64,
+      cacheSeconds: 30,
+      overrideAss: true,
+    })
+    await window.desktop.play({ id: '9', subtitleIndex: -1 })
+  })
+  await page.locator('.transport[data-state=playing]').waitFor()
+  const autoHud = app.windows().find((w) => w.url().includes('mode=player'))
+  await autoHud.getByRole('button', { name: '字幕', exact: true }).click()
+  await autoHud
+    .locator('[role=menuitem].selected')
+    .filter({ hasText: '关闭字幕' })
+    .waitFor({ timeout: 3000 })
+  await autoHud.getByRole('button', { name: '字幕', exact: true }).click()
+  console.log('PASS: initial embedded subtitles and explicitly disabled subtitles')
+  await autoHud
+    .locator('.hud-speed')
+    .filter({ hasText: '1.25' })
+    .waitFor({ state: 'attached', timeout: 3000 })
+  await autoHud.waitForFunction(() => Number(document.querySelector('.hud-seek')?.value) >= 11.9, null, {
+    timeout: 5000,
+  })
+  await page.evaluate(() => window.desktop.control({ action: 'seek', time: 24 }))
+  await page.locator('.transport').waitFor({ state: 'detached', timeout: 5000 })
+  console.log('PASS: Emby intro and credits markers, manual and automatic skipping')
   await button('移除账号').click()
   await button('确认移除此本地账号').click()
   await button('登录').waitFor()

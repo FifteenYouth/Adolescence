@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ChevronLeft,
   ChevronRight,
-  Columns2,
   Film,
   FolderOpen,
   Heart,
@@ -12,16 +11,16 @@ import {
   LayoutGrid,
   LibraryBig,
   PanelLeft,
-  PanelsTopLeft,
   Plus,
   RefreshCw,
   Search,
+  Settings,
   Trash2,
   Tv,
-  Rows3,
   X,
 } from 'lucide-react'
 import type { Movie, Session } from '../../shared/types'
+import { ChoiceMenu } from './ChoiceMenu'
 import { DetailView } from './DetailView'
 import { Home, type Layout } from './Home'
 import { Wall, type Section } from './Wall'
@@ -37,12 +36,89 @@ const links: [Section, typeof House][] = [
   [{ ...home, label: '播放记录', mode: 'history' }, History],
 ]
 const layouts = { wide: '沉浸大图', split: '图文并排', compact: '仅片架' }
+const layoutKeys = Object.keys(layouts) as Layout[]
+
+function LayoutGlyph({ layout }: { layout: Layout }) {
+  return (
+    <svg aria-hidden="true" width="22" height="18" viewBox="0 0 24 20" fill="currentColor">
+      {layout === 'compact' ? (
+        <g>
+          {[1, 9, 17].map((x) => (
+            <rect key={x} x={x} y="1" width="6" height="8" rx="1.45" />
+          ))}
+        </g>
+      ) : (
+        <>
+          <rect
+            x="1.7"
+            y="1.7"
+            width="20.6"
+            height="10.6"
+            rx="2.2"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            fill="none"
+          />
+          <path d="M3 11.6V10l3-3a1 1 0 0 1 1.4 0L9 8.5l2-2a1 1 0 0 1 1.4 0l.6.6v4.5Z" opacity=".65" />
+          <circle cx="5.5" cy="5" r="1.15" />
+          {layout === 'split' ? (
+            <path
+              d="M13 2v10m2.5-6.5h4.3m-4.3 3h3"
+              stroke="currentColor"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          ) : (
+            <path d="M13 7.1l1.4 1.4 2.2-2.2a1 1 0 0 1 1.4 0l3 3v2.3h-8Z" opacity=".65" />
+          )}
+        </>
+      )}
+      {[1, 9, 17].map((x) => (
+        <rect
+          key={x}
+          x={x}
+          y={layout === 'compact' ? 11 : 15}
+          width="6"
+          height={layout === 'compact' ? 8 : 4}
+          rx="1.3"
+        />
+      ))}
+    </svg>
+  )
+}
+
+function LayoutMenu({ layout, change }: { layout: Layout; change: (value: Layout) => void }) {
+  return (
+    <ChoiceMenu
+      name="layout"
+      label="首页布局"
+      title={'首页布局 · ' + layouts[layout]}
+      value={layout}
+      options={layoutKeys.map((value) => ({
+        value,
+        content: (
+          <>
+            <LayoutGlyph layout={value} />
+            {layouts[value]}
+          </>
+        ),
+      }))}
+      change={(next) => {
+        change(next)
+        localStorage.setItem('home-layout', next)
+      }}
+    >
+      <LayoutGlyph layout={layout} />
+    </ChoiceMenu>
+  )
+}
 const saved = () => {
   const value = localStorage.getItem('home-layout')
   return value === 'split' || value === 'compact' ? value : 'wide'
 }
 
 export function Library({
+  openSettings,
   session,
   change,
   add,
@@ -50,6 +126,7 @@ export function Library({
   playing,
 }: {
   session: Session
+  openSettings: () => void
   change: (s: Session) => void
   add: () => void
   brand: ReactNode
@@ -101,6 +178,7 @@ export function Library({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (document.querySelector('dialog[open], :popover-open')) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         if (selected) {
@@ -135,6 +213,7 @@ export function Library({
     try {
       await work()
     } catch (e) {
+      window.dispatchEvent(new Event('check-emby'))
       warn(e instanceof Error ? e.message : '操作未完成。')
     } finally {
       loading(false)
@@ -186,7 +265,6 @@ export function Library({
       <span className="truncate">{link.label}</span>
     </button>
   )
-  const LayoutIcon = layout === 'wide' ? PanelsTopLeft : layout === 'split' ? Columns2 : Rows3
   const back = () => {
     select('')
     warn('')
@@ -221,6 +299,10 @@ export function Library({
               ]),
             )}
           </div>
+          <button title="设置 (Ctrl+,)" onClick={openSettings}>
+            <Settings />
+            设置
+          </button>
           <button onClick={() => perform(() => desktop.local())}>
             <FolderOpen />
             打开本地视频
@@ -273,24 +355,11 @@ export function Library({
               <h1 className="truncate">{route.label}</h1>
             )}
             <div className="toolbar-tools">
-              {isHome && (
-                <div className="layout-tool" title={'首页布局 · ' + layouts[layout]}>
-                  <LayoutIcon />
-                  <select
-                    aria-label="首页布局"
-                    value={layout}
-                    onChange={(e) => {
-                      setLayout(e.target.value as Layout)
-                      localStorage.setItem('home-layout', e.target.value)
-                    }}
-                  >
-                    {Object.entries(layouts).map(([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {isHome && <LayoutMenu layout={layout} change={setLayout} />}
+              {collapsed && (
+                <button aria-label="设置" title="设置 (Ctrl+,)" onClick={openSettings}>
+                  <Settings />
+                </button>
               )}
               <button aria-label="刷新" title="刷新" onClick={() => perform(refresh)}>
                 <RefreshCw className={homeQuery.isFetching ? 'spin' : ''} />
@@ -374,7 +443,7 @@ export function Library({
               id={selected}
               server={active}
               onBack={back}
-              onPlay={(id, fromStart) => void perform(() => desktop.play({ id, fromStart }))}
+              onPlay={(input) => void perform(() => desktop.play(input))}
               onError={warn}
               onFavorite={actions.favorite}
             />

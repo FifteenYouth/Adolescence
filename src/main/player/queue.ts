@@ -1,25 +1,31 @@
-import type { Movie } from '../../shared/types'
+import type { Movie, StreamSelection } from '../../shared/types'
+import type { Chapter } from './segments'
 import { UserError } from '../utils'
 
-export type LoadOptions = {
+export type LoadOptions = StreamSelection & {
   resume?: number
-  sourceId?: string
   fromStart?: boolean
   cancelled?: () => boolean
 }
 export type QueueEntry = {
+  itemId?: string
   key: string
   label: string
   load: (options?: LoadOptions) => Promise<MediaSource>
 }
+export type TrackHint = { index: number; ordinal: number; external: boolean }
 export type MediaSource = {
+  audioHint?: TrackHint
+  subtitleHint?: TrackHint | 'off'
+  chapters?: Chapter[]
+  episode?: boolean
   itemId?: string
   title: string
   subTitle?: string
   url: string
   userAgent?: string
   referer?: string
-  subtitles?: { url: string; language?: string }[]
+  subtitles?: { url: string; language?: string; index: number; title?: string }[]
   resume?: number
   report?: (event: string, time: number, paused: boolean) => Promise<void>
   entry?: QueueEntry

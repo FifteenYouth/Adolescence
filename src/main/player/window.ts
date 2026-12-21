@@ -84,6 +84,7 @@ export class PlayerWindow {
 
     const hud = new BrowserWindow({
       parent: host,
+      icon: join(this.root, 'prototype/assets/adolescence.ico'),
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
@@ -154,7 +155,11 @@ export class PlayerWindow {
 
     await host.loadURL(HOST_HTML)
     const devURL = process.env.ELECTRON_RENDERER_URL
-    if (!app.isPackaged && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname)) {
+    if (
+      (process.defaultApp || !app.isPackaged) &&
+      devURL &&
+      ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname)
+    ) {
       const target = new URL(devURL)
       target.searchParams.set('mode', 'player')
       await hud.loadURL(target.href)

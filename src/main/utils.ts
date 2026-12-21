@@ -33,7 +33,17 @@ export const browse = z.object({
   watched: z.boolean().optional(),
   year: z.int().min(1880).max(2100).optional(),
 })
-export const playInput = z.union([id, z.object({ id, fromStart: z.boolean().optional() })])
+export const playInput = z.union([
+  id,
+  z.object({
+    id,
+    fromStart: z.boolean().optional(),
+    sourceId: id.optional(),
+    audioIndex: z.int().nonnegative().optional(),
+    subtitleIndex: z.int().min(-1).optional(),
+    resume: z.number().finite().min(0).max(1e8).optional(),
+  }),
+])
 export const episodesInput = z.object({
   seriesId: id,
   seasonId: id,
@@ -43,6 +53,7 @@ export const setPlayedInput = z.object({
   played: z.boolean(),
 })
 export const control = z.union([
+  z.object({ action: z.enum(['skipSegment', 'dismissSegment']) }),
   z.object({ action: z.enum(['next', 'previous', 'toggleAutoplay']) }),
   z.object({ action: z.enum(['jump', 'remove', 'variant']), index: z.int().nonnegative() }),
   z.object({ action: z.enum(['pause', 'stop', 'fullscreen', 'audio', 'subtitle', 'mute', 'focus']) }),

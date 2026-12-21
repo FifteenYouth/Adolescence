@@ -20,6 +20,8 @@ import { authenticate, Emby, probe } from './api/emby'
 import { Player, type Diagnostic } from './player/mpv'
 import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
+import { PreferenceStore } from './preferences'
+import { appId } from '../../package.json'
 
 const root = app.getAppPath()
 const runId = process.env.ADOLESCENCE_TEST
@@ -30,10 +32,28 @@ app.setPath('sessionData', data)
 app.setPath('crashDumps', join(data, 'crashes'))
 app.setAppLogsPath(join(data, 'logs'))
 app.setName('Adolescence')
+// A renamed development host can report isPackaged even when opened with an app path.
+const development = process.defaultApp || !app.isPackaged
+const appIcon = join(root, 'prototype/assets/adolescence.ico')
+if (process.platform === 'win32') {
+  app.setAppUserModelId(appId)
+  app.on('browser-window-created', (_event, window) => {
+    window.setAppDetails({
+      appId,
+      appIconPath: appIcon,
+      appIconIndex: 0,
+      relaunchDisplayName: app.getName(),
+      relaunchCommand: development
+        ? '"' + process.execPath + '" "' + root + '"'
+        : '"' + process.execPath + '"',
+    })
+  })
+}
 
 async function start() {
   await app.whenReady()
   const accounts = await Accounts.open(join(data, 'servers.bin'))
+  const preferences = new PreferenceStore(join(data, 'preferences.json'))
   const log = (event: Diagnostic) => {
     // Only write a timestamp and an allowlisted code. Never persist mpv's raw log lines.
     try {
@@ -56,7 +76,7 @@ async function start() {
     show: false,
     backgroundColor: '#f7f8fa',
     title: 'Adolescence',
-    icon: join(root, 'prototype/assets/adolescence.ico'),
+    icon: appIcon,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: true,
@@ -81,7 +101,7 @@ async function start() {
   const packagedMpv = join(root, 'resources/mpv/mpv.exe')
   const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
   const envMpv = process.env.MPV_EXEC_PATH
-  const mpvExe = app.isPackaged
+  const mpvExe = !development
     ? packagedMpv
     : envMpv && envMpv.toLowerCase().endsWith('mpv.exe') && existsSync(envMpv)
       ? envMpv
@@ -106,6 +126,7 @@ async function start() {
       }
     },
     log,
+    preferences.value,
   )
 
   playerWin = new PlayerWindow(root, {
@@ -151,8 +172,30 @@ async function start() {
   })
 
   const api = () => new Emby(accounts.active, accounts.deviceId)
+  let checking: { id: string; request: Promise<boolean> } | undefined
 
   const handlers: Operations = {
+    preferences: async () => preferences.value,
+    savePreferences: async (input) => {
+      const saved = preferences.save(input)
+      player.configure(saved)
+      return saved
+    },
+    clearCache: async () => session.defaultSession.clearCache(),
+    checkConnection: async () => {
+      const { id, url, userAgent, referer } = accounts.active
+      if (checking?.id === id) return checking.request
+      const request = probe({ url, userAgent, referer }, accounts.deviceId, 3500)
+        .then(
+          () => true,
+          () => false,
+        )
+        .finally(() => {
+          if (checking?.request === request) checking = undefined
+        })
+      checking = { id, request }
+      return request
+    },
     session: async () => accounts.session(),
     probe: (input) => probe(endpoint.parse(input), accounts.deviceId),
     login: async (input) => {
@@ -188,7 +231,7 @@ async function start() {
           id,
           server: id,
           type: z.enum(['Backdrop', 'Primary']),
-          size: z.enum(['hero', 'card']).optional(),
+          size: z.enum(['hero', 'card', 'portrait']).optional(),
         })
         .parse(input)
       if (accounts.active.id !== data.server) return ''
@@ -204,11 +247,13 @@ async function start() {
     play: async (input) => {
       const parsed = playInput.parse(input)
       const targetId = typeof parsed === 'string' ? parsed : parsed.id
-      const fromStart = typeof parsed === 'string' ? false : Boolean(parsed.fromStart)
       const request = ++playRequest
       const cancelled = () => closing || request !== playRequest
       const source = await api()
-        .prepare(targetId, { fromStart, cancelled })
+        .prepare(targetId, {
+          ...(typeof parsed === 'string' ? {} : parsed),
+          cancelled,
+        })
         .catch((error) => {
           if (cancelled()) return
           log('prepare-failed')
@@ -259,7 +304,7 @@ async function start() {
     },
   }
 
-  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue'])
+  const hudAllowed = new Set<keyof Operations>(['control', 'playerWindow', 'queue', 'checkConnection'])
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }
@@ -282,7 +327,7 @@ async function start() {
   win.webContents.on('did-finish-load', () => win.webContents.send('playback', player.state))
   win.once('ready-to-show', () => win.show())
   const devURL = process.env.ELECTRON_RENDERER_URL
-  if (!app.isPackaged && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))
+  if (development && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))
     await win.loadURL(devURL)
   else await win.loadFile(join(__dirname, '../renderer/index.html'))
 }

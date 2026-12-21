@@ -35,5 +35,7 @@ if ((Test-Path -LiteralPath 'resources\mpv\mpv.exe') -and -not (Test-Path -Liter
     New-Item -ItemType Directory -Path $sharedMpv -Force | Out-Null
     Copy-Item resources\mpv\* "$sharedMpv\" -Recurse -Force
 }
+pnpm.cmd icon
+if ($LASTEXITCODE) { throw 'Development icon setup failed.' }
 pnpm.cmd build
 if ($LASTEXITCODE) { throw 'Build failed.' }

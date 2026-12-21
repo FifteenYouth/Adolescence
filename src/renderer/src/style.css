@@ -510,9 +510,14 @@ progress::-webkit-progress-bar {
   opacity: 0;
   transition: opacity 0.2s;
 }
-.ep-frame:hover .go,
-.ep-frame:focus-visible .go {
+.ep-card:hover .go,
+.ep-card:focus-within .go {
   opacity: 1;
+  pointer-events: auto;
+}
+.ep-controls .go:hover:enabled {
+  background: #101827aa;
+  color: white;
 }
 .card-caption strong {
   display: block;
@@ -567,13 +572,22 @@ progress::-webkit-progress-bar {
   display: flex;
   align-items: flex-end;
   padding: 76px 36px 36px;
-  overflow: hidden;
   color: #fff;
-  background: #141923;
+  outline: none;
 }
 .detail-scene {
   position: absolute;
-  inset: 0;
+  inset: 0 0 -24px;
+  background: #141923;
+  mask-image: linear-gradient(
+    to bottom,
+    black calc(100% - 162px),
+    rgb(0 0 0/0.95) calc(100% - 126px),
+    rgb(0 0 0/0.76) calc(100% - 88px),
+    rgb(0 0 0/0.34) calc(100% - 47px),
+    rgb(0 0 0/0.06) calc(100% - 14px),
+    transparent
+  );
   pointer-events: none;
 }
 .detail-scene img {
@@ -587,7 +601,7 @@ progress::-webkit-progress-bar {
   inset: 0;
   background:
     linear-gradient(90deg, rgb(8 12 20 / 82%) 0%, rgb(8 12 20 / 54%) 48%, rgb(8 12 20 / 16%) 100%),
-    linear-gradient(180deg, rgb(8 12 20 / 26%) 0%, rgb(8 12 20 / 48%) 65%, rgb(251 251 253 / 100%) 100%);
+    linear-gradient(180deg, rgb(8 12 20 / 12%) 0%, rgb(8 12 20 / 41%) 72%, rgb(8 12 20 / 28%));
 }
 .detail-hero-body {
   position: relative;
@@ -697,37 +711,80 @@ progress::-webkit-progress-bar {
 .detail-season-head h2 {
   margin: 0;
 }
-.season-select {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-}
-.season-select select {
-  appearance: none;
-  padding: 6px 30px 6px 14px;
+.season-tool > button {
+  anchor-name: --current-season;
+  height: 34px;
+  padding: 0 11px 0 14px;
   border-radius: 99px;
-  background: #f0f2f6;
-  border: 0.5px solid #00000018;
+  color: #242832;
   font-size: 13px;
-  font-weight: 560;
-  color: #191c23;
-  width: auto;
+  font-weight: 600;
+  background: linear-gradient(#ffffffba, #f1f2f672);
+  box-shadow:
+    inset 0 1px 1px #fff,
+    0 0 0 0.75px #1317271c,
+    0 2px 6px #1217280b;
 }
-.season-select svg {
-  position: absolute;
-  right: 10px;
-  pointer-events: none;
-  color: #555b66;
+.season-tool > button span {
+  max-width: 26vw;
+}
+.season-tool > button small {
+  font-weight: 400;
+  color: #606674;
+}
+.season-tool > button svg.lucide {
+  width: 15px;
+  color: #606674;
+  transition: transform 0.18s;
+}
+.season-tool:has(:popover-open) > button svg {
+  transform: rotate(180deg);
+}
+.season-tool > button:hover:enabled,
+.season-tool:has(:popover-open) > button {
+  background: #eceff4;
+  color: #181c26;
 }
 .ep-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 20px 18px;
 }
-.ep-frame {
-  cursor: pointer;
+.ep-card {
+  position: relative;
+  min-width: 0;
 }
-.ep-frame .card-watch-btn {
+.ep-select {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-radius: 13px;
+}
+.ep-select:hover:enabled {
+  color: inherit;
+}
+.ep-select:active {
+  transform: none;
+}
+.ep-select[aria-pressed='true'] .ep-frame {
+  box-shadow:
+    0 0 0 2px #fbfbfd,
+    0 0 0 4px #f78920,
+    0 6px 16px #0c203525;
+}
+.ep-select[aria-pressed='true'] strong {
+  font-weight: 650;
+}
+.ep-controls {
+  position: absolute;
+  inset: 0 0 auto;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/9;
+  pointer-events: none;
+  color: white;
+}
+.ep-controls .card-watch-btn {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -761,33 +818,55 @@ progress::-webkit-progress-bar {
 }
 .detail-info-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 28px 40px;
 }
 .detail-cast {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(94px, 1fr));
+  gap: 18px 10px;
 }
-.cast-chip {
-  padding: 7px 12px;
-  border-radius: 10px;
-  background: #f2f4f8;
-  border: 0.5px solid #00000010;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
+.cast-member {
+  min-width: 0;
+  text-align: center;
 }
-.cast-chip b {
-  font-size: 12.5px;
+.cast-photo {
+  width: 76px;
+  aspect-ratio: 1;
+  margin: 2px auto 10px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #637287;
+  font-size: 25px;
+  background: linear-gradient(155deg, #edf1f6, #d7dfea);
+  box-shadow:
+    0 0 0 0.65px #0d223220,
+    0 3px 9px #0d223214;
+}
+.cast-photo img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+.cast-member b,
+.cast-member small {
+  display: block;
+}
+.cast-member b {
+  font-size: 13px;
   font-weight: 560;
 }
-.cast-chip small {
-  font-size: 11px;
+.cast-member small {
+  margin-top: 2px;
+  color: #697181;
 }
 .detail-specs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px 16px;
 }
 .spec-item {
@@ -834,9 +913,72 @@ html.player-hud-mode body {
 .hud-root[data-controls='hidden'] {
   cursor: none;
 }
-.hud-root[data-controls='hidden'] > :not(.hud-boost, .hud-wait) {
+.hud-root[data-controls='hidden'] > :not(.hud-boost, .hud-wait, .hud-skip, .network-notice) {
   visibility: hidden;
   pointer-events: none;
+}
+.hud-skip,
+.network-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: fixed;
+  z-index: 10;
+  border: 1px solid #ffffff40;
+  border-radius: 999px;
+  background: rgb(22 26 34 / 78%);
+  color: white;
+  box-shadow:
+    inset 0 1px 0 #ffffff25,
+    0 5px 20px #0002;
+  backdrop-filter: blur(22px) saturate(145%);
+  font-size: 14px;
+  font-weight: 550;
+  padding: 4px;
+  white-space: nowrap;
+  cursor: default;
+  -webkit-app-region: no-drag;
+}
+.hud-skip {
+  bottom: min(150px, 31vh);
+  right: 28px;
+}
+.network-notice {
+  left: 50%;
+  transform: translateX(-50%);
+  top: 56px;
+  padding: 8px 14px;
+  font-size: 13px;
+}
+.hud-root .network-notice {
+  top: 92px;
+}
+.hud-skip button,
+.network-notice button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  border-radius: 50px;
+  padding: 8px 12px;
+}
+.hud-skip button:last-child {
+  padding: 8px;
+  color: #fffc;
+}
+.network-notice button {
+  padding: 4px 10px;
+  background: #ffffff1f;
+  margin-left: 6px;
+}
+.hud-skip button:hover:enabled,
+.network-notice button:hover:enabled {
+  color: white;
+  background: #ffffff30;
+}
+.hud-skip svg,
+.network-notice svg {
+  width: 16px;
+  height: 16px;
 }
 .hud-boost {
   position: absolute;
@@ -850,8 +992,12 @@ html.player-hud-mode body {
   border-radius: 99px;
   background: rgb(15 18 24 / 65%);
   backdrop-filter: blur(18px) saturate(150%);
-  box-shadow: inset 0 0 0 1px #ffffff30, 0 2px 10px #0002;
-  font: 600 14px/18px Inter, sans-serif;
+  box-shadow:
+    inset 0 0 0 1px #ffffff30,
+    0 2px 10px #0002;
+  font:
+    600 14px/18px Inter,
+    sans-serif;
   pointer-events: none;
 }
 .hud-scrim {

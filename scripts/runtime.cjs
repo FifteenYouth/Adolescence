@@ -1,7 +1,9 @@
 const { existsSync, mkdirSync } = require('node:fs')
 const { resolve, dirname } = require('node:path')
 const version = require('../package.json').devDependencies.electron
-const shared = 'D:/Program/Adolescence-Runtime/electron-v' + version + '/electron.exe'
+const runtime = 'D:/Program/Adolescence-Runtime/electron-v' + version
+const branded = runtime + '/Adolescence.exe'
+const shared = existsSync(branded) ? branded : runtime + '/electron.exe'
 const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
 const temp = resolve(__dirname, '../.cache/tmp')
 mkdirSync(temp, { recursive: true })

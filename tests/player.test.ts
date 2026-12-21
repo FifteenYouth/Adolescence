@@ -3,7 +3,7 @@ import { movie } from '../src/main/api/emby'
 import { Lineup, orderedEpisodes, recoveryTarget } from '../src/main/player/queue'
 import { Progress, seekMode } from '../src/main/player/protocol'
 import { control } from '../src/main/utils'
-import { matchTrack } from '../src/main/player/tracks'
+import { initialTrack, matchTrack } from '../src/main/player/tracks'
 
 const episode = (season: number, n: number, id = season + '-' + n) =>
   movie({
@@ -25,6 +25,17 @@ it('uses keyframes only for long scrubs away from either boundary', () => {
   expect(seekMode(5, 198, 200, true)).toBe('absolute+exact')
 })
 describe('track preferences', () => {
+  it('maps Emby stream indices to mpv track IDs and distinguishes sidecar subtitles', () => {
+    const tracks = [
+      { type: 'audio' as const, id: 1, streamIndex: 6, selected: false },
+      { type: 'audio' as const, id: 2, streamIndex: 3, selected: true },
+      { type: 'sub' as const, id: 1, streamIndex: 7, selected: true },
+      { type: 'sub' as const, id: 2, external: true, title: '外挂字幕 1 · 简中', selected: false },
+    ]
+    expect(initialTrack({ index: 3, ordinal: 0, external: false }, 'audio', tracks)?.id).toBe(2)
+    expect(initialTrack({ index: 7, ordinal: 0, external: false }, 'sub', tracks)?.id).toBe(1)
+    expect(initialTrack({ index: 8, ordinal: 0, external: true }, 'sub', tracks)?.id).toBe(2)
+  })
   it('uses language and title when track IDs change', () => {
     const audio = { type: 'audio' as const, id: 1, lang: 'eng', title: 'Original', selected: true }
     const tracks = [

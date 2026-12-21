@@ -12,6 +12,10 @@ function call<K extends keyof Operations>(key: K) {
   }
 }
 const desktop: Desktop = {
+  preferences: call('preferences'),
+  savePreferences: call('savePreferences'),
+  clearCache: call('clearCache'),
+  checkConnection: call('checkConnection'),
   session: call('session'),
   probe: call('probe'),
   login: call('login'),

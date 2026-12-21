@@ -6,7 +6,10 @@ import { join } from 'node:path'
 import { type Playback, type Controls, type Track, idle } from '../../shared/types'
 import { UserError } from '../utils'
 import { encode, Lines, Progress, seekMode, type Message } from './protocol'
-import { matchTrack } from './tracks'
+import { initialTrack, matchTrack } from './tracks'
+import { defaults, type Preferences, type Segment } from '../../shared/preferences'
+import { playerOptions, subtitleOptions } from '../preferences'
+import { chapters, segments, type Chapter } from './segments'
 
 import { Lineup, recoveryTarget, type QueueEntry, type MediaSource, type LoadOptions } from './queue'
 
@@ -37,6 +40,7 @@ function parseTracks(raw: unknown[]): Track[] {
     if (typeof t.id !== 'number') continue
     result.push({
       id: t.id,
+      streamIndex: typeof t['ff-index'] === 'number' ? t['ff-index'] : undefined,
       type: t.type,
       title:
         typeof t.title === 'string' && t.title && !/https?:|api_key|token=/i.test(t.title)
@@ -93,6 +97,7 @@ export class Player {
     }
   }
   private current?: {
+    apply: (next: Preferences) => void
     watchArrow: (key: string) => void
     lineup: Lineup
     append: (entry: QueueEntry) => void
@@ -105,7 +110,12 @@ export class Player {
     private executable: string,
     private notify: (p: Playback) => void,
     private log: (event: Diagnostic) => void = () => {},
+    private preferences: Preferences = defaults,
   ) {}
+  configure(next: Preferences) {
+    this.current?.apply(next)
+    this.preferences = next
+  }
   queue() {
     return this.current?.lineup.entries.map((e) => e.label) ?? []
   }
@@ -134,6 +144,7 @@ export class Player {
     const lineup = new Lineup(
       initial.entry ?? { key: initial.url, label: initial.title, load: async () => initial },
     )
+    lineup.autoplay = this.preferences.autoplay
     const pipe = '\\\\.\\pipe\\adolescence-' + randomUUID()
     const args = [
       '--no-config',
@@ -144,7 +155,7 @@ export class Player {
       '--osc=no',
       '--osd-level=0',
       '--vo=gpu-next',
-      '--hwdec=auto-safe',
+      ...playerOptions(this.preferences),
       '--tls-verify=yes',
       '--sub-auto=no',
       '--cache=yes',
@@ -181,6 +192,7 @@ export class Player {
     let positionRequest: number | undefined
     let voReady = false
     let audioChoice: Track | undefined, subtitleChoice: Track | 'off' | undefined
+    if (initial.subtitleHint === 'off') subtitleChoice = 'off'
     const stats: Partial<Playback> = {}
     const createProgress = () => {
       const reporter = new Progress(
@@ -195,6 +207,16 @@ export class Player {
       return reporter
     }
     let progress: Progress = createProgress()
+    let pendingEntry: QueueEntry | undefined
+    let embedded: Chapter[] | undefined
+    let spans: Segment[] = []
+    const ignored = new Set<Segment['kind']>()
+    const refreshSpans = (prefs = this.preferences) => {
+      // Wait for chapter-list before considering fallback durations or skipping over an epilogue.
+      if (!embedded) return
+      const combined = [...(source.chapters ?? []), ...embedded].sort((a, b) => a.time - b.time)
+      spans = segments(combined, this.state.duration, !!source.episode, prefs)
+    }
     const armTimeout = () =>
       setTimeout(() => {
         this.log('open-timeout')
@@ -223,10 +245,20 @@ export class Player {
         clearTimeout(kill)
         socket?.destroy()
       })
-      this.notify((this.state = message ? { ...idle, status: 'failed', message } : idle))
+      const retry = pendingEntry
+        ? pendingEntry.itemId
+          ? { id: pendingEntry.itemId }
+          : undefined
+        : source.itemId
+          ? { id: source.itemId, resume: this.state.seekTarget ?? this.state.time }
+          : undefined
+      this.notify((this.state = message ? { ...idle, status: 'failed', message, retry } : idle))
     }
     // After replacing a file, ignore the outgoing end-file until the next start-file.
     const load = () => {
+      pendingEntry = undefined
+      embedded = undefined
+      spans = []
       started = false
       rejected = false
       loaded = false
@@ -240,6 +272,8 @@ export class Player {
         title: source.title,
         subTitle: source.subTitle,
         itemId: source.itemId,
+        segment: undefined,
+        remote: !!source.itemId,
         variants: source.variants?.map((v) => v.label) ?? [],
         variant: source.variants?.findIndex((v) => v.id === source.sourceId) ?? 0,
         time: pendingResume,
@@ -262,8 +296,18 @@ export class Player {
       send(['set_property', 'user-agent', source.userAgent || 'Adolescence/0.1.0'], 2)
       send(['set_property', 'referrer', source.referer || ''], 3)
       send(['set_property', 'start', '+' + pendingResume], 4)
-      send(['set_property', 'aid', 'auto'])
-      send(['set_property', 'sid', subtitleChoice === 'off' ? 'no' : 'auto'])
+      // Pick embedded tracks before decoding starts, then verify against mpv's actual track list.
+      send(['set_property', 'aid', source.audioHint ? source.audioHint.ordinal + 1 : 'auto'])
+      const sub = source.subtitleHint
+      send([
+        'set_property',
+        'sid',
+        subtitleChoice === 'off' || sub === 'off'
+          ? 'no'
+          : sub && !sub.external
+            ? sub.ordinal + 1
+            : 'auto',
+      ])
       send(['set_property', 'pause', false])
       send(['loadfile', source.url, 'replace'], 5)
     }
@@ -286,12 +330,18 @@ export class Player {
       const stopped = progress.stop()
       this.pending.add(stopped)
       void stopped.finally(() => this.pending.delete(stopped))
-      if (!inPlace) failures = 0
+      if (!inPlace) {
+        failures = 0
+        ignored.clear()
+        pendingEntry = entry
+      }
       if (hadFile) send(['stop'])
       lineup.index = index
       update({
         ...lineup.snapshot,
         status: 'loading',
+        segment: undefined,
+        remote: !!entry.itemId,
         buffering: false,
         bufferPercent: undefined,
         seeking: false,
@@ -320,6 +370,25 @@ export class Player {
         }
       }
     }
+    const complete = () => {
+      if (this.state.duration > 0) update({ time: this.state.duration, segment: undefined })
+      if (lineup.autoplay && lineup.entries[lineup.index + 1]) void switchTo(lineup.index + 1)
+      else finish()
+    }
+    const skip = (span: Segment) => {
+      ignored.add(span.kind)
+      update({ segment: undefined })
+      if (span.kind === 'credits' && span.end >= this.state.duration) complete()
+      else this.control({ action: 'seek', time: span.end })
+    }
+    const checkSegment = () => {
+      if (!loaded || changing || ended || awaitingSeek) return
+      const { time, segment } = this.state
+      const span = spans.find((s) => time >= s.start && time < s.end && !ignored.has(s.kind))
+      if (span && this.preferences[span.kind] === 'auto' && !paused && !this.state.buffering) {
+        skip(span)
+      } else if (span !== segment) update({ segment: span })
+    }
     const recover = () => {
       const target = recoveryTarget(source, failures)
       if (!target) {
@@ -340,6 +409,7 @@ export class Player {
       awaitingSeek = false
       update({ seeking: false, seekTarget: undefined, time: position ?? this.state.time })
       if (position !== undefined) progress.update('seek')
+      checkSegment()
     }
     const onMessage = (m: Message) => {
       if (ended) return
@@ -361,17 +431,27 @@ export class Player {
         started = true
         return
       }
-      if (m.request_id === 101 && loaded && typeof m.data === 'number') update({ duration: m.data })
+      if (m.request_id === 101 && loaded && typeof m.data === 'number') {
+        update({ duration: m.data })
+        refreshSpans()
+      }
       if (m.request_id && loaded && !changing) {
         if (m.request_id === positionRequest) settleSeek(typeof m.data === 'number' ? m.data : undefined)
         else if (m.request_id === seekId && m.error !== 'success') settleSeek()
       }
       if (m.request_id === 102 && loaded && Array.isArray(m.data)) {
         const tracks = parseTracks(m.data)
-        const audio = audioChoice && matchTrack(audioChoice, tracks)
-        const sub = subtitleChoice && subtitleChoice !== 'off' && matchTrack(subtitleChoice, tracks)
-        if (audio) send(['set_property', 'aid', audio.id])
-        if (sub) send(['set_property', 'sid', sub.id])
+        if (source.audioHint) audioChoice = initialTrack(source.audioHint, 'audio', tracks)
+        if (source.subtitleHint && source.subtitleHint !== 'off')
+          subtitleChoice = initialTrack(source.subtitleHint, 'sub', tracks)
+        const audio = audioChoice && (source.audioHint ? audioChoice : matchTrack(audioChoice, tracks))
+        const sub =
+          subtitleChoice &&
+          subtitleChoice !== 'off' &&
+          (source.subtitleHint ? subtitleChoice : matchTrack(subtitleChoice, tracks))
+        if (audio && !audio.selected) send(['set_property', 'aid', audio.id])
+        if (sub && !sub.selected) send(['set_property', 'sid', sub.id])
+        if (subtitleChoice === 'off') send(['set_property', 'sid', 'no'])
       }
       if (m.event === 'end-file') {
         if (!started || m.reason === 'redirect') return
@@ -385,9 +465,7 @@ export class Player {
           if (early) this.log('premature-eof')
           recover()
         } else if (m.reason === 'eof' && loaded) {
-          if (duration > 0) update({ time: duration })
-          if (lineup.autoplay && lineup.entries[lineup.index + 1]) void switchTo(lineup.index + 1)
-          else finish()
+          complete()
         } else finish()
       } else if (m.event === 'file-loaded' && started) {
         // Tracks are available here, but the decoder may still be hundreds of ms from its first frame.
@@ -396,17 +474,25 @@ export class Player {
           paused = true
           send(['set_property', 'pause', true])
         }
-        source.subtitles?.forEach(({ url, language }, i) =>
+        const hint = source.subtitleHint
+        source.subtitles?.forEach(({ url, language, title, index }, i) =>
           send([
             'sub-add',
             url,
-            i || subtitleChoice === 'off' ? 'auto' : 'select',
-            '外挂字幕 ' + (i + 1),
+            (
+              hint
+                ? hint !== 'off' && hint.external && hint.index === index
+                : !i && subtitleChoice !== 'off'
+            )
+              ? 'select'
+              : 'auto',
+            ['外挂字幕 ' + (i + 1), title].filter(Boolean).join(' · '),
             language ?? '',
           ]),
         )
         send(['get_property', 'track-list'], 102)
         send(['get_property', 'duration'], 101)
+        send(['get_property', 'chapter-list'], 103)
       } else if (m.event === 'seek' && loaded && !changing) {
         awaitingSeek = true
         if (!this.state.seeking) update({ seeking: true })
@@ -421,11 +507,17 @@ export class Player {
             time: source.resume ?? 0,
           })
           progress.start()
+          refreshSpans()
+          checkSegment()
         } else if (awaitingSeek) {
           // Ask for the actual landed frame. The request time may differ on a keyframe jump.
           positionRequest = ++seekId
           send(['get_property', 'time-pos'], positionRequest)
         }
+      } else if (m.request_id === 103 && loaded) {
+        embedded = chapters(m.data)
+        refreshSpans()
+        checkSegment()
       } else if (m.event === 'client-message' && Array.isArray(m.args)) {
         if (m.args[0] === 'player-arrow') this.arrow(m.args[1], m.args[2])
         else if (m.args[0] === 'next' || m.args[0] === 'previous') this.control({ action: m.args[0] })
@@ -491,9 +583,11 @@ export class Player {
           else {
             lastClock = now
             update({ time: v })
+            checkSegment()
           }
         } else if (m.name === 'duration' && typeof v === 'number') {
           update({ duration: v })
+          refreshSpans()
         } else if (m.name === 'hwdec-current' && typeof v === 'string') {
           update({ decoder: v })
         } else if (m.name === 'volume' && typeof v === 'number') {
@@ -585,6 +679,18 @@ export class Player {
     child.once('close', (code) => finish(code === 0 && loaded ? undefined : 'mpv 意外退出。'))
     this.current = {
       lineup,
+      apply: (next) => {
+        for (const [name, value] of Object.entries(subtitleOptions(next)))
+          send(['set_property', name, value])
+        if (next.autoplay !== this.preferences.autoplay) {
+          lineup.autoplay = next.autoplay
+          update(lineup.snapshot)
+        }
+        if (next.intro !== this.preferences.intro || next.credits !== this.preferences.credits)
+          ignored.clear()
+        refreshSpans(next)
+        queueMicrotask(checkSegment)
+      },
       watchArrow: (key) => send(['script-message-to', 'arrows', 'watch-arrow', key]),
       append: (entry) => {
         lineup.append(entry)
@@ -598,7 +704,15 @@ export class Player {
           lineup.autoplay = !lineup.autoplay
           update(lineup.snapshot)
         } else if (changing) return
-        else if (input.action === 'remove') {
+        else if (input.action === 'skipSegment' || input.action === 'dismissSegment') {
+          const span = this.state.segment
+          if (!span || awaitingSeek) return
+          if (input.action === 'skipSegment') skip(span)
+          else {
+            ignored.add(span.kind)
+            update({ segment: undefined })
+          }
+        } else if (input.action === 'remove') {
           lineup.remove(input.index)
           update(lineup.snapshot)
         } else if (input.action === 'next' || input.action === 'previous' || input.action === 'jump') {
@@ -618,7 +732,7 @@ export class Player {
           pendingResume = 0
           awaitingSeek = true
           positionRequest = undefined
-          update({ seeking: true, seekTarget: target })
+          update({ seeking: true, seekTarget: target, segment: undefined })
           send(
             ['seek', target, seekMode(time, target, duration, input.action === 'seek' && input.scrub)],
             ++seekId,
@@ -651,6 +765,7 @@ export class Player {
         title: initial.title,
         subTitle: initial.subTitle,
         itemId: initial.itemId,
+        remote: !!initial.itemId,
         fullscreen: Boolean(initial.fullscreen),
       }),
     )

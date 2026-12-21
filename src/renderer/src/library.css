@@ -85,8 +85,10 @@
 }
 .toggle-side:hover,
 .toolbar-tools > button:hover,
-.layout-tool:hover {
+.layout-tool > button:hover:enabled,
+.layout-tool:has(:popover-open) > button {
   background: #00000009;
+  color: #1e222b;
 }
 .collapsed .ambient {
   display: none;
@@ -184,24 +186,223 @@
   flex-shrink: 0;
 }
 .toolbar-tools > button,
-.layout-tool {
+.layout-tool > button {
   position: relative;
   justify-content: center;
   width: 32px;
   height: 32px;
   border-radius: 50%;
 }
-.layout-tool select,
 .filter-pill select {
   appearance: none;
 }
-.layout-tool select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
+.layout-tool > button {
+  anchor-name: --home-layout;
 }
-.layout-tool:focus-within {
-  outline: 2px solid #247dd6;
+.layout-tool > button svg {
+  width: 18px;
+  height: 16px;
+}
+.layout-menu {
+  position-anchor: --home-layout;
+}
+.choice-menu {
+  position: fixed;
+  inset: auto;
+  top: calc(anchor(bottom) + 7px);
+  left: anchor(center);
+  translate: -50% 0;
+  margin: 0;
+  width: 184px;
+  border: 0;
+  padding: 6px;
+  border-radius: 17px;
+  background: linear-gradient(145deg, #ffffffa8, #fafbfd6b), #f6f8fb63;
+  backdrop-filter: blur(25px) saturate(165%) brightness(1.18);
+  box-shadow:
+    inset 0 1px 1px #fffe,
+    inset 0 0 0 1px #ffffff80,
+    0 0 0 0.6px #18203326,
+    0 4px 10px #0c122015,
+    0 16px 38px -6px #070e2240;
+  color: #21252d;
+  transform-origin: 50% 0;
+  -webkit-app-region: no-drag;
+}
+.choice-menu:popover-open {
+  animation: layout-reveal 0.14s ease-out;
+}
+@keyframes layout-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.97);
+  }
+}
+.choice-menu button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  height: 38px;
+  gap: 12px;
+  padding: 0 11px;
+  font-size: 13px;
+  border-radius: 11px;
+  transition: background 0.1s;
+}
+.choice-menu button + button {
+  margin-top: 2px;
+}
+.choice-menu button > svg:first-child {
+  color: #4a505c;
+}
+.choice-menu button[aria-checked='true'] {
+  background: #ffffff82;
+  box-shadow:
+    inset 0 1px 1px #fffb,
+    0 1px 4px #161d300a;
+  font-weight: 600;
+}
+.choice-menu button .lucide-check {
+  margin-left: auto;
+  width: 16px;
+  color: #e77209;
+  stroke-width: 2.7;
+}
+.choice-menu button:hover:enabled,
+.choice-menu button:focus-visible {
+  outline: none;
+  background: #fffc;
+  color: #151922;
+  box-shadow:
+    inset 0 1px 1px white,
+    0 1px 5px #161d3010;
+}
+.choice-menu button:active {
+  transform: none;
+}
+.season-menu {
+  position-anchor: --current-season;
+  left: anchor(left);
+  translate: 0;
+  position-try-fallbacks: flip-block;
+  max-height: min(42vh, 360px);
+  width: max-content;
+  min-width: max(194px, anchor-size(width));
+  max-width: min(360px, 60vw);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.season-menu button span {
+  margin-right: auto;
+}
+.season-menu button small {
+  flex: none;
+  font-weight: 400;
+  color: #535866;
+}
+.season-menu button:not([aria-checked='true'])::after {
+  content: '';
+  width: 16px;
+  flex: none;
+}
+.season-menu button .lucide-check {
+  margin-left: 0;
+}
+.detail-streams {
+  margin-top: 17px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 20px;
+  font-size: 13px;
+  color: white;
+}
+.stream-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.stream-field b {
+  font-weight: 600;
+  flex: none;
+  text-shadow: 0 1px 5px #0007;
+}
+.stream-field > span {
+  max-width: 176px;
+  color: #fffc;
+  text-shadow: 0 1px 6px #0007;
+}
+.stream-field button {
+  color: white;
+  min-width: 116px;
+  max-width: 222px;
+  height: 32px;
+  padding: 0 11px 0 13px;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #ffffff35, #ffffff1a), #15182138;
+  box-shadow:
+    inset 0 1px 1px #ffffff50,
+    inset 0 0 0 0.6px #ffffff28,
+    0 2px 5px #0001;
+  backdrop-filter: blur(20px) saturate(155%);
+}
+.stream-field button:hover:enabled,
+.stream-field div:has(:popover-open) > button {
+  background: #ffffff45;
+  color: white;
+}
+.stream-field button svg.lucide {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.4;
+}
+.audio-tool > button {
+  anchor-name: --audio-track;
+}
+.subtitle-tool > button {
+  anchor-name: --subtitle-track;
+}
+.audio-menu {
+  position-anchor: --audio-track;
+}
+.subtitle-menu {
+  position-anchor: --subtitle-track;
+}
+.choice-menu:is(.audio-menu, .subtitle-menu) {
+  width: max-content;
+  min-width: max(168px, anchor-size(width));
+  max-width: min(390px, 50vw);
+  max-height: min(300px, 39vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  position-try-fallbacks: flip-block;
+}
+.stream-field .choice-menu button {
+  background: transparent;
+  color: #1b202a;
+  box-shadow: none;
+  backdrop-filter: none;
+  max-width: none;
+  height: 36px;
+  border-radius: 10px;
+  justify-content: space-between;
+}
+.stream-field .choice-menu button[aria-checked='true'] {
+  background: #ffffff80;
+}
+.stream-field .choice-menu button:not([aria-checked='true'])::after {
+  content: '';
+  width: 14px;
+  flex: none;
+}
+.stream-field .choice-menu button:is(:hover, :focus-visible) {
+  background: #fffd;
+  color: #161820;
 }
 .toolbar label {
   height: 34px;

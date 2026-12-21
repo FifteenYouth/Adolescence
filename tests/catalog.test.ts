@@ -21,6 +21,49 @@ const client = new Emby(
 const base = { library: '', search: '', offset: 0 }
 afterEach(() => vi.unstubAllGlobals())
 describe('catalog', () => {
+  it('presents safe stream metadata and forwards the chosen tracks for direct play', async () => {
+    const source = {
+      Id: 'v',
+      DefaultAudioStreamIndex: 4,
+      DefaultSubtitleStreamIndex: -1,
+      MediaStreams: [
+        { Type: 'Video', Index: 0, DisplayTitle: '4K Dolby Vision HEVC' },
+        { Type: 'Audio', Index: 1, Language: 'eng', Codec: 'aac', Channels: 2, IsDefault: true },
+        { Type: 'Audio', Index: 4, Language: 'jpn', Codec: 'dts', Profile: 'DTS-HD MA', Channels: 8 },
+        { Type: 'Subtitle', Index: 5, Language: 'eng', Codec: 'subrip' },
+        {
+          Type: 'Subtitle',
+          Index: 7,
+          Language: 'chi',
+          Codec: 'ass',
+          IsExternal: true,
+          IsDefault: true,
+          DeliveryUrl: '/Videos/a/v/Subtitles/7/Stream.ass',
+          DisplayTitle: 'https://test.invalid/file?api_key=secret',
+        },
+      ],
+    }
+    const json = { Id: 'a', Name: 'Film', Type: 'Movie', MediaSources: [source] }
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json(json)))
+    vi.stubGlobal('fetch', fetch)
+    const detail = await client.detail('a')
+    expect(detail.mediaInfo).toMatchObject({
+      sourceId: 'v',
+      videoLabel: '4K Dolby Vision HEVC',
+      defaultAudio: 4,
+      defaultSubtitle: -1,
+    })
+    expect(detail.mediaInfo?.audio[1].label).toBe('日语 DTS-HD MA 7.1')
+    expect(JSON.stringify(detail)).not.toMatch(/secret|Stream.ass/)
+    const loaded = await client.prepare('a', { sourceId: 'v', audioIndex: 4, subtitleIndex: 7 })
+    expect(loaded.audioHint).toEqual({ index: 4, ordinal: 1, external: false })
+    expect(loaded.subtitleHint).toEqual({ index: 7, ordinal: 0, external: true })
+    expect(JSON.parse(fetch.mock.calls.at(-1)?.[1].body)).toMatchObject({
+      AudioStreamIndex: 4,
+      SubtitleStreamIndex: 7,
+    })
+    expect((await client.prepare('a', { subtitleIndex: -1 })).subtitleHint).toBe('off')
+  })
   it('sends an isolated paged query with validated server-side filters', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ Items: [], TotalRecordCount: 5077 }))
     vi.stubGlobal('fetch', fetch)
@@ -74,7 +117,28 @@ describe('catalog', () => {
       ['POST', 'DELETE'].map((m) => ['https://test.invalid/emby/Users/u/FavoriteItems/a', m]),
     )
   })
-  it('uses separate hero and card image sizes', async () => {
+  it('retains cast image references and tolerates missing and invalid person IDs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          Id: '9',
+          Name: 'Film',
+          Type: 'Movie',
+          People: [
+            { Id: '42', Name: 'A', Role: 'Lead', PrimaryImageTag: 'abc' },
+            { Id: 88, Name: 'B', Type: 'Director' },
+            { Name: 'C' },
+            { Id: '../bad', Name: 'D' },
+          ],
+        }),
+      ),
+    )
+    const { people } = await client.detail('9')
+    expect(people.map((p) => p.id)).toEqual(['42', '88', undefined, undefined])
+    expect(people[0]).toMatchObject({ name: 'A', role: 'Lead', imageTag: 'abc' })
+  })
+  it('uses separate hero, card and portrait image sizes', async () => {
     const fetch = vi
       .fn()
       .mockImplementation(() =>
@@ -83,9 +147,12 @@ describe('catalog', () => {
     vi.stubGlobal('fetch', fetch)
     await client.image('a', 'Backdrop', 'card')
     await client.image('a', 'Backdrop', 'hero')
+    await client.image('42', 'Primary', 'portrait')
+    expect(new URL(fetch.mock.calls[2][0]).pathname).toBe('/emby/Items/42/Images/Primary')
     expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('MaxWidth'))).toEqual([
       '560',
       '1920',
+      '192',
     ])
   })
 })

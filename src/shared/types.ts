@@ -1,3 +1,4 @@
+import type { Preferences, Segment } from './preferences'
 export type Endpoint = { url: string; userAgent: string; referer: string }
 export type Login = Endpoint & { username: string; password: string }
 export type Account = { id: string; name: string; username: string }
@@ -30,11 +31,21 @@ export type Season = {
   unplayedCount: number
 }
 export type Person = {
+  id?: string
+  imageTag?: string
   name: string
   role?: string
   type?: string
 }
+export type StreamOption = { index: number; label: string; isDefault: boolean; external: boolean }
+export type StreamSelection = { sourceId?: string; audioIndex?: number; subtitleIndex?: number }
 export type MediaInfo = {
+  sourceId?: string
+  videoLabel?: string
+  audio: StreamOption[]
+  subtitles: StreamOption[]
+  defaultAudio?: number
+  defaultSubtitle?: number
   container?: string
   videoCodec?: string
   resolution?: string
@@ -67,6 +78,7 @@ export type Browse = {
 }
 export const pageSize = 36
 export type Track = {
+  streamIndex?: number
   id: number
   type: 'audio' | 'sub'
   title?: string
@@ -76,6 +88,9 @@ export type Track = {
   selected: boolean
 }
 export type Playback = {
+  segment?: Segment
+  remote?: boolean
+  retry?: { id: string; resume?: number }
   controlsHidden?: boolean
   boosting?: boolean
   videoReady?: boolean
@@ -128,6 +143,7 @@ export const idle: Playback = {
   tracks: [],
 }
 export type Controls =
+  | { action: 'skipSegment' | 'dismissSegment' }
   | { action: 'next' | 'previous' | 'toggleAutoplay' }
   | { action: 'jump' | 'remove' | 'variant'; index: number }
   | { action: 'pause' | 'stop' | 'fullscreen' | 'audio' | 'subtitle' | 'mute' | 'focus' }
@@ -141,8 +157,12 @@ export type PlayerWindowCommand =
   | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'wake' }
   | { action: 'pin'; pinned: boolean }
   | { action: 'drag'; dx: number; dy: number }
-export type PlayInput = string | { id: string; fromStart?: boolean }
+export type PlayInput = string | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)
 export interface Desktop {
+  preferences(): Promise<Preferences>
+  savePreferences(input: Preferences): Promise<Preferences>
+  clearCache(): Promise<void>
+  checkConnection(): Promise<boolean>
   session(): Promise<Session>
   probe(input: Endpoint): Promise<string>
   login(input: Login): Promise<Session>
@@ -153,7 +173,12 @@ export interface Desktop {
   episodes(input: { seriesId: string; seasonId: string }): Promise<Movie[]>
   setPlayed(input: { id: string; played: boolean }): Promise<{ played: boolean }>
   setFavorite(input: { id: string; favorite: boolean }): Promise<void>
-  image(input: { server: string; id: string; type: string; size?: 'card' | 'hero' }): Promise<string>
+  image(input: {
+    server: string
+    id: string
+    type: string
+    size?: 'card' | 'hero' | 'portrait'
+  }): Promise<string>
   play(input: PlayInput): Promise<void>
   enqueue(id: string): Promise<void>
   queue(): Promise<string[]>

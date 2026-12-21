@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { chapters, type Chapter } from '../player/segments'
 import { setTimeout as delay } from 'node:timers/promises'
 import type {
   Browse,
@@ -7,6 +8,7 @@ import type {
   Login,
   MediaDetail,
   MediaInfo,
+  StreamOption,
   Movie,
   Season,
 } from '../../shared/types'
@@ -27,10 +29,17 @@ const mediaStreamSchema = z.object({
   Height: z.number().nullish(),
   Channels: z.number().nullish(),
   DisplayTitle: z.string().nullish(),
+  Title: z.string().nullish(),
+  Profile: z.string().nullish(),
+  VideoRange: z.string().nullish(),
+  VideoRangeType: z.string().nullish(),
+  IsForced: z.boolean().nullish(),
 })
 
 const mediaSourceSchema = z.object({
   Id: id,
+  DefaultAudioStreamIndex: z.int().nullish(),
+  DefaultSubtitleStreamIndex: z.int().nullish(),
   Container: z.string().nullish(),
   Size: z.number().nullish(),
   Bitrate: z.number().nullish(),
@@ -53,6 +62,11 @@ const item = z.object({
   People: z
     .array(
       z.object({
+        Id: z
+          .union([id, z.int().nonnegative().transform(String)])
+          .optional()
+          .catch(undefined),
+        PrimaryImageTag: z.string().nullish(),
         Name: z.string(),
         Role: z.string().nullish(),
         Type: z.string().nullish(),
@@ -71,6 +85,7 @@ const item = z.object({
   BackdropImageTags: z.array(z.string()).nullish(),
   ImageTags: z.object({ Primary: z.string().optional() }).nullish(),
   MediaSources: z.array(mediaSourceSchema).nullish(),
+  MediaStreams: z.array(mediaStreamSchema).nullish(),
 })
 
 const page = z.object({ Items: z.array(item), TotalRecordCount: z.number().optional() })
@@ -127,8 +142,8 @@ async function request(
   return res
 }
 
-export async function probe(target: Endpoint, device: string) {
-  const res = await request(target, device, '/System/Info/Public')
+export async function probe(target: Endpoint, device: string, timeout = 12000) {
+  const res = await request(target, device, '/System/Info/Public', undefined, timeout)
   return z.object({ ServerName: z.string().min(1) }).parse(await res.json()).ServerName
 }
 
@@ -200,9 +215,84 @@ export function movie(it: z.infer<typeof item>): Movie {
   }
 }
 
-function extractMediaInfo(source?: z.infer<typeof mediaSourceSchema>): MediaInfo | undefined {
-  if (!source) return undefined
-  const streams = source.MediaStreams ?? []
+type Stream = z.infer<typeof mediaStreamSchema>
+const languages: Record<string, string> = {
+  chi: '中文',
+  zho: '中文',
+  zh: '中文',
+  chs: '简体中文',
+  cht: '繁体中文',
+  yue: '粤语',
+  eng: '英语',
+  en: '英语',
+  jpn: '日语',
+  ja: '日语',
+  kor: '韩语',
+  ko: '韩语',
+  spa: '西班牙语',
+  fre: '法语',
+  fra: '法语',
+  ger: '德语',
+  deu: '德语',
+  rus: '俄语',
+}
+function safeLabel(raw?: string | null) {
+  const text = raw?.trim()
+  return text && !/https?:|api_key|token=|[\\/]/i.test(text) ? text.slice(0, 128) : undefined
+}
+function streamLabel(stream: Stream) {
+  const display = safeLabel(stream.DisplayTitle)
+  const title = safeLabel(stream.Title)
+  const lang = safeLabel(stream.Language)?.toLowerCase()
+  const codec = safeLabel(stream.Codec)
+    ?.toUpperCase()
+    .replace(/^SUBRIP$/, 'SRT')
+  const channels = stream.Channels
+  const channelLabel =
+    channels === 8
+      ? '7.1'
+      : channels === 6
+        ? '5.1'
+        : channels === 2
+          ? '2.0'
+          : channels
+            ? channels + 'ch'
+            : ''
+  const spec = stream.Type === 'Audio' && codec === 'DTS' ? safeLabel(stream.Profile) || codec : codec
+  const fallback = [
+    lang && lang !== 'und' ? languages[lang] || lang.toUpperCase() : '',
+    title,
+    spec,
+    channelLabel,
+    stream.IsForced ? '强制' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return display || fallback || (stream.Type === 'Audio' ? '音轨 ' : '字幕 ') + stream.Index
+}
+function supportedSub(t: Stream) {
+  return (
+    t.Type === 'Subtitle' &&
+    (!t.IsExternal || !!t.DeliveryUrl || /^(srt|subrip|ass|ssa|vtt|webvtt)$/i.test(t.Codec ?? ''))
+  )
+}
+function choices(streams: Stream[]): StreamOption[] {
+  const labels = streams.map(streamLabel)
+  return streams.map((t, i) => ({
+    index: t.Index,
+    label:
+      labels[i] + (labels.indexOf(labels[i]) !== labels.lastIndexOf(labels[i]) ? ' · #' + t.Index : ''),
+    isDefault: !!t.IsDefault,
+    external: !!t.IsExternal,
+  }))
+}
+
+function extractMediaInfo(
+  source?: z.infer<typeof mediaSourceSchema>,
+  fallback?: Stream[] | null,
+): MediaInfo | undefined {
+  if (!source && !fallback?.length) return undefined
+  const streams = source?.MediaStreams?.length ? source.MediaStreams : (fallback ?? [])
   const video = streams.find((s) => s.Type === 'Video')
   const audio = streams.find((s) => s.Type === 'Audio')
   const width = video?.Width ?? undefined
@@ -214,17 +304,38 @@ function extractMediaInfo(source?: z.infer<typeof mediaSourceSchema>): MediaInfo
     else if (width >= 1200 || height >= 700) resolution = '720p'
     else resolution = `${width}×${height}`
   }
+  const audios = choices(streams.filter((t) => t.Type === 'Audio' && !t.IsExternal))
+  const subtitles = choices(streams.filter(supportedSub))
+  const range = video?.VideoRangeType || video?.VideoRange
+  const videoLabel =
+    safeLabel(video?.DisplayTitle) ||
+    [resolution, range && range !== 'SDR' ? range : '', video?.Codec?.toUpperCase()]
+      .filter(Boolean)
+      .join(' ')
   const info: MediaInfo = {
-    container: source.Container?.toUpperCase() || undefined,
+    sourceId: source?.Id,
+    videoLabel,
+    audio: audios,
+    subtitles,
+    defaultAudio:
+      audios.find((t) => t.index === source?.DefaultAudioStreamIndex)?.index ??
+      audios.find((t) => t.isDefault)?.index ??
+      audios[0]?.index,
+    defaultSubtitle:
+      source?.DefaultSubtitleStreamIndex === -1
+        ? -1
+        : (subtitles.find((t) => t.index === source?.DefaultSubtitleStreamIndex)?.index ??
+          subtitles.find((t) => t.isDefault)?.index ??
+          -1),
+    container: source?.Container?.toUpperCase() || undefined,
     videoCodec: video?.Codec?.toUpperCase() || undefined,
     resolution,
     audioCodec: audio?.Codec
       ? audio.Codec.toUpperCase() + (audio.Channels ? ` ${audio.Channels}ch` : '')
       : undefined,
-    size: source.Size ?? undefined,
-    bitrate: source.Bitrate ?? undefined,
+    size: source?.Size ?? undefined,
+    bitrate: source?.Bitrate ?? undefined,
   }
-  if (Object.values(info).every((v) => v === undefined)) return undefined
   return info
 }
 
@@ -310,7 +421,7 @@ export class Emby {
         prefix +
           '/Items/' +
           itemId +
-          '?Fields=Overview,People,Genres,MediaSources,ProductionYear,CommunityRating,OriginalTitle',
+          '?Fields=Overview,People,Genres,MediaSources,MediaStreams,ProductionYear,CommunityRating,OriginalTitle',
       ),
     )
     const base = movie(raw)
@@ -344,13 +455,15 @@ export class Emby {
       originalTitle: raw.OriginalTitle ?? undefined,
       genres: raw.Genres ?? [],
       people: (raw.People ?? []).slice(0, 12).map((p) => ({
+        id: p.Id,
+        imageTag: p.PrimaryImageTag ?? undefined,
         name: p.Name,
         role: p.Role ?? undefined,
         type: p.Type ?? undefined,
       })),
       seasons,
       nextEpisode,
-      mediaInfo: extractMediaInfo(raw.MediaSources?.[0]),
+      mediaInfo: extractMediaInfo(raw.MediaSources?.[0], raw.MediaStreams),
     }
   }
   async episodes(seriesId: string, seasonId: string): Promise<Movie[]> {
@@ -386,8 +499,17 @@ export class Emby {
     )
     await response.body?.cancel()
   }
-  async image(itemId: string, type: string, size?: 'card' | 'hero') {
-    const maxWidth = size === 'card' ? 560 : size === 'hero' ? 1920 : type === 'Backdrop' ? 1280 : 640
+  async image(itemId: string, type: string, size?: 'card' | 'hero' | 'portrait') {
+    const maxWidth =
+      size === 'portrait'
+        ? 192
+        : size === 'card'
+          ? 560
+          : size === 'hero'
+            ? 1920
+            : type === 'Backdrop'
+              ? 1280
+              : 640
     const res = await request(
       this.server,
       this.device,
@@ -404,8 +526,18 @@ export class Emby {
     }
     return 'data:' + mime + ';base64,' + Buffer.concat(chunks).toString('base64')
   }
-  private async resolvePlayableItem(itemId: string): Promise<Movie> {
-    const info = movie(item.parse(await this.json('/Users/' + this.server.userId + '/Items/' + itemId)))
+  private async resolvePlayableItem(
+    itemId: string,
+  ): Promise<Movie & { chapters?: Chapter[]; streams?: Stream[] }> {
+    const raw = await this.json(
+      '/Users/' + this.server.userId + '/Items/' + itemId + '?Fields=Chapters,MediaStreams',
+    )
+    const parsed = item.parse(raw)
+    const info = {
+      ...movie(parsed),
+      chapters: chapters(raw?.Chapters),
+      streams: parsed.MediaStreams ?? parsed.MediaSources?.[0]?.MediaStreams ?? undefined,
+    }
     if (info.type !== 'Series') return info
     const nextRes = await this.json(
       '/Shows/NextUp?UserId=' + this.server.userId + '&SeriesId=' + itemId + '&Limit=1',
@@ -425,6 +557,7 @@ export class Emby {
     const code = formatEpisodeCode(info.seasonNumber, info.episodeNumber)
     return {
       key: info.id,
+      itemId: info.id,
       label: [code, info.title].filter(Boolean).join(' · '),
       load: (options) => this.prepare(info.id, options),
     }
@@ -465,7 +598,8 @@ export class Emby {
   }
   private async prepareOnce(itemId: string, options?: LoadOptions): Promise<MediaSource> {
     const s = this.server
-    const info = await this.resolvePlayableItem(itemId)
+    const resolved = await this.resolvePlayableItem(itemId)
+    const info = resolved.id === itemId ? resolved : await this.resolvePlayableItem(resolved.id)
     if (options?.cancelled?.()) throw new UserError('已取消播放。')
     const resume = options?.fromStart ? 0 : (options?.resume ?? info.resume)
     const data = playback.parse(
@@ -474,6 +608,8 @@ export class Emby {
         {
           UserId: s.userId,
           IsPlayback: true,
+          AudioStreamIndex: options?.audioIndex,
+          SubtitleStreamIndex: options?.subtitleIndex,
           StartTimeTicks: ticks(resume),
           DeviceProfile: { Name: 'Adolescence', DirectPlayProfiles: [{ Type: 'Video' }] },
         },
@@ -490,21 +626,39 @@ export class Emby {
       s.token,
     )
     const subtitles: NonNullable<MediaSource['subtitles']> = []
-    for (const t of source.MediaStreams ?? []) {
-      if (t.Type !== 'Subtitle' || !t.IsExternal) continue
-      const ext = t.Codec?.toLowerCase().replace(/^subrip$/, 'srt')
-      if (!t.DeliveryUrl && !['srt', 'ass', 'ssa', 'vtt'].includes(ext ?? '')) continue
+    const streams = source.MediaStreams?.length ? source.MediaStreams : (info.streams ?? [])
+    for (const t of streams) {
+      if (!supportedSub(t) || !t.IsExternal) continue
+      const ext = t.Codec?.toLowerCase()
+        .replace(/^subrip$/, 'srt')
+        .replace(/^webvtt$/, 'vtt')
       const path =
         t.DeliveryUrl ||
         '/Videos/' + info.id + '/' + source.Id + '/Subtitles/' + t.Index + '/Stream.' + ext
       try {
         const subUrl = mediaURL(s.url, path, s.token)
-        const subtitle = { url: subUrl, language: t.Language ?? undefined }
+        const subtitle = {
+          url: subUrl,
+          language: t.Language ?? undefined,
+          index: t.Index,
+          title: safeLabel(t.DisplayTitle) || safeLabel(t.Title),
+        }
         if (t.IsDefault) subtitles.unshift(subtitle)
         else subtitles.push(subtitle)
       } catch {
         /* Ignore subtitles outside the authenticated server. */
       }
+    }
+    function hint(type: 'Audio' | 'Subtitle', index?: number) {
+      if (index === undefined) return
+      const tracks = streams.filter((t) => t.Type === type)
+      const track = tracks.find((t) => t.Index === index)
+      if (!track) throw new UserError('所选音轨或字幕已变化，请刷新详情后再试。')
+      const ordinal = track.IsExternal
+        ? subtitles.findIndex((s) => s.index === index)
+        : tracks.filter((t) => !t.IsExternal).findIndex((t) => t.Index === index)
+      if (ordinal < 0) throw new UserError('无法加载所选的外挂字幕。')
+      return { index, ordinal, external: !!track.IsExternal }
     }
     const epCode = formatEpisodeCode(info.seasonNumber, info.episodeNumber)
     const displayTitle = info.type === 'Episode' && info.seriesName ? info.seriesName : info.title
@@ -531,6 +685,10 @@ export class Emby {
     }
     return {
       itemId: info.id,
+      audioHint: hint('Audio', options?.audioIndex),
+      subtitleHint: options?.subtitleIndex === -1 ? 'off' : hint('Subtitle', options?.subtitleIndex),
+      chapters: info.chapters,
+      episode: info.type === 'Episode',
       entry: this.entry(info),
       lineup: info.type === 'Episode' && info.seriesId ? () => this.lineup(info) : undefined,
       sourceId: source.Id,

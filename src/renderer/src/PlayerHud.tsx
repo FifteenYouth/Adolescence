@@ -25,9 +25,10 @@ import {
 import { idle, type Playback, type Track } from '../../shared/types'
 
 import { useTimeline } from './useTimeline'
+import { ConnectionNotice } from './ConnectionNotice'
 
 const desktop = window.desktop
-const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2]
 
 function clock(n: number) {
   if (!Number.isFinite(n) || n < 0) return '00:00'
@@ -169,6 +170,21 @@ export function PlayerHud() {
       }}
     >
       <div className="hud-scrim" aria-hidden="true" />
+      {p.remote && <ConnectionNotice urgent={!!(wait || p.syncFailed)} />}
+      {p.segment && !wait && !p.boosting && !menu && !showStats && (
+        <div className="hud-skip">
+          <button onClick={() => desktop.control({ action: 'skipSegment' })}>
+            <SkipForward />
+            跳过{p.segment.kind === 'intro' ? '片头' : '片尾'}
+          </button>
+          <button
+            aria-label="忽略本次跳过"
+            onClick={() => desktop.control({ action: 'dismissSegment' })}
+          >
+            <X />
+          </button>
+        </div>
+      )}
       {p.boosting && (
         <div className="hud-boost" role="status" aria-label="临时二倍速">
           <FastForward size={15} strokeWidth={1.5} fill="currentColor" aria-hidden="true" />

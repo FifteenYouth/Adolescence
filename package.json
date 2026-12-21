@@ -1,12 +1,14 @@
 {
   "name": "adolescence",
   "productName": "Adolescence",
+  "appId": "Adolescence.Desktop.Player",
   "private": true,
   "version": "0.1.0",
   "description": "Windows Emby desktop player",
   "main": "out/main/index.js",
   "packageManager": "pnpm@9.15.9",
   "scripts": {
+    "icon": "node scripts/brand-runtime.cjs",
     "dev": "node -r ./scripts/runtime.cjs node_modules/electron-vite/bin/electron-vite.js dev",
     "build": "tsc --noEmit && electron-vite build",
     "start": "node scripts/runtime.cjs",
@@ -32,6 +34,7 @@
     "electron-vite": "^5.0.0",
     "playwright-core": "^1.57.0",
     "prettier": "^3.10.3",
+    "resedit": "3.1.1",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3",
     "vite": "^7.2.0",
