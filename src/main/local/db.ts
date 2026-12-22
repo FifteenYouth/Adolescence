@@ -780,7 +780,10 @@ export class LocalLibraryDb {
       genres: parseGenres(row.genres_json),
       unplayedCount,
       overview: row.overview || undefined,
-      image: row.poster_path ? 'Primary' : row.backdrop_path ? 'Backdrop' : undefined,
+      image:
+        row.item_type === 'Episode'
+          ? row.poster_path ? 'Primary' : row.backdrop_path ? 'Backdrop' : undefined
+          : row.backdrop_path ? 'Backdrop' : row.poster_path ? 'Primary' : undefined,
       posterId: row.poster_path ? row.id : undefined,
       offline,
       volumeLabel: row.volume_label || undefined,

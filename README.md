@@ -1,14 +1,14 @@
 <div align="center">
   <img src="./prototype/assets/adolescence-128.png" width="96" height="96" alt="Adolescence Icon" />
   <h1>Adolescence</h1>
-  <p><strong>macOS Liquid Glass 风格的 Windows 桌面 Emby 播放器</strong></p>
+  <p><strong>macOS Liquid Glass 风格的 Windows 桌面 Emby 与本地媒体播放器</strong></p>
   <p>基于 Electron 45 · React 19 · TypeScript · Tailwind CSS v4 · mpv (<code>gpu-next</code>)</p>
   <p>
     <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square" />
     <img alt="Electron" src="https://img.shields.io/badge/Electron-45.8.2-47848F?style=flat-square" />
     <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logoColor=white" />
     <img alt="mpv" src="https://img.shields.io/badge/Engine-mpv%20gpu--next-5C2D91?style=flat-square" />
-    <img alt="Tests" src="https://img.shields.io/badge/Unit%20Tests-71%20passed-22C55E?style=flat-square" />
+    <img alt="Tests" src="https://img.shields.io/badge/Unit%20Tests-98%20passed-22C55E?style=flat-square" />
   </p>
 </div>
 
@@ -47,25 +47,35 @@
 - **光学液态玻璃体系**：默认启用接近透明的 `90%`「通透水晶」毛玻璃质感，支持 `通透水晶 / 平衡柔雾 / 厚润磨砂` 三档预设与 `0–100%` 连续滑块，提供「减少透明度」无障碍纯色兜底与背景氛围光强度调节。
 - **双模式与主题色**：默认跟随系统深浅色切换，支持 5 套主题强调色（活力橙 / 海蔚蓝 / 靛蓝 / 翡翠绿 / 玫瑰红）、3 档卡片圆角及「减弱界面动效」。
 - **排版与品牌字标**：对齐原型字体栈（`Inter` + `Segoe UI Variable Text` + `PingFang SC` + `Noto Sans SC`），关闭合成加粗；定制几何黑体「首页」与配套现代无衬线 `Adolescence` 双矢量字标。
-- **极简侧栏布局**：设置入口收拢至左下角账号切换旁的图标按钮（`Ctrl + ,`），「打开本地视频」默认收纳至设置「外观」页，可按需开关是否常驻侧栏。
+- **双模并存与极简侧栏**：登录页提供「连接 Emby 服务器」与「进入本地媒体库」双入口，侧栏左下角可无缝切换本地媒体库与多个 Emby 服务器，设置入口收拢在左下角（`Ctrl + ,`）；Emby 与本地模式按模式独立呈现专属侧栏与设置分组。
 
 ### 2. 高性能 `mpv` 内核与 PotPlayer 级本地缩略图预览
 - **原生内嵌玻璃播放器**：采用透明 DirectComposition 宿主窗口 + `mpv --wid`（`vo=gpu-next`）与 JSON IPC 通信，保留无边框拖窗、置顶小窗、全屏自动加宽进度条与右键玻璃菜单。
 - **零回退续播 & 丝滑定位**：起播直接通过 `start=+resume` 定位断点，大跨度拖动优先关键帧（按住 `Shift` 松开精确定位），长按方向键 `350ms` 临时 `2×` 倍速并在松手/失焦后自动恢复。
 - **本地缩略图瞬时预览**：本地视频获取时长后在后台执行二分法粗到细 **48 帧预热**（600 帧 LRU 缓存，用户悬停即刻让位），结合 `fast_bilinear`、`skiploopfilter=all`、`skipframe=nonkey`、异步 `readFile` 与渲染端/工作进程 **Latest-Wins 单槽调度**，快速扫过进度条无卡顿闪烁。
+- **即拖即播与网络直链**：支持全局拖入视频/文件夹、`Ctrl + O` 打开文件、命令行/单双实例策略打开（自动自然排序生成同目录连播队列），以及 `Ctrl + U` 打开 HTTP/HTTPS 直链（自动读取剪贴板并支持可选 `User-Agent` / `Referer`）。
 - **硬解渲染与音视频工具**：
   - 2×2 场景预设（默认 / 影院 / 动画 / 夜间）与渲染质量预设
   - 零拷贝 `d3d11va` / 回拷 `d3d11va-copy` 硬解、HDR 直通与色调映射、`display-resample` 帧同步插帧、GLSL 外挂着色器插槽（最多 8 个）
+  - 独立缩放算法（`bilinear / spline36 / mitchell / ewa_lanczossharp`）、反交错、ICC 色彩管理、音频源码直通、声道下混、倍速变调校正、字幕模糊匹配与编码探测
+  - 实时音频输出设备切换、逐帧步进（`.` / `,`）、画面缩放与水平/垂直镜像翻转
   - WASAPI 独占与响度标准化互斥、「画面与工具」弹窗（画质 EQ、音画/字幕延迟、双字幕、A-B 循环、原分辨率截图、睡眠定时、时间点书签）
   - `I` 键实时诊断浮层（解码路径、编码与帧率、视频码率、实际读取速率、延迟帧、掉帧与网络压力）
+- **自动配置档与高级管理**：内置条件自动配置档引擎（动画增强 / 4K HDR 稳流畅 / 网盘防断流，默认关闭可按需启用），提供安全专家 `mpv` 参数黑名单拦截、脱敏 JSON 配置导入导出以及免管理员 HKCU 文件关联脚本（`scripts/file-assoc.ps1`）。
 
-### 3. Emby 片库体验与媒体维护
+### 3. 本地媒体库与 TMDB 刮削（`node:sqlite`）
+- **零原生依赖索引与卷识别**：基于 Electron 内置 Node `node:sqlite` 存储本地片库、播放进度与收藏；通过 Windows 卷 GUID / 序列号 / 卷标追踪移动硬盘，拔出离线不丢进度与收藏，换盘符自动恢复；自动区分本机盘、移动硬盘与网盘挂载目录。
+- **子文件夹树与片库分层**：「文件夹」分组自动展示递归子文件夹树（空目录不干扰、单电影包装目录自动折叠），右侧提供面包屑与快捷胶囊筛选；「全部影片」片库视图保持扁平纯视频展示。
+- **本地 `.nfo` + TMDB 刮削**：支持自带 TMDB API Key（Electron `safeStorage` 加密存至 `userdata/tmdb.bin`）、自定义反代域名与系统代理；默认仅写入私有缓存目录（`write_nfo` 默认关闭，网盘挂载强制保护）；演职人员头像自动缓存并在缺失时按需懒加载 `w185` 头像；电影/剧集主图与背景图优先级与 Emby 对齐（优先 `Backdrop`，竖版海报墙读取 `posterId`）。
+- **真实文件管理（仅本地模式）**：影片卡片与详情页右上角 `...` 菜单新增「重命名文件」（保留原扩展名并同步伴生 `.nfo` / 字幕，剧集目录重命名级联更新子集路径）与「删除本地文件」（校验目录边界后移入系统回收站，可恢复）。
+
+### 4. Emby 片库体验与媒体维护
 - **多形态片库浏览**：首页支持「沉浸大图 / 图文并排 / 仅片架」三种布局，全局支持竖版海报 / 横版剧照一键切换、类型/年份/状态筛选、排序与虚拟滚动连续加载（已验证 2048 项大库）。
 - **剧集聚合与详情页**：自动按系列聚合电视剧，支持分季切换、分集预览、演职人员按需加载（缺失头像优雅回退）、音轨/字幕起播预选与多版本切换；**电影、单集与整剧详情页均展示文件夹/文件路径媒体信息**。
 - **三范围已看标记**：剧集详情页点击「标为已看 ⌄」可分别标记 **当前集 / 当前季 / 整部剧集**；片库卡片与详情页右上角 `...` 菜单支持元数据编辑、在线海报/背景图替换与影片识别。
 - **内置媒体库管理中心（管理员）**：侧栏「媒体库管理」提供服务器概览与全库扫描、目录浏览、创建/改名/路径维护、确认删除虚拟媒体库（保留物理文件）以及批量元数据刷新重试。
 
-### 4. 网盘挂载与网络优化（OpenList / RaiDrive）
+### 5. 网盘挂载与网络优化（OpenList / RaiDrive）
 - **自定义请求头**：连接设置内支持填写 `User-Agent` 与 `Referer`，适配百度网盘等需要特定请求头的挂载场景。
 - **5 档缓存预设**：内置均衡 / 快速起播 / 高码率 / 弱网 / 自定义配置，支持 D 盘着色器、ICC 与可选磁盘缓存，规避无效 `reconnect` 参数并采用 `libcurl` 兼容超时与起播稳缓冲。
 - **远端预览保护**：远端 Emby / 网盘视频优先读取服务器 BIF 时间轴缩略图；无 BIF 时仅在指针落定且网络缓冲健康时按需抽帧（可在设置中切换为「仅 BIF」或「关闭」）。
@@ -79,10 +89,13 @@
 | --- | --- |
 | `Ctrl + K` | 聚焦全局搜索 |
 | `Ctrl + ,` | 打开设置中心 |
+| `Ctrl + O` | 打开本地视频文件 |
+| `Ctrl + U` | 打开网络视频直链（支持剪贴板自动识别） |
 | `Alt + ←` / `Alt + →` | 浏览历史后退 / 前进 |
 | `Esc` | 返回详情页 / 关闭弹窗或菜单 |
 | `Space` | 播放 / 暂停 |
 | `←` / `→` | 点按快退 / 快进 10 秒；长按 350ms 临时 `2×` 倍速 |
+| `.` / `,` | 暂停状态下逐帧前进 / 后退 |
 | `Ctrl + ←` / `Ctrl + →` | 上一集 / 下一集 |
 | `F` / 双击画面 | 切换全屏 |
 | `I` | 显示 / 隐藏实时播放诊断信息 |
@@ -131,7 +144,7 @@ pnpm.cmd start
 ```powershell
 . .\scripts\env.ps1
 pnpm.cmd check    # TypeScript 类型检查（tsc --noEmit）
-pnpm.cmd test     # Vitest 单元测试（7 个测试文件 / 71 项断言）
+pnpm.cmd test     # Vitest 单元测试（15 个测试文件 / 98 项用例）
 pnpm.cmd build    # 类型检查 + 生产构建（更新 out/）
 pnpm.cmd smoke    # 解锁桌面下的完整 Electron + mpv 端到端冒烟回归
 ```
@@ -148,6 +161,7 @@ Remove-Item Env:TEST_HDR
 
 ## 隐私与安全边界
 
-- 所有本地加密账号凭据（`userdata/servers.bin`）、运行缓存（`.cache/`）、构建产物（`out/`）、`resources/mpv/` 与快捷方式（`/Adolescence.lnk`）均已写入 `.gitignore`，不会进入仓库。
+- 所有本地加密凭据（`userdata/servers.bin`、`userdata/tmdb.bin`）、本地片库与缓存（`userdata/local-library/`）、运行缓存（`.cache/`）、构建产物（`out/`）、`resources/mpv/` 与快捷方式（`/Adolescence.lnk`）均已写入 `.gitignore`，不会进入仓库。
+- 配置 JSON 导出时自动剔除 TMDB Key、API Key、令牌、密码与服务器列表；专家 `mpv` 参数内置黑名单拦截危险或冲突选项。
 - README 中的预览截图均来自本地模拟 Emby 服务与合成测试素材，不包含任何真实服务器地址、账号、令牌或私有媒体路径。
 - 建议使用 HTTPS 连接 Emby 服务器；HTTP 仅适用于本机或可信内网环境。

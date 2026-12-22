@@ -67,7 +67,8 @@ describe('LocalScraper & cloud-mount NFO protection', () => {
       const movie = cat.items.find((i) => i.type === 'Movie')!
       const series = cat.items.find((i) => i.type === 'Series')!
       expect(movie.title).toBe('演示电影')
-      expect(movie.image).toBe('Primary')
+      expect(movie.image).toBe('Backdrop')
+      expect(movie.posterId).toBe(movie.id)
       expect(series.title).toBe('测试剧集')
       const eps = db.listEpisodes(series.id)
       expect(eps[0].title).toBe('初遇')

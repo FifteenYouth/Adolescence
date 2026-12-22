@@ -174,6 +174,41 @@ describe('local db and scanner', () => {
     }
   })
 
+  it('prefers Backdrop for movie artwork while keeping posterId for vertical poster walls', () => {
+    const db = new LocalLibraryDb(':memory:')
+    try {
+      db.upsertVolume({ id: 'fixed:b', storageKind: 'fixed', volumeSerial: null, volumeGuid: null, label: 'B', lastMountRoot: 'C:\\', isOnline: true })
+      const folder = db.addFolder({ displayName: 'F', volumeId: 'fixed:b', relPath: 'Films', contentKind: 'Movie', storageKind: 'fixed' })
+      const { id } = db.upsertItem({
+        folderId: folder.id,
+        itemType: 'Movie',
+        volumeId: 'fixed:b',
+        relPath: 'Barry.mkv',
+        title: 'Barry',
+        sortTitle: 'barry',
+        posterPath: 'posters/b.jpg',
+        backdropPath: 'backdrops/b.jpg',
+      })
+      const detail = db.detail(id)
+      expect(detail.image).toBe('Backdrop')
+      expect(detail.posterId).toBe(id)
+
+      const { id: epId } = db.upsertItem({
+        folderId: folder.id,
+        itemType: 'Episode',
+        volumeId: 'fixed:b',
+        relPath: 'Show/S01E01.mkv',
+        title: 'Ep1',
+        sortTitle: 'ep1',
+        posterPath: 'posters/e.jpg',
+        backdropPath: 'backdrops/e.jpg',
+      })
+      expect(db.detail(epId).image).toBe('Primary')
+    } finally {
+      db.close()
+    }
+  })
+
   it('renames and deletes real local files while syncing sidecars and DB rows', async () => {
     const dataRoot = makeTemp('adol-fs-data-')
     const mediaRoot = makeTemp('adol-fs-media-')
