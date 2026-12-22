@@ -1495,6 +1495,15 @@ Write-Output ($sums -join ',')
     },
     [resolve(clip), secondLocal],
   )
+  // Verify relocated bottom-left settings button and optional local video sidebar entry
+  await page.locator('.accounts .side-settings-btn').waitFor()
+  assert.equal(await page.locator('aside').getByRole('button', { name: '打开本地视频' }).count(), 0)
+  await page.locator('.accounts .side-settings-btn').click()
+  await page.locator('.pref-content:not([disabled])').waitFor()
+  await page.getByRole('switch', { name: '侧边栏显示「打开本地视频」' }).click()
+  await button('保存').click()
+  await page.locator('.pref-dialog').waitFor({ state: 'hidden' })
+  await page.locator('aside').getByRole('button', { name: '打开本地视频' }).waitFor()
   await button('打开本地视频').click()
   const localHud = await waitHud()
   assert.equal((await page.evaluate(() => window.desktop.queue())).length, 2)

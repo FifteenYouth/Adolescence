@@ -234,6 +234,15 @@
   border-top-color: rgb(255 255 255 / 10%);
 }
 
+:root[data-theme='dark'] .library .accounts .side-settings-btn {
+  color: #9ba5b7;
+}
+
+:root[data-theme='dark'] .library .accounts .side-settings-btn:hover {
+  background: rgb(255 255 255 / 10%);
+  color: #f3f6fb;
+}
+
 :root[data-theme='dark'] .toggle-side {
   color: #a3adbe;
 }

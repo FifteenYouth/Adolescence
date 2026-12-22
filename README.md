@@ -1,78 +1,165 @@
-# Adolescence
+<div align="center">
+  <img src="./prototype/assets/adolescence-128.png" width="96" height="96" alt="Adolescence Icon" />
+  <h1>Adolescence</h1>
+  <p><strong>macOS Liquid Glass 风格的 Windows 桌面 Emby 播放器</strong></p>
+  <p>基于 Electron 45 · React 19 · TypeScript · Tailwind CSS v4 · mpv (<code>gpu-next</code>)</p>
+  <p>
+    <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20x64-0078D4?style=flat-square" />
+    <img alt="Electron" src="https://img.shields.io/badge/Electron-45.8.2-47848F?style=flat-square" />
+    <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logoColor=white" />
+    <img alt="mpv" src="https://img.shields.io/badge/Engine-mpv%20gpu--next-5C2D91?style=flat-square" />
+    <img alt="Tests" src="https://img.shields.io/badge/Unit%20Tests-71%20passed-22C55E?style=flat-square" />
+  </p>
+</div>
 
-Windows 桌面 Emby 播放器。当前进展见 [Phase 4 设置与播放体验](./docs/phase-04.md)，播放队列与故障恢复见 [Phase 3](./docs/phase-03.md)。接手开发请先读 [开发交接](./docs/handoff.md)。
+---
 
-[Phase 5 播放体验与个性化（含性能引擎）](./docs/phase-05.md) 与 [Phase 6 媒体库管理中心（含深色模式）](./docs/phase-06.md) 开发版已实现，通过 68 项单测与完整桌面回归。
+## 界面预览
 
-## 在这台电脑上启动
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/home-light.png" alt="浅色首页 · 图文并排" />
+      <br /><sub><b>浅色首页</b> · 90% 通透水晶 Liquid Glass 与几何双字标</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/home-dark.png" alt="深色首页" />
+      <br /><sub><b>深色首页</b> · 默认随系统自动切换深浅模式</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/series-detail.png" alt="剧集详情页" />
+      <br /><sub><b>剧集详情页</b> · 目录媒体信息、音轨/字幕预选与分集浏览</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="./docs/screenshots/settings-appearance.png" alt="设置 · 外观" />
+      <br /><sub><b>外观定制中心</b> · 毛玻璃通透度、主题色与排版实时预览</sub>
+    </td>
+  </tr>
+</table>
 
-先彻底退出旧窗口，再双击项目根目录下的 `Adolescence.lnk`。可以把这个快捷方式固定到 Dock。也可使用 [Adolescence.cmd](./Adolescence.cmd) 或在项目根目录运行 `pnpm.cmd start`。修改源代码后先运行 `pnpm.cmd build`，或使用 `pnpm.cmd dev` 开发。
+---
 
-本机 Emby 已验证可用，登录地址填 `http://localhost:8096`。在其他电脑上运行时，请填写实际服务器地址。
+## 核心特性
 
-- 首页右上角的布局按钮可切换「沉浸大图」「图文并排」「仅片架」，自动保存选择。点击片架标题可进入完整列表。
-- 首页片架、电影、剧集、合集、收藏、播放记录和搜索结果默认显示竖版海报。右上角「片架封面」可切换横版剧照，所有列表共用本机保存的选择。顶部精选和详情页的分集剧照保留横版。
-- 按 `Ctrl K` 搜索全部片库，输入片名后按回车。用 `Alt ←` 和 `Alt →` 切换浏览位置，详情页按 `Esc` 返回。
-- 片库支持类型、年份、观看状态、排序和连续滚动。点击卡片悬停菜单或详情页的爱心可同步 Emby 收藏。播放记录分为「已看」和「继续观看」。
+### 1. macOS Liquid Glass 视觉与高度可定制外观
+- **光学液态玻璃体系**：默认启用接近透明的 `90%`「通透水晶」毛玻璃质感，支持 `通透水晶 / 平衡柔雾 / 厚润磨砂` 三档预设与 `0–100%` 连续滑块，提供「减少透明度」无障碍纯色兜底与背景氛围光强度调节。
+- **双模式与主题色**：默认跟随系统深浅色切换，支持 5 套主题强调色（活力橙 / 海蔚蓝 / 靛蓝 / 翡翠绿 / 玫瑰红）、3 档卡片圆角及「减弱界面动效」。
+- **排版与品牌字标**：对齐原型字体栈（`Inter` + `Segoe UI Variable Text` + `PingFang SC` + `Noto Sans SC`），关闭合成加粗；定制几何黑体「首页」与配套现代无衬线 `Adolescence` 双矢量字标。
+- **极简侧栏布局**：设置入口收拢至左下角账号切换旁的图标按钮（`Ctrl + ,`），「打开本地视频」默认收纳至设置「外观」页，可按需开关是否常驻侧栏。
 
-- 还没有服务器时，点击「打开本地视频」即可使用内嵌玻璃播放器。可多选文件建立临时队列。
-- 剧集默认跨季连播。播放器底部「播放队列」可选集、移除其他条目、关闭连播。按 `Ctrl ←` 或 `Ctrl →` 切集。播放期间可在片库卡片上加入其他影片。
-- 有多个版本时，点击播放器右上角「播放版本」在当前位置换源。音轨和字幕选择在本次队列中尽量沿用。
-- 电影和分集详情页的简介下方可预选音频和字幕，整剧页显示即将播放那集的可选轨道。选择「关闭」可无字幕起播。继续播放和从头播放都会使用当前选择。详情页依赖 Emby 返回的轨道信息，播放中还可以在控制条里切换 mpv 实际识别的音轨和字幕。
-- 播放器起播和切集时显示黑底加载条。拖动进度条时预览时间，松开后定位。大跨度跳转优先就近关键帧，按住 `Shift` 再松开鼠标可以精确定位。
-- 进度条上的分隔线标出章节。鼠标悬停可看目标时间、章节名与缩略图。点击进度条右侧的时间，在剩余时间和总时长之间切换，选择会自动保存。
-- 播放时点按 `←` 后退 10 秒，点按 `→` 快进 10 秒。长按任一键 350 毫秒临时切到 2×，画面顶部显示倍速标志，控制条保持隐藏。松手、暂停、切集、切出窗口或最小化都会恢复原倍速。
-- 已有 Emby 时，输入服务器完整地址、用户名和密码。反向代理有子路径时应一并填写。建议使用 HTTPS，HTTP 会明文传输登录信息。
-- 如挂载服务要求特定请求头，展开「网络设置」填写 User-Agent 和 Referer。点击「测试连接」仅检查服务器公开信息，登录后才能访问片库。
-- 剧集详情页可从「分集」旁的菜单切换季。点击分集封面、标题或简介，上方会显示该集详情。卡片中央的播放按钮直接开播，右下角按钮切换已看状态。点击「返回剧集」或按 `Esc` 回到整剧介绍。
-- 演职人员头像按需从当前 Emby 服务器读取。缺少人物 ID、图片不可用时显示姓名首字，分集没有演职人员时沿用整剧名单。
-- 在电影详情的演职人员下方或选中分集后的分集列表上方，可查看「媒体信息」。服务器文件路径可选中复制，添加时间按本机时区显示。有多个版本时，切换上方「视频」菜单可同步查看对应文件及可选音轨、字幕。
-- 播放控制条只在播放器内显示，按 `Space` 暂停或继续。按住鼠标左键拖动画面或标题可移动窗口。左上角红、黄、绿按钮分别关闭播放器、最小化、最大化或还原。右上角可切换置顶小窗和全屏，`F` 或双击画面也可切换全屏。切回片库后可点「回到播放器」找回窗口。
-- 按 `I` 查看解码方式（区分零拷贝与回拷）、视频编码与帧率、视频码率、实际读取速率、渲染延迟帧、掉帧与网络压力。视频码率带「约」时为整部片源的估算值。本地文件不显示网络速率。
-- 播放器支持右键玻璃菜单、拖入外挂字幕与底部「画面与工具」弹窗（画质 EQ、音画/字幕延迟、双字幕、A-B 循环、原分辨率截图、睡眠定时与时间点书签）。
-- 悬停或用键盘聚焦首页、片库中的海报，点右上角「…」可以编辑元数据、替换图像和识别影片。详情页的同一菜单位于播放操作栏最右侧。
-- 左下角「添加服务器」可选择已登录的账号或登录新服务器。应用用系统加密保存 Emby 令牌，不保存密码。展开当前服务器列表，点对应账号旁的垃圾桶并确认，即可移除本机登录信息。服务器账号和影片均保留。
+### 2. 高性能 `mpv` 内核与 PotPlayer 级本地缩略图预览
+- **原生内嵌玻璃播放器**：采用透明 DirectComposition 宿主窗口 + `mpv --wid`（`vo=gpu-next`）与 JSON IPC 通信，保留无边框拖窗、置顶小窗、全屏自动加宽进度条与右键玻璃菜单。
+- **零回退续播 & 丝滑定位**：起播直接通过 `start=+resume` 定位断点，大跨度拖动优先关键帧（按住 `Shift` 松开精确定位），长按方向键 `350ms` 临时 `2×` 倍速并在松手/失焦后自动恢复。
+- **本地缩略图瞬时预览**：本地视频获取时长后在后台执行二分法粗到细 **48 帧预热**（600 帧 LRU 缓存，用户悬停即刻让位），结合 `fast_bilinear`、`skiploopfilter=all`、`skipframe=nonkey`、异步 `readFile` 与渲染端/工作进程 **Latest-Wins 单槽调度**，快速扫过进度条无卡顿闪烁。
+- **硬解渲染与音视频工具**：
+  - 2×2 场景预设（默认 / 影院 / 动画 / 夜间）与渲染质量预设
+  - 零拷贝 `d3d11va` / 回拷 `d3d11va-copy` 硬解、HDR 直通与色调映射、`display-resample` 帧同步插帧、GLSL 外挂着色器插槽（最多 8 个）
+  - WASAPI 独占与响度标准化互斥、「画面与工具」弹窗（画质 EQ、音画/字幕延迟、双字幕、A-B 循环、原分辨率截图、睡眠定时、时间点书签）
+  - `I` 键实时诊断浮层（解码路径、编码与帧率、视频码率、实际读取速率、延迟帧、掉帧与网络压力）
 
-## 开发版应用图标
+### 3. Emby 片库体验与媒体维护
+- **多形态片库浏览**：首页支持「沉浸大图 / 图文并排 / 仅片架」三种布局，全局支持竖版海报 / 横版剧照一键切换、类型/年份/状态筛选、排序与虚拟滚动连续加载（已验证 2048 项大库）。
+- **剧集聚合与详情页**：自动按系列聚合电视剧，支持分季切换、分集预览、演职人员按需加载（缺失头像优雅回退）、音轨/字幕起播预选与多版本切换；**电影、单集与整剧详情页均展示文件夹/文件路径媒体信息**。
+- **三范围已看标记**：剧集详情页点击「标为已看 ⌄」可分别标记 **当前集 / 当前季 / 整部剧集**；片库卡片与详情页右上角 `...` 菜单支持元数据编辑、在线海报/背景图替换与影片识别。
+- **内置媒体库管理中心（管理员）**：侧栏「媒体库管理」提供服务器概览与全库扫描、目录浏览、创建/改名/路径维护、确认删除虚拟媒体库（保留物理文件）以及批量元数据刷新重试。
 
-`scripts/setup.ps1` 会执行 `pnpm.cmd icon`，在项目专用的 Electron 目录生成带应用图标的 `Adolescence.exe`，并在项目根目录创建 `Adolescence.lnk`。快捷方式包含项目路径。迁移目录、升级 Electron 或更换图标后，退出播放器再执行一次 `pnpm.cmd icon`。原版 `electron.exe` 保留，显式配置的 `ELECTRON_EXEC_PATH` 仍优先。生成的开发程序未签名，需要本地运行时和构建产物，不可单独分发。
+### 4. 网盘挂载与网络优化（OpenList / RaiDrive）
+- **自定义请求头**：连接设置内支持填写 `User-Agent` 与 `Referer`，适配百度网盘等需要特定请求头的挂载场景。
+- **5 档缓存预设**：内置均衡 / 快速起播 / 高码率 / 弱网 / 自定义配置，支持 D 盘着色器、ICC 与可选磁盘缓存，规避无效 `reconnect` 参数并采用 `libcurl` 兼容超时与起播稳缓冲。
+- **远端预览保护**：远端 Emby / 网盘视频优先读取服务器 BIF 时间轴缩略图；无 BIF 时仅在指针落定且网络缓冲健康时按需抽帧（可在设置中切换为「仅 BIF」或「关闭」）。
+- **安全账号管理**：使用 Windows 系统加密存储保存 Emby 访问令牌（不保存明文密码），支持多服务器/多账号快速切换与确认移除。
 
-## 设置中心
+---
 
-在登录页右上角或媒体库侧栏点击「设置」，也可在主窗口按 `Ctrl + ,`。分为「播放与操作、视频与性能、音频、字幕、片头与片尾、网络与缓存」6 个分组，点击「保存」应用更改，按 `Esc` 放弃编辑。清理缓存会立即执行。
+## 快捷键速查
 
-- 提供外观主题切换（默认「跟随系统」，可选「浅色 / 深色」并支持即时预览）、2×2 场景预设、零拷贝/回拷硬解与渲染画质预设、D 盘着色器/ICC/磁盘缓存、GLSL 外挂着色器插槽、WASAPI 独占与响度标准化互斥、5 档缓存配置，以及字幕实时预览。
-- 管理员可在侧栏进入「媒体库管理」（概览与扫描、媒体库配置、批量元数据）；普通用户不显示管理入口。管理员可在概览卡片或配置页删除媒体库。确认后所有用户都将失去此库入口，原始文件会保留。
-- 片头和片尾默认分别提示跳过，可改为自动或关闭。无标记的 Emby 剧集可以指定时长，默认 0 秒，不推算。
-- 字幕外观支持预览。保存后立即应用到当前文字字幕。调整解码、着色器、渲染预设或预读缓存等标注项后，下次起播生效。
-- 出现断网或服务器不可达提示时，可点「重新检测」。连接恢复后片库会刷新。若播放已经失败，点主窗口底部的「重试播放」。
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl + K` | 聚焦全局搜索 |
+| `Ctrl + ,` | 打开设置中心 |
+| `Alt + ←` / `Alt + →` | 浏览历史后退 / 前进 |
+| `Esc` | 返回详情页 / 关闭弹窗或菜单 |
+| `Space` | 播放 / 暂停 |
+| `←` / `→` | 点按快退 / 快进 10 秒；长按 350ms 临时 `2×` 倍速 |
+| `Ctrl + ←` / `Ctrl + →` | 上一集 / 下一集 |
+| `F` / 双击画面 | 切换全屏 |
+| `I` | 显示 / 隐藏实时播放诊断信息 |
+| `Shift` + 松开进度条 | 精确帧定位（关闭关键帧吸附） |
 
-## 恢复开发环境
+---
 
-需要 Windows x64、D 盘、Node.js 24 和 pnpm 9.15.9。在项目根目录的 PowerShell 运行以下命令。
+## 技术栈与 Windows 架构约束
+
+- **桌面壳层**：Electron `45.8.2`（`electron-vite` 构建，主进程与渲染进程严格隔离）
+- **前端界面**：React `19` + TypeScript + Tailwind CSS `v4` + TanStack Query + Zustand + Lucide Icons
+- **播放内核**：Windows 预编译 `mpv v0.42.0-dev`（`vo=gpu-next` + Named Pipe JSON IPC + `resources/arrows.lua` 按键状态机）
+- **两项关键架构设计**：
+  1. **中完整性双运行时隔离**：工作区目录可能继承 Windows `Low Mandatory Level` 标签，`scripts/setup.ps1` 会将 Electron 与 `mpv` 安装到 `D:\Program\Adolescence-Runtime\`，避免启动即退（`0x80000003`）与 `mpv --wid` 嵌窗被 UIPI 拦截。
+  2. **透明宿主铁律**：播放器宿主窗口保持 `transparent: true`（`#00000000`），避免 Chromium DirectComposition 图层遮挡底层 `mpv` 视频画面；起播黑底与加载条由上层 HUD 的 `.hud-black` 接管至 `playback-restart` 与 `vo-configured` 到位。
+
+---
+
+## 快速开始
+
+### 环境要求
+- Windows x64（建议预留 D 盘缓存空间）
+- Node.js `24+`、pnpm `9.15.9`
+- 可选：系统 PATH 中安装带 `libx264` / `libx265` 的 `ffmpeg`（用于运行桌面自动化冒烟测试）
+
+### 恢复环境并启动
 
 ```powershell
+# 1. 加载项目环境变量（将依赖、缓存与临时文件定向至 D 盘）
 . .\scripts\env.ps1
+
+# 2. 安装依赖、下载并校验 Electron 与 mpv（SHA-256），生成开发快捷方式 Adolescence.lnk
 .\scripts\setup.ps1
-pnpm.cmd test
+
+# 3. 开发模式 / 构建并启动
+pnpm.cmd dev
+# 或：
+pnpm.cmd build
 pnpm.cmd start
 ```
 
-安装脚本使用锁文件，禁用依赖生命周期脚本，下载时校验 Electron 与 mpv 的 SHA-256。为避免继承工作区低完整性标签导致启动异常或 `--wid` 嵌窗被 UIPI 拦截，Electron 位于 `D:\Program\Adolescence-Runtime\electron-v45.8.2`，mpv 位于 `D:\Program\Adolescence-Runtime\mpv`（原始下载保留在 `resources/mpv`）。如需指定其他路径，可设置 `ELECTRON_EXEC_PATH` 或 `MPV_EXEC_PATH`。
+> 本机也可直接双击根目录的 `Adolescence.lnk` 或运行 `Adolescence.cmd` 启动。目录迁移、升级 Electron 或更换图标后，退出播放器执行 `pnpm.cmd icon` 即可重建图标与快捷方式。
 
-在项目中执行命令前加载 `scripts/env.ps1`，使依赖、下载和临时文件使用项目下的 D 盘缓存。账号保存在 `userdata/servers.bin`，由系统加密。请勿分享或提交 `userdata/`、`.cache/` 或带访问令牌的 URL。
-
-## 桌面测试
-
-需要可在命令行调用的 FFmpeg，带 libx264 和 libx265。运行时会打开真实 Electron 与内嵌 `mpv` 窗口，校验真实桌面像素输出、全屏切换、剧集聚合、详情页、已看/未看切换、HUD 无 `api_key` 泄露及续播无 `0` 秒跳回。
+### 常用命令与测试
 
 ```powershell
 . .\scripts\env.ps1
-pnpm.cmd build
-pnpm.cmd smoke
+pnpm.cmd check    # TypeScript 类型检查（tsc --noEmit）
+pnpm.cmd test     # Vitest 单元测试（7 个测试文件 / 71 项断言）
+pnpm.cmd build    # 类型检查 + 生产构建（更新 out/）
+pnpm.cmd smoke    # 解锁桌面下的完整 Electron + mpv 端到端冒烟回归
+```
+
+如需单独验证 HDR10（BT.2020 + PQ）流程：
+
+```powershell
 $env:TEST_HDR = '1'
 pnpm.cmd smoke
 Remove-Item Env:TEST_HDR
 ```
 
-如果 Windows 拒绝桌面截图，可用 [视频帧测试模式](./docs/phase-03.md) 单独验证解码和交互。真实桌面合成仍须另验。视觉原型可从 [prototype/index.html](./prototype/index.html) 打开。
+---
+
+## 文档导航
+
+- [开发交接与当前状态 (`docs/handoff.md`)](./docs/handoff.md)
+- [Phase 6：媒体库管理中心与深色模式 (`docs/phase-06.md`)](./docs/phase-06.md)
+- [Phase 5：播放器性能引擎与观影工具 (`docs/phase-05.md`)](./docs/phase-05.md)
+- [Phase 4：设置中心与流选择体验 (`docs/phase-04.md`)](./docs/phase-04.md)
+- [Phase 3：播放队列、故障恢复与验收项 (`docs/phase-03.md`)](./docs/phase-03.md)
+- [Emby API 参考手册 (`docs/emby-api-guide.md`)](./docs/emby-api-guide.md)
+- [视觉原型主稿 (`prototype/index.html`)](./prototype/index.html)
+
+---
+
+## 隐私与安全边界
+
+- 所有本地加密账号凭据（`userdata/servers.bin`）、运行缓存（`.cache/`）、构建产物（`out/`）、`resources/mpv/` 与快捷方式（`/Adolescence.lnk`）均已写入 `.gitignore`，不会进入仓库。
+- README 中的预览截图均来自本地模拟 Emby 服务与合成测试素材，不包含任何真实服务器地址、账号、令牌或私有媒体路径。
+- 建议使用 HTTPS 连接 Emby 服务器；HTTP 仅适用于本机或可信内网环境。

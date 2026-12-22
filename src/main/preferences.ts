@@ -107,6 +107,7 @@ const schema = z.strictObject({
   shelfArtwork: z.enum(['poster', 'backdrop']),
   cardRadius: z.enum(['sharp', 'standard', 'round']),
   reduceMotion: z.boolean(),
+  showLocalVideoEntry: z.boolean(),
 
   glslShaders: z.array(shaderPath).max(8),
   scenePreset: z.enum(['default', 'cinema', 'anime', 'night']),

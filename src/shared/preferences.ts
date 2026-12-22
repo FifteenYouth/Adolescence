@@ -97,6 +97,7 @@ export type Preferences = {
   shelfArtwork: ShelfArtworkPref
   cardRadius: CardRadiusPref
   reduceMotion: boolean
+  showLocalVideoEntry: boolean
   hudStyle: HudStyle
   hudOpacity: number
   hideControlsOnPause: boolean
@@ -176,6 +177,7 @@ export const defaults: Preferences = {
   shelfArtwork: 'poster',
   cardRadius: 'standard',
   reduceMotion: false,
+  showLocalVideoEntry: false,
   hudStyle: 'standard',
   hudOpacity: 66,
   hideControlsOnPause: false,

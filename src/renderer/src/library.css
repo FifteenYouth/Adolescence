@@ -67,6 +67,27 @@
   color: #4f5664;
   margin: 21px 12px 7px;
 }
+.library .accounts {
+  gap: 6px;
+}
+.library .accounts .side-settings-btn {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  flex: none;
+  padding: 0;
+  border-radius: 10px;
+  color: #505664;
+  justify-content: center;
+}
+.library .accounts .side-settings-btn:hover {
+  background: #0000000a;
+  color: #191c23;
+}
+.library .accounts .side-settings-btn svg {
+  width: 17px;
+  height: 17px;
+}
 .library .accounts select {
   font-size: 13px;
 }

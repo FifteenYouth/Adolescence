@@ -130,6 +130,7 @@ describe('player preferences', () => {
     expect(defaults.shelfArtwork).toBe('poster')
     expect(defaults.cardRadius).toBe('standard')
     expect(defaults.reduceMotion).toBe(false)
+    expect(defaults.showLocalVideoEntry).toBe(false)
 
     const dir = mkdtempSync(join(tmpdir(), 'adolescence-appearance-'))
     try {
@@ -141,6 +142,7 @@ describe('player preferences', () => {
       expect(migrated.glassClarity).toBe(90)
       expect(migrated.accentColor).toBe('orange')
       expect(migrated.theme).toBe('system')
+      expect(migrated.showLocalVideoEntry).toBe(false)
 
       const store = new PreferenceStore(path)
       expect(() => store.save({ ...defaults, glassClarity: 105 })).toThrow()
@@ -152,6 +154,7 @@ describe('player preferences', () => {
         cardRadius: 'round',
         homeLayout: 'split',
         shelfArtwork: 'backdrop',
+        showLocalVideoEntry: true,
       })
       expect(new PreferenceStore(path).value).toEqual(saved)
     } finally {

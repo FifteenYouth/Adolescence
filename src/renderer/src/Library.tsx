@@ -150,6 +150,7 @@ export function Library({
   const qc = useQueryClient()
   const [layout, setLayout] = useState<Layout>(saved)
   const [poster, setPoster] = useState(() => localStorage.getItem('home-artwork') !== 'backdrop')
+  const [showLocalVideoEntry, setShowLocalVideoEntry] = useState(false)
   const [art, tint] = useState('')
   const [collapsed, collapse] = useState(false)
   const [routes, history] = useState<Route[]>([home])
@@ -165,6 +166,13 @@ export function Library({
     return () => clearTimeout(timer)
   }, [added])
   useEffect(() => {
+    let active = true
+    void desktop
+      .preferences()
+      .then((prefs) => {
+        if (active) setShowLocalVideoEntry(!!prefs.showLocalVideoEntry)
+      })
+      .catch(() => {})
     function onAppearance(e: Event) {
       const detail = (e as CustomEvent<Partial<Preferences>>).detail
       if (!detail) return
@@ -178,9 +186,15 @@ export function Library({
       if (detail.shelfArtwork === 'poster' || detail.shelfArtwork === 'backdrop') {
         setPoster(detail.shelfArtwork === 'poster')
       }
+      if (typeof detail.showLocalVideoEntry === 'boolean') {
+        setShowLocalVideoEntry(detail.showLocalVideoEntry)
+      }
     }
     window.addEventListener('adolescence-appearance', onAppearance)
-    return () => window.removeEventListener('adolescence-appearance', onAppearance)
+    return () => {
+      active = false
+      window.removeEventListener('adolescence-appearance', onAppearance)
+    }
   }, [])
   const account = session.servers.find(s => s.id === active)!
   const [removing, ask] = useState<Session['servers'][number] | null>(null)
@@ -358,19 +372,26 @@ export function Library({
               回到播放器
             </button>
           )}
-          <button title="设置 (Ctrl+,)" onClick={openSettings}>
-            <Settings />
-            设置
-          </button>
-          <button onClick={() => perform(() => desktop.local())}>
-            <FolderOpen />
-            打开本地视频
-          </button>
+          {showLocalVideoEntry && (
+            <button onClick={() => perform(() => desktop.local())}>
+              <FolderOpen />
+              打开本地视频
+            </button>
+          )}
           <button onClick={add}>
             <Plus />
             添加服务器
           </button>
           <div className="accounts flex items-center">
+            <button
+              type="button"
+              className="side-settings-btn"
+              aria-label="设置"
+              title="设置 (Ctrl+,)"
+              onClick={openSettings}
+            >
+              <Settings />
+            </button>
             <ChoiceMenu
               name="account"
               label="当前服务器"

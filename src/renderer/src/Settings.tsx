@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Cpu,
   FastForward,
+  FolderOpen,
   HardDrive,
   MonitorPlay,
   Palette,
@@ -257,6 +258,7 @@ export function Settings({
     reduceMotion,
     homeLayout,
     shelfArtwork,
+    showLocalVideoEntry,
   } = p
 
   useEffect(() => {
@@ -282,6 +284,7 @@ export function Settings({
           reduceMotion,
           homeLayout,
           shelfArtwork,
+          showLocalVideoEntry,
         },
       }),
     )
@@ -296,6 +299,7 @@ export function Settings({
     reduceMotion,
     homeLayout,
     shelfArtwork,
+    showLocalVideoEntry,
   ])
 
   function dismiss() {
@@ -678,6 +682,32 @@ export function Settings({
                     on={p.reduceMotion}
                     change={() => change('reduceMotion')(!p.reduceMotion)}
                   />
+                </Row>
+                <Row
+                  title="侧边栏显示「打开本地视频」"
+                  detail="关闭时侧边栏保持精简，可随时在此开启或从下方直接打开"
+                >
+                  <Toggle
+                    title="侧边栏显示「打开本地视频」"
+                    on={p.showLocalVideoEntry}
+                    change={() => change('showLocalVideoEntry')(!p.showLocalVideoEntry)}
+                  />
+                </Row>
+                <Row
+                  title="打开本地视频"
+                  detail="直接选择本机视频文件播放，支持多选建立临时播放队列"
+                >
+                  <button
+                    type="button"
+                    className="pill"
+                    onClick={() => {
+                      close()
+                      void window.desktop.local().catch(() => {})
+                    }}
+                  >
+                    <FolderOpen size={15} />
+                    打开本地视频
+                  </button>
                 </Row>
               </div>
             </>
