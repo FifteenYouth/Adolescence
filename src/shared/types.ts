@@ -3,7 +3,89 @@ export type Endpoint = { url: string; userAgent: string; referer: string }
 export type Login = Endpoint & { username: string; password: string }
 export type Account = { id: string; name: string; username: string }
 export type Session = { servers: (Account & { host: string })[]; activeServerId: string | null }
+export const LOCAL_SERVER_ID = 'local'
 export type ItemType = 'Movie' | 'Series' | 'Episode' | 'Video'
+export type StorageKind = 'fixed' | 'removable' | 'cloud-mount'
+export type LocalContentKind = 'Movie' | 'Series' | 'Mixed'
+export type LibraryView = {
+  id: string
+  name: string
+  subtitle?: string
+  offline?: boolean
+  storageKind?: StorageKind
+  subPath?: string
+  itemCount?: number
+  children?: LibraryView[]
+}
+export type LocalFolder = {
+  id: string
+  displayName: string
+  volumeId: string
+  volumeLabel: string
+  lastMountRoot: string
+  relPath: string
+  absolutePath: string
+  storageKind: StorageKind
+  contentKind: LocalContentKind
+  isOnline: boolean
+  writeNfo: boolean
+  readNfo: boolean
+  autoScrape: boolean
+  itemCount: number
+  createdAt: string
+  lastScannedAt?: string
+}
+export type LocalScrapeStatus = {
+  queued: number
+  running: number
+  done: number
+  failed: number
+  paused: boolean
+  active: boolean
+  activeTitle?: string
+}
+export type LocalScrapeConfig = {
+  hasKey: boolean
+  baseUrl: string
+  imageBaseUrl: string
+  language: string
+  readNfo: boolean
+  writeNfo: boolean
+  cacheBytes: number
+  status: LocalScrapeStatus
+}
+export type LocalScrapeConfigUpdate = {
+  apiKey?: string
+  clearKey?: boolean
+  baseUrl?: string
+  imageBaseUrl?: string
+  language?: string
+  readNfo?: boolean
+  writeNfo?: boolean
+}
+export type LocalScanResult = {
+  folderId?: string
+  added: number
+  updated: number
+  removed: number
+  skippedOffline: number
+  errors: number
+}
+export type LocalFolderAddInput = {
+  path: string
+  displayName?: string
+  contentKind?: LocalContentKind
+  storageKind?: StorageKind
+}
+export type LocalFolderUpdateInput = {
+  id: string
+  displayName?: string
+  contentKind?: LocalContentKind
+  storageKind?: StorageKind
+  readNfo?: boolean
+  writeNfo?: boolean
+  autoScrape?: boolean
+}
 export type Movie = {
   id: string
   title: string
@@ -24,6 +106,10 @@ export type Movie = {
   overview?: string
   image?: string
   posterId?: string
+  offline?: boolean
+  volumeLabel?: string
+  lastDriveLetter?: string
+  storageKind?: StorageKind
 }
 export type Season = {
   id: string
@@ -87,13 +173,14 @@ export type RemoteImage = {
   voteCount?: number
 }
 export type Catalog = {
-  views: { id: string; name: string }[]
+  views: LibraryView[]
   items: Movie[]
   resume: Movie[]
   total: number
 }
 export type Browse = {
   library: string
+  subPath?: string
   search: string
   offset: number
   mode?: 'home' | 'library' | 'favorites' | 'history' | 'resume' | 'shelf'
@@ -170,6 +257,12 @@ export type Playback = {
   aspect?: AspectMode
   fit?: FitMode
   rotate?: RotateAngle
+  zoom?: number
+  hflip?: boolean
+  vflip?: boolean
+  audioDevice?: string
+  audioDevices?: { name: string; description: string }[]
+  activeProfiles?: string[]
   eq?: VideoEq
   abLoop?: { a?: number; b?: number }
   sleepTimer?: SleepTimerState
@@ -242,6 +335,9 @@ export type Controls =
   | { action: 'setSleepTimer'; mode: 'off' | 'end-of-file' | 'minutes'; minutes?: number }
   | { action: 'loadSubtitle'; path: string }
   | { action: 'hudLift'; active: boolean }
+  | { action: 'frameStep' | 'frameBackStep' | 'toggleHflip' | 'toggleVflip' }
+  | { action: 'setZoom'; value: number }
+  | { action: 'setAudioDevice'; name: string }
 export type PlayerWindowCommand =
   | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' }
   | { action: 'pin'; pinned: boolean }
@@ -351,6 +447,29 @@ export interface Desktop {
   login(input: Login): Promise<Session>
   select(id: string): Promise<Session>
   remove(id: string): Promise<Session>
+  enterLocal(): Promise<Session>
+  localFolders(): Promise<LocalFolder[]>
+  pickLocalFolder(): Promise<string | null>
+  localFolderAdd(input: LocalFolderAddInput): Promise<{ folder: LocalFolder; scan: LocalScanResult }>
+  localFolderUpdate(input: LocalFolderUpdateInput): Promise<LocalFolder>
+  localFolderRemove(id: string): Promise<void>
+  localFolderScan(id?: string): Promise<LocalScanResult>
+  localDetectVolumes(): Promise<{ onlineFolders: number; offlineFolders: number; remapped: string[] }>
+  localScrapeConfig(): Promise<LocalScrapeConfig>
+  localSaveScrapeConfig(input: LocalScrapeConfigUpdate): Promise<LocalScrapeConfig>
+  localTestTmdb(): Promise<boolean>
+  localScrapeStart(folderId?: string): Promise<LocalScrapeStatus>
+  localScrapeRetryFailed(): Promise<LocalScrapeStatus>
+  localScrapePause(paused: boolean): Promise<LocalScrapeStatus>
+  localScrapeCancel(): Promise<LocalScrapeStatus>
+  localClearImageCache(): Promise<{ freedBytes: number }>
+  localProbeItem(id: string): Promise<MediaInfo | null>
+  openPaths(paths: string[]): Promise<void>
+  openStreamUrl(input: { url: string; userAgent?: string; referer?: string }): Promise<void>
+  exportPreferences(): Promise<string | null>
+  importPreferences(): Promise<Preferences | null>
+  registerFileAssoc(action: 'register' | 'unregister'): Promise<string>
+  pathForFile?(file: File): string
   browse(input: Browse): Promise<Catalog>
   detail(id: string): Promise<MediaDetail>
   episodes(input: { seriesId: string; seasonId: string }): Promise<Movie[]>
@@ -405,7 +524,7 @@ export interface Desktop {
   refreshItem(input: RefreshItemInput): Promise<void>
   subscribe(fn: (p: Playback) => void): () => void
 }
-export type Operations = Omit<Desktop, 'subscribe'>
+export type Operations = Omit<Desktop, 'subscribe' | 'pathForFile'>
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 declare global {
   interface Window {

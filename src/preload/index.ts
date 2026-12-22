@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { Desktop, Operations, Result } from '../shared/types'
 
 function call<K extends keyof Operations>(key: K) {
@@ -21,6 +21,29 @@ const desktop: Desktop = {
   login: call('login'),
   select: call('select'),
   remove: call('remove'),
+  enterLocal: call('enterLocal'),
+  localFolders: call('localFolders'),
+  pickLocalFolder: call('pickLocalFolder'),
+  localFolderAdd: call('localFolderAdd'),
+  localFolderUpdate: call('localFolderUpdate'),
+  localFolderRemove: call('localFolderRemove'),
+  localFolderScan: call('localFolderScan'),
+  localDetectVolumes: call('localDetectVolumes'),
+  localScrapeConfig: call('localScrapeConfig'),
+  localSaveScrapeConfig: call('localSaveScrapeConfig'),
+  localTestTmdb: call('localTestTmdb'),
+  localScrapeStart: call('localScrapeStart'),
+  localScrapeRetryFailed: call('localScrapeRetryFailed'),
+  localScrapePause: call('localScrapePause'),
+  localScrapeCancel: call('localScrapeCancel'),
+  localClearImageCache: call('localClearImageCache'),
+  localProbeItem: call('localProbeItem'),
+  openPaths: call('openPaths'),
+  openStreamUrl: call('openStreamUrl'),
+  exportPreferences: call('exportPreferences'),
+  importPreferences: call('importPreferences'),
+  registerFileAssoc: call('registerFileAssoc'),
+  pathForFile: (file: File) => webUtils.getPathForFile(file),
   browse: call('browse'),
   detail: call('detail'),
   episodes: call('episodes'),

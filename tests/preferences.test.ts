@@ -130,19 +130,20 @@ describe('player preferences', () => {
     expect(defaults.shelfArtwork).toBe('poster')
     expect(defaults.cardRadius).toBe('standard')
     expect(defaults.reduceMotion).toBe(false)
-    expect(defaults.showLocalVideoEntry).toBe(false)
+    expect(defaults.autoFolderPlaylist).toBe(true)
 
     const dir = mkdtempSync(join(tmpdir(), 'adolescence-appearance-'))
     try {
       const path = join(dir, 'preferences.json')
-      writeFileSync(path, JSON.stringify({ hwdec: 'no', size: 42 }))
+      writeFileSync(path, JSON.stringify({ hwdec: 'no', size: 42, showLocalVideoEntry: true }))
       const migrated = new PreferenceStore(path).value
       expect(migrated.hwdec).toBe('no')
       expect(migrated.size).toBe(42)
       expect(migrated.glassClarity).toBe(90)
       expect(migrated.accentColor).toBe('orange')
       expect(migrated.theme).toBe('system')
-      expect(migrated.showLocalVideoEntry).toBe(false)
+      expect(migrated.autoFolderPlaylist).toBe(true)
+      expect('showLocalVideoEntry' in migrated).toBe(false)
 
       const store = new PreferenceStore(path)
       expect(() => store.save({ ...defaults, glassClarity: 105 })).toThrow()
@@ -154,7 +155,7 @@ describe('player preferences', () => {
         cardRadius: 'round',
         homeLayout: 'split',
         shelfArtwork: 'backdrop',
-        showLocalVideoEntry: true,
+        autoFolderPlaylist: false,
       })
       expect(new PreferenceStore(path).value).toEqual(saved)
     } finally {
@@ -220,5 +221,41 @@ describe('skip timing', () => {
       { time: 50, MarkerType: 'CreditsStart' },
     ])
     expect(segments(list, 200, true, defaults)).toEqual([{ kind: 'intro', start: 0, end: 75 }])
+  })
+})
+import { parseExpertArgLines, sanitizePreferencesForExport } from '../src/main/player/expert-args'
+
+describe('Stage 3 preferences, expert args guard & sanitized export', () => {
+  it('maps new video/audio/subtitle options to mpv flags and strips blocked flags', () => {
+    const args = playerOptions({
+      ...defaults,
+      scaleAlg: 'ewa_lanczossharp',
+      deinterlace: 'auto',
+      iccProfileAuto: true,
+      audioPassthrough: true,
+      audioChannels: 'stereo',
+      audioPitchCorrection: false,
+      subAutoMode: 'fuzzy',
+      subCodepage: 'gb18030',
+      expertMpvArgs: ['--correct-pts=yes', '--input-ipc-server=evil', '--wid=123'],
+    })
+    expect(args).toContain('--scale=ewa_lanczossharp')
+    expect(args).toContain('--deinterlace=auto')
+    expect(args).toContain('--icc-profile-auto=yes')
+    expect(args).toContain('--audio-spdif=ac3,eac3,dts,dts-hd,truehd')
+    expect(args).toContain('--audio-channels=stereo')
+    expect(args).toContain('--audio-pitch-correction=no')
+    expect(args).toContain('--sub-codepage=gb18030')
+    expect(args).toContain('--correct-pts=yes')
+    expect(args).not.toContain('--input-ipc-server=evil')
+    expect(args).not.toContain('--wid=123')
+  })
+
+  it('blocks unsafe mpv flags and strips secrets on JSON export', () => {
+    const parsed = parseExpertArgLines('--script=x.lua\n--vo=null\n--config-dir=/tmp\n--correct-pts=yes')
+    expect(parsed.valid).toEqual(['--correct-pts=yes'])
+    expect(parsed.blocked).toHaveLength(3)
+    const clean = sanitizePreferencesForExport({ theme: 'dark', tmdbApiKey: 'secret', token: 'tok', servers: [] })
+    expect(clean).toEqual({ theme: 'dark' })
   })
 })

@@ -22,6 +22,35 @@ export type AccentColor = 'orange' | 'blue' | 'indigo' | 'emerald' | 'rose'
 export type HomeLayoutPref = 'wide' | 'split' | 'compact'
 export type ShelfArtworkPref = 'poster' | 'backdrop'
 export type CardRadiusPref = 'sharp' | 'standard' | 'round'
+export type InstanceMode = 'single' | 'multi'
+export type ScaleAlg = 'bilinear' | 'spline36' | 'mitchell' | 'ewa_lanczossharp'
+export type DeinterlaceMode = 'no' | 'auto' | 'yes'
+export type AudioChannelMode = 'auto' | 'stereo'
+export type SubAutoMode = 'fuzzy' | 'exact' | 'no'
+export type SubCodepage = 'auto' | 'utf-8' | 'gb18030' | 'big5' | 'shift_jis'
+export type AutoProfileRulePref = {
+  id: string
+  name: string
+  enabled: boolean
+  priority: number
+  match: {
+    pathContains?: string[]
+    minHeight?: number
+    maxHeight?: number
+    hdrOnly?: boolean
+    codec?: string[]
+    sourceKind?: ('emby' | 'fixed' | 'removable' | 'cloud-mount')[]
+  }
+  apply: Partial<{
+    hwdec: HwdecMode
+    renderPreset: RenderPreset
+    deband: boolean
+    interpolation: boolean
+    toneMapping: ToneMapping
+    glslShaders: string[]
+    cacheProfile: CacheProfile
+  }>
+}
 
 export type Preferences = {
   // Existing Phase 4 fields (unchanged defaults)
@@ -97,7 +126,13 @@ export type Preferences = {
   shelfArtwork: ShelfArtworkPref
   cardRadius: CardRadiusPref
   reduceMotion: boolean
-  showLocalVideoEntry: boolean
+  autoFolderPlaylist: boolean
+  instanceMode: InstanceMode
+  tmdbBaseUrl: string
+  tmdbImageBaseUrl: string
+  tmdbLanguage: string
+  tmdbReadNfo: boolean
+  tmdbWriteNfo: boolean
   hudStyle: HudStyle
   hudOpacity: number
   hideControlsOnPause: boolean
@@ -107,6 +142,16 @@ export type Preferences = {
   // 5.6 Advanced Rendering & Scene Presets
   glslShaders: string[]
   scenePreset: ScenePreset
+  scaleAlg: ScaleAlg
+  deinterlace: DeinterlaceMode
+  iccProfileAuto: boolean
+  audioPassthrough: boolean
+  audioChannels: AudioChannelMode
+  audioPitchCorrection: boolean
+  subAutoMode: SubAutoMode
+  subCodepage: SubCodepage
+  expertMpvArgs: string[]
+  autoProfiles: AutoProfileRulePref[]
 }
 
 export const defaults: Preferences = {
@@ -177,7 +222,13 @@ export const defaults: Preferences = {
   shelfArtwork: 'poster',
   cardRadius: 'standard',
   reduceMotion: false,
-  showLocalVideoEntry: false,
+  autoFolderPlaylist: true,
+  instanceMode: 'single',
+  tmdbBaseUrl: 'https://api.themoviedb.org/3',
+  tmdbImageBaseUrl: 'https://image.tmdb.org/t/p',
+  tmdbLanguage: 'zh-CN',
+  tmdbReadNfo: true,
+  tmdbWriteNfo: false,
   hudStyle: 'standard',
   hudOpacity: 66,
   hideControlsOnPause: false,
@@ -186,6 +237,41 @@ export const defaults: Preferences = {
 
   glslShaders: [],
   scenePreset: 'default',
+  scaleAlg: 'spline36',
+  deinterlace: 'no',
+  iccProfileAuto: false,
+  audioPassthrough: false,
+  audioChannels: 'auto',
+  audioPitchCorrection: true,
+  subAutoMode: 'fuzzy',
+  subCodepage: 'auto',
+  expertMpvArgs: [],
+  autoProfiles: [
+    {
+      id: 'builtin-anime',
+      name: '动画增强',
+      enabled: false,
+      priority: 10,
+      match: { pathContains: ['Anime', '动画', '番剧'] },
+      apply: { deband: true, renderPreset: 'high-quality' },
+    },
+    {
+      id: 'builtin-4k-hdr',
+      name: '4K HDR 稳流畅',
+      enabled: false,
+      priority: 20,
+      match: { minHeight: 2160, hdrOnly: true },
+      apply: { renderPreset: 'fast', toneMapping: 'spline' },
+    },
+    {
+      id: 'builtin-cloud-safe',
+      name: '网盘防断流',
+      enabled: false,
+      priority: 30,
+      match: { sourceKind: ['cloud-mount'] },
+      apply: { cacheProfile: 'weak-network' },
+    },
+  ],
 }
 
 export const fonts = ['Microsoft YaHei', 'SimHei', 'SimSun', 'Arial', 'sans-serif']

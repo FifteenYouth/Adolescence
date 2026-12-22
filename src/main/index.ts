@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, session, powerSaveBlocker } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, safeStorage, session, powerSaveBlocker } from 'electron'
 import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { ThemeMode } from '../shared/preferences'
-import type { Operations, Result } from '../shared/types'
+import { LOCAL_SERVER_ID, type Operations, type Result, type Session } from '../shared/types'
 import { Accounts } from './storage'
 import {
   bookmarkInput,
@@ -21,12 +21,18 @@ import {
 } from './utils'
 import { EmbyAdmin } from './api/admin'
 import { authenticate, Emby, probe } from './api/emby'
+import { expandDroppedPaths, extractVideoArgsFromArgv } from './local/folder-queue'
+import { LocalLibraryProvider } from './providers/local'
+import { EmbyProvider } from './providers/emby'
+import type { MediaProvider } from './providers/types'
 import { BookmarkStore } from './player/bookmarks'
 import { PlaybackMemoryStore } from './player/memory'
 import { Player, type Diagnostic } from './player/mpv'
 import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
 import { PreferenceStore } from './preferences'
+import { sanitizePreferencesForExport } from './player/expert-args'
+import { spawn } from 'node:child_process'
 import { appId } from '../../package.json'
 
 const root = app.getAppPath()
@@ -63,6 +69,51 @@ async function start() {
   const preferences = new PreferenceStore(join(data, 'preferences.json'))
   const memory = new PlaybackMemoryStore(join(data, 'playback-memory.json'))
   const bookmarks = new BookmarkStore(join(data, 'bookmarks.json'))
+  const packagedMpv = join(root, 'resources/mpv/mpv.exe')
+  const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
+  const envMpv = process.env.MPV_EXEC_PATH
+  const mpvExe = !development
+    ? packagedMpv
+    : envMpv && envMpv.toLowerCase().endsWith('mpv.exe') && existsSync(envMpv)
+      ? envMpv
+      : existsSync(sharedMpv)
+        ? sharedMpv
+        : packagedMpv
+  const localProvider = new LocalLibraryProvider(
+    join(data, 'local-library'),
+    () => preferences.value.autoFolderPlaylist,
+    {
+      getPreferences: () => preferences.value,
+      savePreferences: (patch) => preferences.save({ ...preferences.value, ...patch }),
+      secretPath: join(data, 'tmdb.bin'),
+      cipher: {
+        isAvailable: () => safeStorage.isEncryptionAvailable(),
+        encrypt: (plain) => safeStorage.encryptString(plain),
+        decrypt: (buf) => safeStorage.decryptString(buf),
+      },
+      fetchFn: (url, init) => net.fetch(url, init),
+      mpvExe: () => mpvExe,
+    },
+  )
+  let localActive = false
+  let lastVolumeSync = 0
+  const buildSession = (): Session => {
+    const base = accounts.session()
+    const servers = [
+      ...base.servers,
+      { id: LOCAL_SERVER_ID, name: '本地媒体库', username: '本机', host: 'Local' },
+    ]
+    return {
+      servers,
+      activeServerId: localActive ? LOCAL_SERVER_ID : base.activeServerId,
+    }
+  }
+  const refreshVolumesSoon = (force = false) => {
+    if (!force && Date.now() - lastVolumeSync < 4000) return
+    lastVolumeSync = Date.now()
+    void localProvider.syncVolumes(force).catch(() => {})
+  }
+  refreshVolumesSoon(true)
   const cacheRoot = runId ? data : join(root, '.cache')
   const playerDirs = {
     shaderCacheDir: join(cacheRoot, 'mpv-shaders'),
@@ -123,17 +174,6 @@ async function start() {
     player.control({ action: 'stop' })
     playerWin?.close()
   }
-
-  const packagedMpv = join(root, 'resources/mpv/mpv.exe')
-  const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
-  const envMpv = process.env.MPV_EXEC_PATH
-  const mpvExe = !development
-    ? packagedMpv
-    : envMpv && envMpv.toLowerCase().endsWith('mpv.exe') && existsSync(envMpv)
-      ? envMpv
-      : existsSync(sharedMpv)
-        ? sharedMpv
-        : packagedMpv
 
   let blocker: number | undefined
   const player = new Player(
@@ -208,16 +248,44 @@ async function start() {
     closing = true
     win.hide()
     playerWin?.close()
-    void player.shutdown().finally(() => win.destroy())
+    void player.shutdown().finally(() => {
+      try { localProvider.close() } catch {}
+      win.destroy()
+    })
+  })
+  win.on('focus', () => {
+    if (localActive) refreshVolumesSoon(false)
   })
 
-  const api = () => new Emby(accounts.active, accounts.deviceId)
+  const provider = (): MediaProvider =>
+    localActive ? localProvider : new EmbyProvider(accounts.active, accounts.deviceId)
   const adminApi = () => new EmbyAdmin(accounts.active, accounts.deviceId)
   const assertActiveServer = (serverId: string) => {
-    if (accounts.active.id !== serverId)
+    if (localActive || accounts.active.id !== serverId)
       throw new UserError('当前服务器已切换，请重新打开管理页面。')
   }
   let checking: { id: string; request: Promise<boolean> } | undefined
+  const openLocalPaths = async (rawPaths: string[]) => {
+    const expanded = await expandDroppedPaths(rawPaths, preferences.value.autoFolderPlaylist)
+    if (closing || !expanded[0]) return
+    const request = ++playRequest
+    const entries: QueueEntry[] = expanded.map((path) => ({
+      key: path,
+      label: basename(path),
+      load: async () => ({
+        url: path,
+        title: basename(path),
+        contextKey: `local:${basename(path)}`,
+      }),
+    }))
+    await openEmbeddedPlayer(request, {
+      url: expanded[0],
+      title: basename(expanded[0]),
+      contextKey: `local:${basename(expanded[0])}`,
+      entry: entries[0],
+      lineup: async () => entries,
+    })
+  }
 
   const handlers: Operations = {
     preferences: async () => preferences.value,
@@ -230,6 +298,7 @@ async function start() {
     },
     clearCache: async () => session.defaultSession.clearCache(),
     checkConnection: async () => {
+      if (localActive) return true
       const { id, url, userAgent, referer } = accounts.active
       if (checking?.id === id) return checking.request
       const request = probe({ url, userAgent, referer }, accounts.deviceId, 3500)
@@ -243,38 +312,198 @@ async function start() {
       checking = { id, request }
       return request
     },
-    session: async () => accounts.session(),
+    session: async () => buildSession(),
     probe: (input) => probe(endpoint.parse(input), accounts.deviceId),
     login: async (input) => {
       const server = await authenticate(login.parse(input), accounts.deviceId)
       stop()
-      return accounts.save(server)
+      localActive = false
+      await accounts.save(server)
+      return buildSession()
     },
     select: async (value) => {
-      const previous = accounts.session().activeServerId
-      const next = await accounts.select(id.parse(value), server =>
-        new Emby(server, accounts.deviceId).verifySession())
-      if (next.activeServerId !== previous) stop()
-      return next
+      const target = id.parse(value)
+      const previous = buildSession().activeServerId
+      if (target === LOCAL_SERVER_ID) {
+        if (previous !== LOCAL_SERVER_ID) stop()
+        localActive = true
+        await localProvider.syncVolumes(false).catch(() => {})
+        return buildSession()
+      }
+      await accounts.select(target, (server) =>
+        new Emby(server, accounts.deviceId).verifySession(),
+      )
+      localActive = false
+      if (previous !== target) stop()
+      return buildSession()
     },
     remove: async (value) => {
       const target = id.parse(value)
-      if (target === accounts.session().activeServerId) stop()
-      return accounts.remove(target)
+      if (target === LOCAL_SERVER_ID) throw new UserError('本地媒体库为内置来源，不可移除。')
+      if (!localActive && target === accounts.session().activeServerId) stop()
+      await accounts.remove(target)
+      return buildSession()
     },
-    browse: (input) => api().browse(browse.parse(input)),
-    detail: (value) => api().detail(id.parse(value)),
+    enterLocal: async () => {
+      if (!localActive) stop()
+      localActive = true
+      await localProvider.syncVolumes(false).catch(() => {})
+      return buildSession()
+    },
+    localFolders: async () => localProvider.listFolders(),
+    pickLocalFolder: async () => {
+      const chosen = await dialog.showOpenDialog(win, {
+        properties: ['openDirectory'],
+      })
+      return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
+    },
+    localFolderAdd: async (input) => {
+      const d = z
+        .object({
+          path: z.string().trim().min(1).max(1024).refine((v) => !/[\r\n\0]/.test(v)),
+          displayName: z.string().trim().min(1).max(120).optional(),
+          contentKind: z.enum(['Movie', 'Series', 'Mixed']).optional(),
+          storageKind: z.enum(['fixed', 'removable', 'cloud-mount']).optional(),
+        })
+        .parse(input)
+      return localProvider.addFolder(d)
+    },
+    localFolderUpdate: async (input) => {
+      const d = z
+        .object({
+          id,
+          displayName: z.string().trim().min(1).max(120).optional(),
+          contentKind: z.enum(['Movie', 'Series', 'Mixed']).optional(),
+          storageKind: z.enum(['fixed', 'removable', 'cloud-mount']).optional(),
+          readNfo: z.boolean().optional(),
+          writeNfo: z.boolean().optional(),
+          autoScrape: z.boolean().optional(),
+        })
+        .parse(input)
+      return localProvider.updateFolder(d)
+    },
+    localFolderRemove: async (value) => {
+      localProvider.removeFolder(id.parse(value))
+    },
+    localFolderScan: async (value) => {
+      const target = value === undefined ? undefined : id.parse(value)
+      return localProvider.scan(target)
+    },
+    localDetectVolumes: async () => {
+      const res = await localProvider.syncVolumes(true)
+      return {
+        onlineFolders: res.onlineFolders,
+        offlineFolders: res.offlineFolders,
+        remapped: res.remapped.map((r) => `${r.label} (${r.from} → ${r.to})`),
+      }
+    },
+    localScrapeConfig: async () => localProvider.scrapeConfig(),
+    localSaveScrapeConfig: async (input) => {
+      const d = z
+        .object({
+          apiKey: z.string().max(256).optional(),
+          clearKey: z.boolean().optional(),
+          baseUrl: z.string().trim().max(512).optional(),
+          imageBaseUrl: z.string().trim().max(512).optional(),
+          language: z.string().trim().min(2).max(16).optional(),
+          readNfo: z.boolean().optional(),
+          writeNfo: z.boolean().optional(),
+        })
+        .parse(input)
+      return localProvider.saveScrapeConfig(d)
+    },
+    localTestTmdb: async () => localProvider.testTmdb(),
+    localScrapeStart: async (folderId) => localProvider.startScrape(folderId === undefined ? undefined : id.parse(folderId)),
+    localScrapeRetryFailed: async () => localProvider.retryFailedScrape(),
+    localScrapePause: async (paused) => localProvider.pauseScrape(z.boolean().parse(paused)),
+    localScrapeCancel: async () => localProvider.cancelScrape(),
+    localClearImageCache: async () => localProvider.clearImageCache(),
+    localProbeItem: async (itemId) => localProvider.probeItem(id.parse(itemId)),
+    openPaths: async (paths) => {
+      const list = z
+        .array(z.string().trim().min(1).max(1024).refine((v) => !/[\r\n\0]/.test(v)))
+        .min(1)
+        .max(500)
+        .parse(paths)
+      await openLocalPaths(list)
+    },
+    openStreamUrl: async (input) => {
+      const d = z
+        .object({
+          url: z.string().trim().url().max(4096).refine((u) => /^https?:\/\//i.test(u), '仅支持 HTTP / HTTPS / HLS 直链'),
+          userAgent: z.string().trim().max(512).optional(),
+          referer: z.string().trim().max(2048).optional(),
+        })
+        .parse(input)
+      if (closing) return
+      const request = ++playRequest
+      const title = (() => { try { return decodeURIComponent(new URL(d.url).pathname.split('/').pop() || d.url) } catch { return d.url } })()
+      const headers: string[] = []
+      if (d.userAgent) headers.push(`User-Agent: ${d.userAgent}`)
+      if (d.referer) headers.push(`Referer: ${d.referer}`)
+      await openEmbeddedPlayer(request, {
+        url: d.url,
+        title,
+        contextKey: `stream:${title}`,
+        isCloudMount: true,
+        ...(headers.length > 0 ? { headers } : {}),
+      })
+    },
+    exportPreferences: async () => {
+      const chosen = await dialog.showSaveDialog(win, {
+        defaultPath: 'adolescence-preferences.json',
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (chosen.canceled || !chosen.filePath) return null
+      const safe = sanitizePreferencesForExport(preferences.value as unknown as Record<string, unknown>)
+      writeFileSync(chosen.filePath, JSON.stringify(safe, null, 2), 'utf8')
+      return chosen.filePath
+    },
+    importPreferences: async () => {
+      const chosen = await dialog.showOpenDialog(win, {
+        properties: ['openFile'],
+        filters: [{ name: 'JSON', extensions: ['json'] }],
+      })
+      if (chosen.canceled || !chosen.filePaths[0]) return null
+      const fs = await import('node:fs')
+      const raw = JSON.parse(fs.readFileSync(chosen.filePaths[0], 'utf8')) as Record<string, unknown>
+      const cleaned = sanitizePreferencesForExport(raw)
+      const saved = preferences.save({ ...preferences.value, ...cleaned })
+      syncTheme(saved.theme)
+      player.configure(saved)
+      playerWin?.configure(saved)
+      return saved
+    },
+    registerFileAssoc: async (action) => {
+      const act = z.enum(['register', 'unregister']).parse(action)
+      if (process.platform !== 'win32') throw new UserError('仅支持 Windows 文件关联。')
+      const script = join(root, 'scripts/file-assoc.ps1')
+      if (!existsSync(script)) throw new UserError('缺少 scripts/file-assoc.ps1 脚本。')
+      return new Promise<string>((resolve, reject) => {
+        const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', act, '-ExePath', process.execPath], { windowsHide: true })
+        let out = ''
+        let err = ''
+        child.stdout?.on('data', (c) => { out += String(c) })
+        child.stderr?.on('data', (c) => { err += String(c) })
+        child.once('close', (code) => {
+          if (code === 0) resolve(out.trim() || (act === 'register' ? '已完成 HKCU 文件关联注册。' : '已清理 HKCU 文件关联。'))
+          else reject(new UserError(err.trim() || '文件关联操作失败。'))
+        })
+      })
+    },
+    browse: (input) => provider().browse(browse.parse(input)),
+    detail: (value) => provider().detail(id.parse(value)),
     episodes: (input) => {
       const data = episodesInput.parse(input)
-      return api().episodes(data.seriesId, data.seasonId)
+      return provider().episodes(data.seriesId, data.seasonId)
     },
     setPlayed: (input) => {
       const data = setPlayedInput.parse(input)
-      return api().setPlayed(data.id, data.played)
+      return provider().setPlayed(data.id, data.played)
     },
     setFavorite: async (input) => {
       const data = z.object({ id, favorite: z.boolean() }).parse(input)
-      return api().setFavorite(data.id, data.favorite)
+      return provider().setFavorite(data.id, data.favorite)
     },
     updateMetadata: async (input) => {
       const data = z
@@ -286,13 +515,13 @@ async function start() {
           productionYear: z.number().int().min(1870).max(2200).optional(),
         })
         .parse(input)
-      await api().updateMetadata(data)
+      await provider().updateMetadata(data)
     },
     identify: (input) => {
       const data = z
         .object({ id, type: z.enum(['Movie', 'Series']), name: z.string().trim().min(1).max(200), year: z.number().int().min(1870).max(2200).optional() })
         .parse(input)
-      return api().identify(data.id, data.type, data.name, data.year)
+      return provider().searchIdentify({ itemId: data.id, type: data.type, name: data.name, year: data.year })
     },
     applyIdentification: async (input) => {
       const data = z
@@ -306,12 +535,12 @@ async function start() {
           }),
         })
         .parse(input)
-      await api().applyIdentification(data.id, data.result)
+      await provider().applyIdentify(data.id, data.result)
     },
-    removeIdentification: async (input) => api().removeIdentification(id.parse(input)),
+    removeIdentification: async (input) => provider().removeIdentify(id.parse(input)),
     searchImages: async (input) => {
       const data = z.object({ id, type: z.enum(['Primary', 'Backdrop']) }).parse(input)
-      return api().searchImages(data.id, data.type)
+      return provider().remoteImages(data.id, data.type)
     },
     applyRemoteImage: async (input) => {
       const data = z.object({
@@ -328,7 +557,7 @@ async function start() {
           voteCount: z.number().optional(),
         }),
       }).parse(input)
-      await api().applyRemoteImage(data.id, data.type, data.image)
+      await provider().applyRemoteImage(data.id, data.type, data.image)
     },
     selectImage: async (input) => {
       const data = z.object({ id, type: z.enum(['Primary', 'Backdrop']) }).parse(input)
@@ -345,7 +574,7 @@ async function start() {
         : path.toLowerCase().endsWith('.webp')
           ? 'image/webp'
           : 'image/jpeg'
-      await api().uploadImage(data.id, data.type, bytes, mime)
+      await provider().uploadLocalImage(data.id, data.type, bytes, mime)
       return true
     },
     image: async (input) => {
@@ -357,8 +586,9 @@ async function start() {
           size: z.enum(['hero', 'card', 'portrait']).optional(),
         })
         .parse(input)
-      if (accounts.active.id !== data.server) return ''
-      return api().image(data.id, data.type, data.size)
+      const activeId = localActive ? LOCAL_SERVER_ID : accounts.active.id
+      if (activeId !== data.server) return ''
+      return provider().image(data.id, data.type, data.size)
     },
     bookmarks: async (itemKey) => bookmarks.list(bookmarkKey.parse(itemKey)),
     addBookmark: async (input) => bookmarks.add(bookmarkInput.parse(input)),
@@ -389,7 +619,7 @@ async function start() {
     },
     enqueue: async (input) => {
       const request = playRequest
-      const entry = await api().queueEntry(id.parse(input))
+      const entry = await provider().queueEntry(id.parse(input))
       if (request !== playRequest || closing) throw new UserError('播放队列已关闭。')
       player.append(entry)
     },
@@ -398,8 +628,8 @@ async function start() {
       const targetId = typeof parsed === 'string' ? parsed : parsed.id
       const request = ++playRequest
       const cancelled = () => closing || request !== playRequest
-      const source = await api()
-        .prepare(targetId, {
+      const source = await provider()
+        .play(targetId, {
           ...(typeof parsed === 'string' ? {} : parsed),
           cancelled,
         })
@@ -409,7 +639,9 @@ async function start() {
           throw error
         })
       if (!source) return
-      const contextKey = `${accounts.active.id}:${accounts.active.userId}:${source.itemId || targetId}`
+      const contextKey = localActive
+        ? `local:${source.itemId || targetId}`
+        : `${accounts.active.id}:${accounts.active.userId}:${source.itemId || targetId}`
       await openEmbeddedPlayer(request, { ...source, contextKey })
     },
     local: async () => {
@@ -418,29 +650,11 @@ async function start() {
         filters: [
           {
             name: '视频',
-            extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv'],
+            extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg', 'rmvb', 'ogv'],
           },
         ],
       })
-      if (!closing && filePaths[0]) {
-        const request = ++playRequest
-        const entries: QueueEntry[] = filePaths.map((path) => ({
-          key: path,
-          label: basename(path),
-          load: async () => ({
-            url: path,
-            title: basename(path),
-            contextKey: `local:${basename(path)}`,
-          }),
-        }))
-        await openEmbeddedPlayer(request, {
-          url: filePaths[0],
-          title: basename(filePaths[0]),
-          contextKey: `local:${basename(filePaths[0])}`,
-          entry: entries[0],
-          lineup: async () => entries,
-        })
-      }
+      if (!closing && filePaths[0]) await openLocalPaths(filePaths)
     },
     control: async (input) => {
       const value = control.parse(input)
@@ -457,7 +671,10 @@ async function start() {
       if (action === 'minimize') win.minimize()
       if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize()
     },
-    adminStatus: () => adminApi().status(),
+    adminStatus: async () =>
+      localActive
+        ? { serverId: LOCAL_SERVER_ID, serverName: '本地媒体库', username: '本机', isAdmin: false }
+        : adminApi().status(),
     adminOverview: () => adminApi().overview(),
     adminTasks: () => adminApi().tasks(),
     adminRefreshLibrary: async (serverId) => {
@@ -549,6 +766,7 @@ async function start() {
         })
         .parse(input)
       if (d.serverId) assertActiveServer(d.serverId)
+      if (localActive) return localProvider.refreshItem(d)
       return adminApi().refreshItem(d)
     },
   }
@@ -590,15 +808,29 @@ async function start() {
   if (development && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))
     await win.loadURL(devURL)
   else await win.loadFile(join(__dirname, '../renderer/index.html'))
+  const cliVideos = extractVideoArgsFromArgv(process.argv)
+  if (cliVideos.length > 0 && !runId) {
+    void openLocalPaths(cliVideos)
+  }
+  app.on('second-instance', (_event, argv) => {
+    const incoming = extractVideoArgsFromArgv(argv)
+    if (incoming.length > 0 && preferences.value.instanceMode === 'single') {
+      void openLocalPaths(incoming)
+      return
+    }
+    if (!win.isDestroyed()) {
+      win.restore()
+      win.focus()
+    }
+  })
 }
 app.on('window-all-closed', () => app.quit())
-if (!app.requestSingleInstanceLock()) app.quit()
+const hasSingleLock = app.requestSingleInstanceLock()
+if (!hasSingleLock && (!process.argv.some((a) => !a.startsWith('-')) || !development)) {
+  // Allow secondary instance only when explicitly running multi-instance mode.
+  app.quit()
+}
 else {
-  app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
-    win?.restore()
-    win?.focus()
-  })
   void start().catch(() => {
     dialog.showErrorBox('Adolescence', '启动失败，请检查本地数据目录、系统凭据加密及前端构建。')
     app.exit(1)

@@ -22,6 +22,7 @@ export type MediaSource = {
   chapters?: Chapter[]
   thumbnails?: (signal: AbortSignal) => Promise<Buffer | undefined>
   episode?: boolean
+  isCloudMount?: boolean
   itemId?: string
   title: string
   subTitle?: string

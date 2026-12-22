@@ -22,6 +22,7 @@ import {
   type Preferences,
 } from '../shared/preferences'
 import { UserError } from './utils'
+import { parseExpertArgLines } from './player/expert-args'
 
 export type PlayerDirs = { shaderCacheDir?: string; diskCacheDir?: string; screenshotDir?: string }
 
@@ -107,17 +108,68 @@ const schema = z.strictObject({
   shelfArtwork: z.enum(['poster', 'backdrop']),
   cardRadius: z.enum(['sharp', 'standard', 'round']),
   reduceMotion: z.boolean(),
-  showLocalVideoEntry: z.boolean(),
+  autoFolderPlaylist: z.boolean(),
+  instanceMode: z.enum(['single', 'multi']),
+  tmdbBaseUrl: z.string().trim().max(512).refine((v) => v === '' || /^https?:\/\//i.test(v)),
+  tmdbImageBaseUrl: z.string().trim().max(512).refine((v) => v === '' || /^https?:\/\//i.test(v)),
+  tmdbLanguage: z.string().trim().min(2).max(16),
+  tmdbReadNfo: z.boolean(),
+  tmdbWriteNfo: z.boolean(),
 
   glslShaders: z.array(shaderPath).max(8),
   scenePreset: z.enum(['default', 'cinema', 'anime', 'night']),
+  scaleAlg: z.enum(['bilinear', 'spline36', 'mitchell', 'ewa_lanczossharp']),
+  deinterlace: z.enum(['no', 'auto', 'yes']),
+  iccProfileAuto: z.boolean(),
+  audioPassthrough: z.boolean(),
+  audioChannels: z.enum(['auto', 'stereo']),
+  audioPitchCorrection: z.boolean(),
+  subAutoMode: z.enum(['fuzzy', 'exact', 'no']),
+  subCodepage: z.enum(['auto', 'utf-8', 'gb18030', 'big5', 'shift_jis']),
+  expertMpvArgs: z
+    .array(z.string().trim().min(2).max(256))
+    .max(24)
+    .refine((list) => list.every((line) => {
+      const res = parseExpertArgLines(line)
+      return res.blocked.length === 0 && res.valid.length === 1
+    }), { message: '包含被禁止的 mpv 专家参数' }),
+  autoProfiles: z.array(
+    z.object({
+      id: z.string().min(1).max(80),
+      name: z.string().min(1).max(80),
+      enabled: z.boolean(),
+      priority: z.number().int().min(0).max(1000),
+      match: z.object({
+        pathContains: z.array(z.string().min(1).max(120)).max(20).optional(),
+        minHeight: z.number().int().min(144).max(8640).optional(),
+        maxHeight: z.number().int().min(144).max(8640).optional(),
+        hdrOnly: z.boolean().optional(),
+        codec: z.array(z.string().min(1).max(32)).max(12).optional(),
+        sourceKind: z.array(z.enum(['emby', 'fixed', 'removable', 'cloud-mount'])).max(4).optional(),
+      }),
+      apply: z.object({
+        hwdec: z.enum(['auto-safe', 'd3d11va', 'd3d11va-copy', 'no']).optional(),
+        renderPreset: z.enum(['fast', 'balanced', 'high-quality']).optional(),
+        deband: z.boolean().optional(),
+        interpolation: z.boolean().optional(),
+        toneMapping: z.enum(['auto', 'bt.2446a', 'spline', 'st2094-40', 'hable']).optional(),
+        glslShaders: z.array(shaderPath).max(8).optional(),
+        cacheProfile: z.enum(['balanced', 'fast-start', 'high-bitrate', 'weak-network', 'custom']).optional(),
+      }),
+    }),
+  ).max(32),
 })
+
+const legacyKeys = ['showLocalVideoEntry'] as const
 
 export class PreferenceStore {
   value: Preferences = { ...defaults }
   constructor(private path: string) {
     try {
-      this.value = schema.parse({ ...defaults, ...JSON.parse(readFileSync(path, 'utf8')) })
+      const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+      const cleaned: Record<string, unknown> = { ...raw }
+      for (const k of legacyKeys) delete cleaned[k]
+      this.value = schema.parse({ ...defaults, ...cleaned })
     } catch {
       /* First launch or an unreadable preferences file. Never touch accounts here. */
     }
@@ -192,12 +244,22 @@ export function playerOptions(p: Preferences, dirs?: PlayerDirs) {
   if (p.renderPreset === 'fast') {
     options.profile = 'fast'
   } else if (p.renderPreset === 'high-quality') {
-    options.scale = 'spline36'
-    options.cscale = 'spline36'
+    options.scale = p.scaleAlg
+    options.cscale = p.scaleAlg
     options.dscale = 'mitchell'
     options['scale-antiring'] = 0.6
     options['dither-depth'] = 'auto'
+  } else if (p.scaleAlg !== 'spline36') {
+    options.scale = p.scaleAlg
   }
+  if (p.deinterlace !== 'no') options.deinterlace = p.deinterlace
+  if (p.iccProfileAuto) options['icc-profile-auto'] = 'yes'
+  if (p.audioPassthrough) options['audio-spdif'] = 'ac3,eac3,dts,dts-hd,truehd'
+  if (p.audioChannels === 'stereo') options['audio-channels'] = 'stereo'
+  if (!p.audioPitchCorrection) options['audio-pitch-correction'] = 'no'
+  options['sub-auto'] = p.subAutoMode
+  options['sub-codepage'] = p.subCodepage
+  if (p.subAutoMode !== 'no') options['sub-file-paths'] = 'sub;subs;subtitles;Sub;Subs'
   if (p.deband || p.renderPreset === 'high-quality') options.deband = 'yes'
 
   if (p.videoSync === 'display-resample') {
@@ -232,5 +294,10 @@ export function playerOptions(p: Preferences, dirs?: PlayerDirs) {
     options['screenshot-format'] = 'png'
   }
 
-  return Object.entries(options).map(([name, value]) => '--' + name + '=' + value)
+  const baseArgs = Object.entries(options).map(([name, value]) => '--' + name + '=' + value)
+  const safeExtra = (p.expertMpvArgs ?? []).filter((line) => {
+    const res = parseExpertArgLines(line)
+    return res.blocked.length === 0 && res.valid.length === 1
+  })
+  return [...baseArgs, ...safeExtra]
 }

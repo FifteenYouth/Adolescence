@@ -1656,3 +1656,35 @@
   .library aside button { min-height: 32px; padding-block: 6px; }
   .library .accounts { margin-top: 5px; padding-top: 6px; }
 }
+.side-group-head { display: flex; align-items: center; justify-content: space-between; margin: 16px 10px 6px; }
+.side-group-head > small { margin: 0; font-size: 11px; opacity: .65; }
+.library aside .side-add-folder { min-height: 22px; height: 22px; width: 22px; padding: 0; justify-content: center; border-radius: 6px; opacity: .72; }
+.library aside .side-add-folder:hover { opacity: 1; background: rgba(128, 128, 128, .14); }
+.library aside .folder-nav-item { align-items: flex-start; padding-block: 7px; }
+.library aside .folder-nav-item > svg { margin-top: 2px; flex-shrink: 0; }
+.folder-nav-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 2px; text-align: left; }
+.folder-nav-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.folder-subpath { font-size: 11px; opacity: .58; font-weight: 400; line-height: 1.25; }
+.folder-offline-dot { flex-shrink: 0; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 999px; background: rgba(128, 128, 128, .22); color: inherit; opacity: .82; }
+.folder-nav-item.is-offline { opacity: .68; }
+.folder-nav-branch { display: flex; flex-direction: column; }
+.folder-nav-row { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.folder-nav-row > .folder-nav-item, .folder-nav-row > .folder-nav-sub { flex: 1; min-width: 0; }
+.library aside .folder-nav-caret { flex: 0 0 22px; width: 22px; min-height: 24px; height: 24px; padding: 0; justify-content: center; border-radius: 6px; opacity: .55; }
+.library aside .folder-nav-caret:hover { opacity: 1; background: rgba(128, 128, 128, .12); }
+.library aside .folder-nav-sub { min-height: 30px; padding-block: 5px; padding-right: 8px; gap: 7px; font-size: 13px; font-weight: 500; opacity: .88; }
+.library aside .folder-nav-sub > svg { flex-shrink: 0; opacity: .72; }
+.library aside .folder-nav-sub.chosen { opacity: 1; }
+.folder-nav-count { margin-left: auto; font-size: 11px; font-weight: 500; opacity: .5; font-variant-numeric: tabular-nums; }
+.folder-nav-children { display: flex; flex-direction: column; gap: 1px; margin-bottom: 4px; }
+.folder-bar { display: flex; flex-direction: column; gap: 8px; padding: 0 28px 10px; }
+.folder-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 12px; opacity: .78; }
+.folder-crumbs button { border: 0; background: transparent; padding: 2px 6px; border-radius: 6px; color: inherit; cursor: pointer; }
+.folder-crumbs button:hover:not(:disabled) { background: rgba(128, 128, 128, .12); }
+.folder-crumbs button:disabled { opacity: 1; font-weight: 600; cursor: default; }
+.folder-crumb-seg { display: inline-flex; align-items: center; gap: 4px; }
+.folder-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(128, 128, 128, .2); background: rgba(128, 128, 128, .06); color: inherit; font-size: 13px; font-weight: 500; cursor: pointer; transition: background .15s, border-color .15s; }
+.folder-chip:hover { background: rgba(128, 128, 128, .14); border-color: rgba(128, 128, 128, .32); }
+.folder-chip small { font-size: 11px; opacity: .55; font-variant-numeric: tabular-nums; }
+.badge-offline { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(24, 24, 28, .72); backdrop-filter: blur(8px); }

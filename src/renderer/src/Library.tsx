@@ -5,6 +5,7 @@ import {
   ChevronRight,
   ChevronDown,
   Film,
+  Folder,
   FolderOpen,
   Heart,
   History,
@@ -24,7 +25,7 @@ import {
   Tv,
   X,
 } from 'lucide-react'
-import type { Movie, Session } from '../../shared/types'
+import { LOCAL_SERVER_ID, type LibraryView, type Movie, type Session } from '../../shared/types'
 import type { Preferences, ShelfArtworkPref } from '../../shared/preferences'
 import { ChoiceMenu } from './ChoiceMenu'
 import { DetailView } from './DetailView'
@@ -140,19 +141,20 @@ export function Library({
   playing,
 }: {
   session: Session
-  openSettings: () => void
+  openSettings: (tab?: 'appearance' | 'folders') => void
   change: (s: Session) => void
   add: () => void
   brand: ReactNode
   playing: boolean
 }) {
   const active = session.activeServerId!
+  const isLocal = active === LOCAL_SERVER_ID
   const qc = useQueryClient()
   const [layout, setLayout] = useState<Layout>(saved)
   const [poster, setPoster] = useState(() => localStorage.getItem('home-artwork') !== 'backdrop')
-  const [showLocalVideoEntry, setShowLocalVideoEntry] = useState(false)
   const [art, tint] = useState('')
   const [collapsed, collapse] = useState(false)
+  const [collapsedDirs, setCollapsedDirs] = useState<Set<string>>(() => new Set())
   const [routes, history] = useState<Route[]>([home])
   const [index, go] = useState(0)
   const [selected, select] = useState('')
@@ -167,12 +169,6 @@ export function Library({
   }, [added])
   useEffect(() => {
     let active = true
-    void desktop
-      .preferences()
-      .then((prefs) => {
-        if (active) setShowLocalVideoEntry(!!prefs.showLocalVideoEntry)
-      })
-      .catch(() => {})
     function onAppearance(e: Event) {
       const detail = (e as CustomEvent<Partial<Preferences>>).detail
       if (!detail) return
@@ -185,9 +181,6 @@ export function Library({
       }
       if (detail.shelfArtwork === 'poster' || detail.shelfArtwork === 'backdrop') {
         setPoster(detail.shelfArtwork === 'poster')
-      }
-      if (typeof detail.showLocalVideoEntry === 'boolean') {
-        setShowLocalVideoEntry(detail.showLocalVideoEntry)
       }
     }
     window.addEventListener('adolescence-appearance', onAppearance)
@@ -209,6 +202,7 @@ export function Library({
   })
   const adminQuery = useQuery({
     queryKey: ['admin-status', active],
+    enabled: !isLocal,
     staleTime: 60000,
     queryFn: () => desktop.adminStatus(),
   })
@@ -313,6 +307,7 @@ export function Library({
       className={
         (route.mode === 'resume' ? 'history' : route.mode) === link.mode &&
         route.library === link.library &&
+        !(route.mode === 'library' && route.subPath) &&
         !route.search
           ? 'chosen'
           : ''
@@ -323,6 +318,88 @@ export function Library({
       <span className="truncate">{link.label}</span>
     </button>
   )
+  const toggleDir = (key: string) =>
+    setCollapsedDirs((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const renderLocalTree = (view: LibraryView, depth = 0): ReactNode => {
+    const key = view.subPath ? `${view.id}:${view.subPath}` : view.id
+    const hasChildren = !!view.children?.length
+    const isOpen = hasChildren && !collapsedDirs.has(key)
+    const chosen =
+      route.mode === 'library' &&
+      route.library === view.id &&
+      (route.subPath ?? '') === (view.subPath ?? '') &&
+      !route.search
+    const row = depth === 0 ? (
+      <div className="folder-nav-row">
+        <button
+          className={'folder-nav-item' + (chosen ? ' chosen' : '') + (view.offline ? ' is-offline' : '')}
+          onClick={() => visit({ ...collection, label: view.name, library: view.id, subPath: undefined })}
+        >
+          <FolderOpen />
+          <span className="folder-nav-text">
+            <span className="folder-nav-title">
+              <span className="truncate">{view.name}</span>
+              {view.offline && <span className="folder-offline-dot">未接入</span>}
+            </span>
+            {view.subtitle && <small className="folder-subpath truncate">{view.subtitle}</small>}
+          </span>
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            className="folder-nav-caret"
+            aria-label={isOpen ? `收起 ${view.name}` : `展开 ${view.name}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleDir(key)
+            }}
+          >
+            {isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+        )}
+      </div>
+    ) : (
+      <div className="folder-nav-row">
+        <button
+          className={'folder-nav-sub' + (chosen ? ' chosen' : '') + (view.offline ? ' is-offline' : '')}
+          style={{ paddingLeft: 10 + depth * 12 }}
+          onClick={() => visit({ ...collection, label: view.name, library: view.id, subPath: view.subPath })}
+        >
+          {isOpen ? <FolderOpen size={14} /> : <Folder size={14} />}
+          <span className="truncate">{view.name}</span>
+          {view.itemCount !== undefined && <small className="folder-nav-count">{view.itemCount}</small>}
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            className="folder-nav-caret"
+            aria-label={isOpen ? `收起 ${view.name}` : `展开 ${view.name}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              toggleDir(key)
+            }}
+          >
+            {isOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          </button>
+        )}
+      </div>
+    )
+    return (
+      <div key={key} className="folder-nav-branch">
+        {row}
+        {isOpen && (
+          <div className="folder-nav-children">
+            {view.children!.map((child) => renderLocalTree(child, depth + 1))}
+          </div>
+        )}
+      </div>
+    )
+  }
   const back = () => {
     select('')
     warn('')
@@ -343,21 +420,36 @@ export function Library({
         <aside className="glass flex flex-col">
           {brand}
           {links.map(nav)}
-          <small>媒体库</small>
-          <div className="views flex-1 overflow-auto">
-            {nav([collection, LibraryBig])}
-            {homeQuery.data?.views.map((view) =>
-              nav([
-                { ...collection, label: view.name, library: view.id },
-                /剧|电视|series|shows/i.test(view.name)
-                  ? Tv
-                  : /电影|movie/i.test(view.name)
-                    ? Film
-                    : LayoutGrid,
-              ]),
+          <div className="side-group-head">
+            <small>{isLocal ? '文件夹' : '媒体库'}</small>
+            {isLocal && (
+              <button
+                type="button"
+                className="side-add-folder"
+                aria-label="添加文件夹"
+                title="管理本地文件夹"
+                onClick={() => openSettings('folders')}
+              >
+                <Plus size={13} />
+              </button>
             )}
           </div>
-          {adminQuery.data?.isAdmin && (
+          <div className="views flex-1 overflow-auto">
+            {nav([{ ...collection, label: isLocal ? '全部影片' : '全部片库' }, LibraryBig])}
+            {isLocal
+              ? homeQuery.data?.views.map((view) => renderLocalTree(view, 0))
+              : homeQuery.data?.views.map((view) =>
+                  nav([
+                    { ...collection, label: view.name, library: view.id },
+                    /剧|电视|series|shows/i.test(view.name)
+                      ? Tv
+                      : /电影|movie/i.test(view.name)
+                        ? Film
+                        : LayoutGrid,
+                  ]),
+                )}
+          </div>
+          {!isLocal && adminQuery.data?.isAdmin && (
             <button
               className={route.mode === 'admin' ? 'chosen' : ''}
               onClick={() => visit({ label: '媒体库管理', mode: 'admin', library: '', search: '' })}
@@ -372,12 +464,6 @@ export function Library({
               回到播放器
             </button>
           )}
-          {showLocalVideoEntry && (
-            <button onClick={() => perform(() => desktop.local())}>
-              <FolderOpen />
-              打开本地视频
-            </button>
-          )}
           <button onClick={add}>
             <Plus />
             添加服务器
@@ -388,7 +474,7 @@ export function Library({
               className="side-settings-btn"
               aria-label="设置"
               title="设置 (Ctrl+,)"
-              onClick={openSettings}
+              onClick={() => openSettings('appearance')}
             >
               <Settings />
             </button>
@@ -407,6 +493,7 @@ export function Library({
               }))}
               disabled={pending}
               renderAction={(id, close) => {
+                if (id === LOCAL_SERVER_ID) return null
                 const target = session.servers.find(s => s.id === id)!
                 return (
                   <button type="button" role="menuitem" tabIndex={-1} className="remove-account"
@@ -511,7 +598,7 @@ export function Library({
               )}
               {isHome && <LayoutMenu layout={layout} change={setLayout} />}
               {collapsed && (
-                <button aria-label="设置" title="设置 (Ctrl+,)" onClick={openSettings}>
+                <button aria-label="设置" title="设置 (Ctrl+,)" onClick={() => openSettings('appearance')}>
                   <Settings />
                 </button>
               )}

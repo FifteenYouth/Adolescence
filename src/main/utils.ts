@@ -22,6 +22,7 @@ export const login = endpoint.extend({
 })
 export const browse = z.object({
   library: z.union([z.literal(''), id]),
+  subPath: z.string().max(512).optional(),
   search: z.string().trim().max(128),
   offset: z.int().min(0),
   mode: z.enum(['home', 'library', 'favorites', 'history', 'resume', 'shelf']).optional(),
@@ -117,6 +118,9 @@ export const control = z.union([
   }),
   z.object({ action: z.literal('loadSubtitle'), path: subtitlePath }),
   z.object({ action: z.literal('hudLift'), active: z.boolean() }),
+  z.object({ action: z.enum(['frameStep', 'frameBackStep', 'toggleHflip', 'toggleVflip']) }),
+  z.object({ action: z.literal('setZoom'), value: z.number().finite().min(-1).max(2) }),
+  z.object({ action: z.literal('setAudioDevice'), name: z.string().trim().min(1).max(256) }),
 ])
 export const playerWindowCommand = z.union([
   z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake']) }),

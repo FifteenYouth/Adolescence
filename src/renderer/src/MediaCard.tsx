@@ -84,6 +84,11 @@ export function Card({ item, actions, poster = false }: { item: Movie; actions: 
         >
           <span className="frame">
             {data ? <img loading="lazy" decoding="async" src={data} alt="" /> : <Film size={28} />}
+            {item.offline && (
+              <span className="badge-offline" aria-label="未接入">
+                未接入
+              </span>
+            )}
             {item.played && (
               <span className="badge-watched" aria-label="已看过">
                 <Check size={12} strokeWidth={2.8} />

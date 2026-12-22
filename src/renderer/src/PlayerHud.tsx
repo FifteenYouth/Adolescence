@@ -229,6 +229,12 @@ export function PlayerHud() {
         void desktop.playerWindow({ action: 'fullscreen' })
       } else if (e.key === 'i' || e.key === 'I') {
         setShowStats((v) => !v)
+      } else if (e.key === '.') {
+        e.preventDefault()
+        void desktop.control({ action: 'frameStep' })
+      } else if (e.key === ',') {
+        e.preventDefault()
+        void desktop.control({ action: 'frameBackStep' })
       } else if (e.key === 'Escape') {
         if (contextMenu) setContextMenu(null)
         else if (menu) setMenu(null)

@@ -17,10 +17,11 @@ import {
   Server,
   Settings2,
 } from 'lucide-react'
-import { idle, type Playback, type Session, type Login } from '../../shared/types'
+import { LOCAL_SERVER_ID, idle, type Playback, type Session, type Login } from '../../shared/types'
 import { defaults, type Preferences } from '../../shared/preferences'
 import { Library } from './Library'
 import { Settings } from './Settings'
+import { OpenUrlDialog } from './OpenUrlDialog'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerHud } from './PlayerHud'
 import { applyAppearance, bindThemeSync } from './theme'
@@ -67,8 +68,9 @@ function WindowBar() {
   )
 }
 function Connect({ session, change, back }: { session: Session; change: (s: Session) => void; back?: () => void }) {
-  const [newLogin, setNewLogin] = useState(!session.servers.length)
-  const choosing = !newLogin && session.servers.length > 0
+  const embyServers = session.servers.filter((s) => s.id !== LOCAL_SERVER_ID)
+  const [newLogin, setNewLogin] = useState(!embyServers.length)
+  const choosing = !newLogin && embyServers.length > 0
   function switchMode(newLogin: boolean) {
     setNewLogin(newLogin)
     show({ success: false, text: '' })
@@ -100,7 +102,7 @@ function Connect({ session, change, back }: { session: Session; change: (s: Sess
         const { url, userAgent, referer } = form
         const name = await desktop.probe({ url, userAgent, referer })
         show({ success: true, text: '已连接到 ' + name })
-      } else if (action === 'local') await desktop.local()
+      } else if (action === 'local') change(await desktop.enterLocal())
       else change(await desktop.login(form))
     } catch (e) {
       show({ success: false, text: message(e) })
@@ -111,8 +113,8 @@ function Connect({ session, change, back }: { session: Session; change: (s: Sess
   return (
     <main className="connect flex items-center justify-center">
       <section className="glass sheet">
-        {(back || (!choosing && session.servers.length > 0)) && (
-          <button className="back" disabled={!!busy} onClick={!choosing && session.servers.length ? () => switchMode(false) : back} aria-label="返回">
+        {(back || (!choosing && embyServers.length > 0)) && (
+          <button className="back" disabled={!!busy} onClick={!choosing && embyServers.length ? () => switchMode(false) : back} aria-label="返回">
             <ChevronLeft />
           </button>
         )}
@@ -121,7 +123,7 @@ function Connect({ session, change, back }: { session: Session; change: (s: Sess
         {choosing ? (
           <div className="saved-login">
             <div className="saved-list">
-              {session.servers.map(s => (
+              {session.servers.filter(s => s.id !== LOCAL_SERVER_ID).map(s => (
                 <button key={s.id} disabled={!!busy} onClick={() => run('saved', s.id)}
                   aria-label={`登录 ${s.name} · ${s.username} · ${s.host}`}>
                   <Server />
@@ -219,7 +221,7 @@ function Connect({ session, change, back }: { session: Session; change: (s: Sess
         )}
         <button className="local" disabled={!!busy} onClick={() => run('local')}>
           <FolderOpen />
-          打开本地视频
+          进入本地媒体库
         </button>
       </section>
     </main>
@@ -264,9 +266,13 @@ function App() {
   const playing = usePlayer((s) => s.playback.status === 'playing' || s.playback.status === 'paused')
   const [session, set] = useState<Session>()
   const [adding, add] = useState(false)
-  const [settings, showSettings] = useState(false)
+  const [settings, showSettings] = useState<false | 'appearance' | 'folders'>(false)
+  const [urlDialog, showUrlDialog] = useState(false)
   const appearanceRef = useRef<Preferences>(defaults)
   const server = session?.servers.find((s) => s.id === session.activeServerId)
+  const isLocal = session?.activeServerId === LOCAL_SERVER_ID
+  const settingsMode: 'emby' | 'local' | 'connect' =
+    adding || !session?.activeServerId ? 'connect' : isLocal ? 'local' : 'emby'
   const failed = usePlayer((s) => !!s.playback.retry || !!s.playback.syncFailed)
   useEffect(() => {
     let active = true
@@ -289,11 +295,39 @@ function App() {
     function key(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key === ',') {
         e.preventDefault()
-        showSettings(true)
+        showSettings('appearance')
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        void desktop.local().catch(() => {})
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'u') {
+        e.preventDefault()
+        showUrlDialog(true)
       }
     }
     window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    const onDragOver = (e: DragEvent) => {
+      if (e.dataTransfer?.types?.includes('Files')) e.preventDefault()
+    }
+    const onDrop = (e: DragEvent) => {
+      const files = e.dataTransfer?.files
+      if (!files || files.length === 0) return
+      e.preventDefault()
+      const paths: string[] = []
+      for (const file of Array.from(files)) {
+        const resolved = desktop.pathForFile ? desktop.pathForFile(file) : (file as File & { path?: string }).path
+        if (resolved) paths.push(resolved)
+      }
+      if (paths.length > 0) void desktop.openPaths(paths).catch(() => {})
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('keydown', key)
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
   }, [])
   useEffect(() => {
     void desktop.session().then(set)
@@ -318,9 +352,9 @@ function App() {
   return (
     <>
       <WindowBar />
-      {server && <ConnectionNotice key={server.id} urgent={failed} library />}
+      {server && !isLocal && <ConnectionNotice key={server.id} urgent={failed} library />}
       {(adding || !server) && (
-        <button className="open-prefs" title="设置 (Ctrl+,)" onClick={() => showSettings(true)}>
+        <button className="open-prefs" title="设置 (Ctrl+,)" onClick={() => showSettings('appearance')}>
           <Settings2 />
           设置
         </button>
@@ -329,6 +363,8 @@ function App() {
         <Settings
           close={() => showSettings(false)}
           server={server?.name}
+          mode={settingsMode}
+          initialTab={settings === 'folders' ? 'folders' : 'appearance'}
           onAppearanceSaved={(saved) => {
             appearanceRef.current = saved
             applyAppearance(saved)
@@ -341,7 +377,7 @@ function App() {
           <Connect session={session} change={change} back={adding ? () => add(false) : undefined} />
         ) : (
           <Library
-            openSettings={() => showSettings(true)}
+            openSettings={(tab) => showSettings(tab === 'folders' ? 'folders' : 'appearance')}
             playing={playing}
             brand={<Brand />}
             key={session.activeServerId}
@@ -351,6 +387,7 @@ function App() {
           />
         ))}
       <PlaybackError />
+      {urlDialog && <OpenUrlDialog close={() => showUrlDialog(false)} />}
     </>
   )
 }

@@ -695,7 +695,7 @@ export class Player {
       }
       if (m.request_id === 101 && loaded && typeof m.data === 'number') {
         update({ duration: m.data })
-        if (!source.itemId && m.data > 0) this.frames?.warm(m.data)
+        if (!source.isCloudMount && !/^https?:\/\//i.test(source.url) && m.data > 0) this.frames?.warm(m.data)
         if (!source.sourceBitrate) send(['get_property', 'file-size'], 104)
         refreshSpans()
       }
@@ -754,7 +754,7 @@ export class Player {
             language ?? '',
           ]),
         )
-        if (!source.itemId && existsSync(source.url)) {
+        if (!source.isCloudMount && !/^https?:\/\//i.test(source.url) && existsSync(source.url)) {
           const saved =
             this.preferences.rememberPerSeries && this.memory
               ? this.memory.get(memoryKey())
@@ -772,7 +772,7 @@ export class Player {
             ]),
           )
         }
-        if (!source.itemId) this.frames?.warm()
+        if (!source.isCloudMount && !/^https?:\/\//i.test(source.url)) this.frames?.warm()
         send(['get_property', 'track-list'], 102)
         send(['get_property', 'duration'], 101)
         send(['get_property', 'chapter-list'], 103)
@@ -901,6 +901,10 @@ export class Player {
         } else if (m.name === 'duration' && typeof v === 'number') {
           update({ duration: v })
           refreshSpans()
+        } else if (m.name === 'chapter-list' && loaded) {
+          embedded = chapters(v)
+          refreshSpans()
+          checkSegment()
         } else if (m.name === 'hwdec-current' && typeof v === 'string') {
           update({ decoder: v, hwdecCopy: isCopyBackDecoder(v) })
         } else if (m.name === 'volume' && typeof v === 'number') {
@@ -909,6 +913,13 @@ export class Player {
           update({ mute: v })
         } else if (m.name === 'speed' && typeof v === 'number') {
           update({ speed: v })
+        } else if (m.name === 'audio-device' && typeof v === 'string') {
+          update({ audioDevice: v })
+        } else if (m.name === 'audio-device-list' && Array.isArray(v)) {
+          const devs = v
+            .filter((d): d is { name: string; description?: string } => !!d && typeof d === 'object' && typeof (d as Record<string, unknown>).name === 'string')
+            .map((d) => ({ name: d.name, description: d.description || d.name }))
+          update({ audioDevices: devs })
         } else if (m.name === 'audio-delay' && typeof v === 'number') {
           update({ audioDelay: Math.round(v * 100) / 100 })
         } else if (m.name === 'sub-delay' && typeof v === 'number') {
@@ -1012,6 +1023,9 @@ export class Player {
           'estimated-vf-fps',
           'ab-loop-a',
           'ab-loop-b',
+          'audio-device',
+          'audio-device-list',
+          'chapter-list',
         ]
         names.forEach((key, i) => send(['observe_property', i + 1, key]))
         send(['request_log_messages', 'warn'])
@@ -1183,6 +1197,31 @@ export class Player {
         } else if (input.action === 'rotate') {
           send(['set_property', 'video-rotate', input.angle])
           update({ rotate: input.angle })
+        } else if (input.action === 'frameStep') {
+          send(['frame-step'])
+          toast('下一帧')
+        } else if (input.action === 'frameBackStep') {
+          send(['frame-back-step'])
+          toast('上一帧')
+        } else if (input.action === 'setZoom') {
+          const val = Math.round(Math.max(-1, Math.min(2, input.value)) * 100) / 100
+          send(['set_property', 'video-zoom', val])
+          update({ zoom: val })
+          toast(`缩放 ${Math.round(Math.pow(2, val) * 100)}%`)
+        } else if (input.action === 'toggleHflip') {
+          const next = !this.state.hflip
+          send(['vf', next ? 'add' : 'remove', '@adol-hflip:hflip'])
+          update({ hflip: next })
+          toast(next ? '已水平镜像' : '已取消水平镜像')
+        } else if (input.action === 'toggleVflip') {
+          const next = !this.state.vflip
+          send(['vf', next ? 'add' : 'remove', '@adol-vflip:vflip'])
+          update({ vflip: next })
+          toast(next ? '已垂直镜像' : '已取消垂直镜像')
+        } else if (input.action === 'setAudioDevice') {
+          send(['set_property', 'audio-device', input.name])
+          update({ audioDevice: input.name })
+          toast('已切换音频输出设备')
         } else if (input.action === 'setEq') {
           const nextEq: VideoEq = {
             ...(this.state.eq ?? defaultEq),

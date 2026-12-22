@@ -22,6 +22,9 @@ import {
   X,
 } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
+import { LocalFoldersSettings } from './LocalFoldersSettings'
+import { LocalScrapeSettings } from './LocalScrapeSettings'
+import { AutoProfilesSettings } from './AutoProfilesSettings'
 import {
   accentColors,
   audioLangOptions,
@@ -48,23 +51,29 @@ import {
   volumeMaxOptions,
   type AccentColor,
   type AudioLang,
+  type AudioChannelMode,
   type CacheProfile,
   type CardRadiusPref,
   type ClickAction,
+  type DeinterlaceMode,
   type DoubleClickAction,
   type EndAction,
   type GpuApi,
   type HomeLayoutPref,
   type HudStyle,
   type HwdecMode,
+  type InstanceMode,
   type MinimizeBehavior,
   type Preferences,
   type RemotePreviewMode,
   type RenderPreset,
+  type ScaleAlg,
   type ScenePreset,
   type ShelfArtworkPref,
   type SkipMode,
   type StartWindowMode,
+  type SubAutoMode,
+  type SubCodepage,
   type SubLang,
   type ThemeMode,
   type ToneMapping,
@@ -75,15 +84,34 @@ import { accentPalette, applyAppearance } from './theme'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
 
-const sections = [
-  ['外观', Palette],
-  ['播放与操作', MonitorPlay],
-  ['视频与性能', Cpu],
-  ['音频', Volume2],
-  ['字幕', Captions],
-  ['片头与片尾', FastForward],
-  ['网络与缓存', HardDrive],
-] as const
+export type SettingsTab =
+  | 'appearance'
+  | 'folders'
+  | 'scrape'
+  | 'playback'
+  | 'video'
+  | 'audio'
+  | 'subtitle'
+  | 'segments'
+  | 'network'
+  | 'profiles'
+
+function buildSections(mode: 'emby' | 'local' | 'connect') {
+  const showFolders = mode === 'local' || mode === 'connect'
+  const list: readonly [SettingsTab, string, typeof Palette][] = [
+    ['appearance', '外观', Palette],
+    ...(showFolders ? ([['folders', '文件夹', FolderOpen]] as [SettingsTab, string, typeof Palette][]) : []),
+    ...(showFolders ? ([['scrape', '元数据刮削', Sparkles]] as [SettingsTab, string, typeof Palette][]) : []),
+    ['playback', '播放与操作', MonitorPlay],
+    ['video', '视频与性能', Cpu],
+    ['audio', '音频', Volume2],
+    ['subtitle', '字幕', Captions],
+    ['segments', '片头与片尾', FastForward],
+    ['network', '网络与缓存', HardDrive],
+    ['profiles', '配置档与高级', SlidersHorizontal],
+  ]
+  return list
+}
 
 const sceneKeys = ['default', 'cinema', 'anime', 'night'] as const
 const cacheProfileKeys = [
@@ -211,17 +239,24 @@ function emitAppearance(prefs: Preferences) {
 export function Settings({
   close,
   server,
+  mode = 'emby',
+  initialTab = 'appearance',
   onAppearanceSaved,
 }: {
   close: () => void
   server?: string
+  mode?: 'emby' | 'local' | 'connect'
+  initialTab?: SettingsTab
   onAppearanceSaved?: (saved: Preferences) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const initialPrefsRef = useRef<Preferences | null>(null)
   const savedRef = useRef(false)
   const cache = useQueryClient()
-  const [tab, select] = useState(0)
+  const sections = buildSections(mode)
+  const [tab, select] = useState<SettingsTab>(
+    sections.some(([id]) => id === initialTab) ? initialTab : 'appearance',
+  )
   const [p, set] = useState<Preferences>(defaults)
   const [ready, loaded] = useState(false)
   const [busy, lock] = useState(false)
@@ -258,7 +293,6 @@ export function Settings({
     reduceMotion,
     homeLayout,
     shelfArtwork,
-    showLocalVideoEntry,
   } = p
 
   useEffect(() => {
@@ -284,7 +318,6 @@ export function Settings({
           reduceMotion,
           homeLayout,
           shelfArtwork,
-          showLocalVideoEntry,
         },
       }),
     )
@@ -299,7 +332,6 @@ export function Settings({
     reduceMotion,
     homeLayout,
     shelfArtwork,
-    showLocalVideoEntry,
   ])
 
   function dismiss() {
@@ -396,7 +428,7 @@ export function Settings({
 
   function save() {
     if (![p.introSeconds, p.creditsSeconds].every((n) => Number.isInteger(n) && n >= 0 && n <= 600)) {
-      select(5)
+      select('segments')
       warn('时长应为 0 到 600 秒的整数。')
       return
     }
@@ -455,13 +487,13 @@ export function Settings({
           <img src={icon} alt="" />
           设置
         </div>
-        {sections.map(([label, Icon], i) => (
+        {sections.map(([id, label, Icon]) => (
           <button
             key={label}
             type="button"
-            aria-current={tab === i ? 'page' : undefined}
+            aria-current={tab === id ? 'page' : undefined}
             onClick={() => {
-              select(i)
+              select(id)
               notify('')
             }}
           >
@@ -485,13 +517,13 @@ export function Settings({
       </nav>
       <section className="pref-panel">
         <header>
-          <h1>{sections[tab][0]}</h1>
+          <h1>{sections.find(([id]) => id === tab)?.[1] ?? sections[0][1]}</h1>
           <button type="button" aria-label="关闭设置" disabled={busy} onClick={dismiss}>
             <X />
           </button>
         </header>
         <fieldset disabled={!ready || busy} className="pref-content" key={tab}>
-          {tab === 0 && (
+          {tab === 'appearance' && (
             <>
               <h2>主题与色彩</h2>
               <div className="pref-group">
@@ -683,37 +715,19 @@ export function Settings({
                     change={() => change('reduceMotion')(!p.reduceMotion)}
                   />
                 </Row>
-                <Row
-                  title="侧边栏显示「打开本地视频」"
-                  detail="关闭时侧边栏保持精简，可随时在此开启或从下方直接打开"
-                >
-                  <Toggle
-                    title="侧边栏显示「打开本地视频」"
-                    on={p.showLocalVideoEntry}
-                    change={() => change('showLocalVideoEntry')(!p.showLocalVideoEntry)}
-                  />
-                </Row>
-                <Row
-                  title="打开本地视频"
-                  detail="直接选择本机视频文件播放，支持多选建立临时播放队列"
-                >
-                  <button
-                    type="button"
-                    className="pill"
-                    onClick={() => {
-                      close()
-                      void window.desktop.local().catch(() => {})
-                    }}
-                  >
-                    <FolderOpen size={15} />
-                    打开本地视频
-                  </button>
-                </Row>
               </div>
             </>
           )}
 
-          {tab === 1 && (
+          {tab === 'folders' && (
+            <LocalFoldersSettings notify={notify} warn={warn} />
+          )}
+
+          {tab === 'scrape' && (
+            <LocalScrapeSettings notify={notify} warn={warn} />
+          )}
+
+          {tab === 'playback' && (
             <>
               <h2>播放习惯</h2>
               <div className="pref-group">
@@ -722,6 +736,22 @@ export function Settings({
                     title="默认自动连播"
                     on={p.autoplay}
                     change={() => change('autoplay')(!p.autoplay)}
+                  />
+                </Row>
+                <Row title="同文件夹自动选集" detail="拖放、双击或 Ctrl+O 打开单个视频时自动载入同目录其余视频">
+                  <Toggle
+                    title="同文件夹自动选集"
+                    on={p.autoFolderPlaylist}
+                    change={() => change('autoFolderPlaylist')(!p.autoFolderPlaylist)}
+                  />
+                </Row>
+                <Row title="命令行打开策略" detail="双击或命令行传入新视频时的窗口策略（多开在下次启动生效）">
+                  <Choice<InstanceMode>
+                    title="命令行打开策略"
+                    items={['single', 'multi']}
+                    labels={['单实例复用当前窗口', '允许多开窗口']}
+                    value={p.instanceMode}
+                    change={change('instanceMode')}
                   />
                 </Row>
                 <Row title="默认倍速" detail="下次打开播放器时生效">
@@ -907,7 +937,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 2 && (
+          {tab === 'video' && (
             <>
               <h2>场景预设</h2>
               <div className="pref-scene-grid" role="group" aria-label="场景预设">
@@ -1093,10 +1123,38 @@ export function Settings({
                   <div className="pref-shader-empty">尚未添加自定义着色器</div>
                 )}
               </div>
+              <h2>画质算法与色彩</h2>
+              <div className="pref-group">
+                <Row title="独立缩放算法" detail="控制高质量渲染下的升频与色度算法">
+                  <Choice<ScaleAlg>
+                    title="独立缩放算法"
+                    items={['bilinear', 'spline36', 'mitchell', 'ewa_lanczossharp']}
+                    labels={['Bilinear（省电）', 'Spline36（均衡）', 'Mitchell（柔和）', 'EWA Lanczos（锐利）']}
+                    value={p.scaleAlg}
+                    change={change('scaleAlg')}
+                  />
+                </Row>
+                <Row title="反交错（Deinterlace）" detail="适配老剧、DVD 与隔行录制视频">
+                  <Choice<DeinterlaceMode>
+                    title="反交错"
+                    items={['no', 'auto', 'yes']}
+                    labels={['关闭', '自动检测', '强制开启']}
+                    value={p.deinterlace}
+                    change={change('deinterlace')}
+                  />
+                </Row>
+                <Row title="ICC 色彩管理自动加载" detail="按显示器色彩配置文件自动校色">
+                  <Toggle
+                    title="ICC 色彩管理自动加载"
+                    on={p.iccProfileAuto}
+                    change={() => change('iccProfileAuto')(!p.iccProfileAuto)}
+                  />
+                </Row>
+              </div>
             </>
           )}
 
-          {tab === 3 && (
+          {tab === 'audio' && (
             <>
               <h2>输出与音量</h2>
               <div className="pref-group">
@@ -1159,12 +1217,35 @@ export function Settings({
                     change={change('preferredAudioLang')}
                   />
                 </Row>
+                <Row title="源码直通（Passthrough）" detail="透传 AC3 / EAC3 / DTS / TrueHD 给功放或回音壁">
+                  <Toggle
+                    title="源码直通"
+                    on={p.audioPassthrough}
+                    change={() => change('audioPassthrough')(!p.audioPassthrough)}
+                  />
+                </Row>
+                <Row title="声道下混" detail="立体声耳机/笔记本可启用 5.1 → 2.0 下混">
+                  <Choice<AudioChannelMode>
+                    title="声道下混"
+                    items={['auto', 'stereo']}
+                    labels={['自动（跟随片源）', '强制立体声（2.0）']}
+                    value={p.audioChannels}
+                    change={change('audioChannels')}
+                  />
+                </Row>
+                <Row title="倍速变调校正" detail="倍速播放时保持人声音调自然">
+                  <Toggle
+                    title="倍速变调校正"
+                    on={p.audioPitchCorrection}
+                    change={() => change('audioPitchCorrection')(!p.audioPitchCorrection)}
+                  />
+                </Row>
               </div>
               <p>音频输出设备与响度滤镜在下次起播时生效。使用源码直通时请将音量保持在 100%。</p>
             </>
           )}
 
-          {tab === 4 && (
+          {tab === 'subtitle' && (
             <>
               <div className="pref-preview">
                 <span
@@ -1273,6 +1354,24 @@ export function Settings({
                     change={change('preferredSubLang')}
                   />
                 </Row>
+                <Row title="外挂字幕模糊搜索" detail="自动扫描同目录及 sub / subs 子目录">
+                  <Choice<SubAutoMode>
+                    title="外挂字幕搜索"
+                    items={['fuzzy', 'exact', 'no']}
+                    labels={['模糊匹配（推荐）', '仅同名匹配', '关闭自动加载']}
+                    value={p.subAutoMode}
+                    change={change('subAutoMode')}
+                  />
+                </Row>
+                <Row title="字幕编码自动探测" detail="解决老旧 SRT 字幕中文/日文乱码问题">
+                  <Choice<SubCodepage>
+                    title="字幕编码"
+                    items={['auto', 'utf-8', 'gb18030', 'big5', 'shift_jis']}
+                    labels={['自动探测', 'UTF-8', 'GB18030（简体）', 'Big5（繁体）', 'Shift_JIS（日文）']}
+                    value={p.subCodepage}
+                    change={change('subCodepage')}
+                  />
+                </Row>
                 <Row
                   title="跨重启记住单剧轨道与倍速"
                   detail="再次播放同一剧集时自动恢复上次音轨、字幕与倍速"
@@ -1288,7 +1387,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 5 && (
+          {tab === 'segments' && (
             <>
               <h2>跳过方式</h2>
               <div className="pref-group">
@@ -1300,10 +1399,11 @@ export function Settings({
                 </Row>
               </div>
               <p>
-                优先使用 Emby
-                标记和视频章节。选择「提示」可在画面右下角手动跳过。片尾直达结尾时按播完动作与连播设置处理。
+                {mode === 'local'
+                  ? '优先使用视频内嵌章节。选择「提示」可在画面右下角手动跳过。片尾直达结尾时按播完动作与连播设置处理。'
+                  : '优先使用 Emby 标记和视频章节。选择「提示」可在画面右下角手动跳过。片尾直达结尾时按播完动作与连播设置处理。'}
               </p>
-              <h2>无章节标记的 Emby 剧集</h2>
+              <h2>{mode === 'local' ? '无章节标记的本地剧集' : '无章节标记的 Emby 剧集'}</h2>
               <div className="pref-group">
                 {(['introSeconds', 'creditsSeconds'] as const).map((key, i) => {
                   const title = i ? '片尾时长' : '片头时长'
@@ -1330,7 +1430,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 6 && (
+          {tab === 'network' && (
             <>
               <h2>缓存策略</h2>
               <div className="pref-group">
@@ -1398,18 +1498,20 @@ export function Settings({
                     change={() => changeCacheField('fastProbe')(!p.fastProbe)}
                   />
                 </Row>
-                <Row title="远程悬停缩略图" detail="控制进度条悬停预览的远程取帧策略">
-                  <Choice<RemotePreviewMode>
-                    title="远程悬停缩略图"
-                    items={['auto', 'bif-only', 'off']}
-                    labels={['自动', '仅 Emby BIF 索引', '关闭']}
-                    value={p.remotePreview}
-                    change={change('remotePreview')}
-                  />
-                </Row>
+                {mode !== 'local' && (
+                  <Row title="远程悬停缩略图" detail="控制进度条悬停预览的远程取帧策略">
+                    <Choice<RemotePreviewMode>
+                      title="远程悬停缩略图"
+                      items={['auto', 'bif-only', 'off']}
+                      labels={['自动', '仅 Emby BIF 索引', '关闭']}
+                      value={p.remotePreview}
+                      change={change('remotePreview')}
+                    />
+                  </Row>
+                )}
               </div>
               <p>达到任一缓存上限时停止预读。播放器另留约三分之一容量用于回退，下次起播时生效。</p>
-              <h2>本机与服务器</h2>
+              <h2>{mode === 'local' ? '本机缓存' : '本机与服务器'}</h2>
               <div className="pref-group">
                 <Row title="图片与网页缓存" detail="保留账号、设置和播放记录">
                   <button
@@ -1427,25 +1529,36 @@ export function Settings({
                     清理缓存
                   </button>
                 </Row>
-                <Row title="Emby 连接" detail={server || '尚未连接服务器'}>
-                  <button
-                    type="button"
-                    className="pref-action"
-                    disabled={!server}
-                    onClick={() =>
-                      run(async () => {
-                        if (!(await window.desktop.checkConnection()))
-                          throw Error('无法连接服务器，请检查网络或服务状态。')
-                        notify('Emby 连接正常')
-                      })
-                    }
-                  >
-                    <Wifi />
-                    检测连接
-                  </button>
-                </Row>
+                {mode !== 'local' && (
+                  <Row title="Emby 连接" detail={server || '尚未连接服务器'}>
+                    <button
+                      type="button"
+                      className="pref-action"
+                      disabled={!server}
+                      onClick={() =>
+                        run(async () => {
+                          if (!(await window.desktop.checkConnection()))
+                            throw Error('无法连接服务器，请检查网络或服务状态。')
+                          notify('Emby 连接正常')
+                        })
+                      }
+                    >
+                      <Wifi />
+                      检测连接
+                    </button>
+                  </Row>
+                )}
               </div>
             </>
+          )}
+
+          {tab === 'profiles' && (
+            <AutoProfilesSettings
+              p={p}
+              setPref={(key, val) => set((cur) => ({ ...cur, [key]: val }))}
+              notify={notify}
+              warn={warn}
+            />
           )}
         </fieldset>
         <footer>

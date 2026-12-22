@@ -1495,16 +1495,11 @@ Write-Output ($sums -join ',')
     },
     [resolve(clip), secondLocal],
   )
-  // Verify relocated bottom-left settings button and optional local video sidebar entry
+  // Verify relocated bottom-left settings button and removal of legacy local video button
   await page.locator('.accounts .side-settings-btn').waitFor()
   assert.equal(await page.locator('aside').getByRole('button', { name: '打开本地视频' }).count(), 0)
-  await page.locator('.accounts .side-settings-btn').click()
-  await page.locator('.pref-content:not([disabled])').waitFor()
-  await page.getByRole('switch', { name: '侧边栏显示「打开本地视频」' }).click()
-  await button('保存').click()
-  await page.locator('.pref-dialog').waitFor({ state: 'hidden' })
-  await page.locator('aside').getByRole('button', { name: '打开本地视频' }).waitFor()
-  await button('打开本地视频').click()
+  // Open local videos via Ctrl+O (auto-loads sibling videos in natural order)
+  await page.keyboard.press('Control+o')
   const localHud = await waitHud()
   assert.equal((await page.evaluate(() => window.desktop.queue())).length, 2)
   await localHud.getByRole('button', { name: '播放信息' }).click()
@@ -1832,12 +1827,110 @@ Write-Output ($sums -join ',')
   await page.locator('.removal-dialog').waitFor()
   await page.keyboard.press('Escape')
   await page.locator('.removal-dialog').waitFor({ state: 'detached' })
-  assert.equal((await page.evaluate(() => window.desktop.session())).servers.length, 1)
+  assert.equal((await page.evaluate(() => window.desktop.session())).servers.filter(s => s.id !== 'local').length, 1)
   await button('当前服务器').click()
   await removeAccount.click()
   await button('确认移除此本地账号').click()
   await button('登录').waitFor()
-  assert.equal((await page.evaluate(() => window.desktop.session())).servers.length, 0)
+  assert.equal((await page.evaluate(() => window.desktop.session())).servers.filter(s => s.id !== 'local').length, 0)
+
+  // Stage 1: Dual-mode isolation, local folder sidebar, and Settings folders tab
+  assert.equal(await page.getByRole('button', { name: '打开本地视频' }).count(), 0)
+  await button('进入本地媒体库').click()
+  await page.locator('aside').getByText('文件夹', { exact: true }).waitFor()
+  assert.equal(await page.locator('aside').getByRole('button', { name: '媒体库管理' }).count(), 0)
+  await page.locator('.accounts .side-settings-btn').click()
+  await page.getByRole('button', { name: '文件夹', exact: true }).waitFor()
+  await page.getByRole('button', { name: '文件夹', exact: true }).click()
+  await page.getByText('管理媒体文件夹').waitFor()
+  await page.evaluate(async (dir) => {
+    await window.desktop.localFolderAdd({ path: dir, contentKind: 'Mixed' })
+  }, file)
+  await page.getByRole('button', { name: '检测存储卷' }).click()
+  await page.locator('.local-folder-item').first().waitFor()
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await page.locator('.pref-dialog').waitFor({ state: 'hidden' })
+  await page.locator('.folder-nav-item .folder-subpath').first().waitFor()
+  await page.locator('.card').first().waitFor()
+  await page.screenshot({ path: '.cache/stage1-local-mode.png', scale: 'css' })
+  console.log('PASS: Stage 1 dual-mode isolation, local folder DB & sidebar')
+
+  // Stage 1 polish: local-mode segments copy & instanceMode preference
+  await page.locator('.accounts .side-settings-btn').click()
+  await page.getByRole('button', { name: '片头与片尾', exact: true }).click()
+  await page.getByText('无章节标记的本地剧集').waitFor()
+  await page.getByRole('button', { name: '播放与操作', exact: true }).click()
+  await page.getByText('命令行打开策略').waitFor()
+
+  // Stage 2: Mock TMDB server, scrape settings UI, safeStorage key & default writeNfo=false
+  const tmdbServer = createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1')
+    const j = (data) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(data)) }
+    if (u.pathname === '/3/configuration') return j({ images: { base_url: 'http://127.0.0.1/' } })
+    if (u.pathname === '/3/search/movie') return j({ results: [{ id: 777, title: '星海漫游', release_date: '2025-01-01' }] })
+    if (u.pathname === '/3/movie/777') return j({ id: 777, title: '星海漫游', original_title: 'Star Drift', overview: '本地模拟刮削成功简介', release_date: '2025-01-01', vote_average: 8.8, genres: [{ name: '科幻' }], poster_path: '/poster.jpg', backdrop_path: '/backdrop.jpg', credits: { cast: [{ id: 1, name: '林晨', character: '领航员' }] } })
+    if (u.pathname === '/img/t/p/w780/poster.jpg' || u.pathname === '/img/t/p/w780/backdrop.jpg') {
+      res.writeHead(200, { 'content-type': 'image/jpeg' })
+      return res.end(image)
+    }
+    res.writeHead(404); res.end()
+  })
+  await new Promise((resolve) => tmdbServer.listen(0, '127.0.0.1', resolve))
+  const tmdbPort = tmdbServer.address().port
+  try {
+    await page.getByRole('button', { name: '元数据刮削', exact: true }).click()
+    await page.getByText('TMDB 连接配置').waitFor()
+    await page.screenshot({ path: '.cache/stage2-scrape-settings.png', scale: 'css' })
+    const cfgAfterSave = await page.evaluate(async (port) => {
+      await window.desktop.localSaveScrapeConfig({
+        apiKey: 'mock-tmdb-key',
+        baseUrl: `http://127.0.0.1:${port}/3`,
+        imageBaseUrl: `http://127.0.0.1:${port}/img/t/p`,
+        language: 'zh-CN',
+        readNfo: true,
+        writeNfo: false,
+      })
+      await window.desktop.localTestTmdb()
+      await window.desktop.localScrapeStart()
+      for (let i = 0; i < 30; i++) {
+        const c = await window.desktop.localScrapeConfig()
+        if (!c.status.active && c.status.queued === 0 && c.status.running === 0) return c
+        await new Promise((r) => setTimeout(r, 150))
+      }
+      return window.desktop.localScrapeConfig()
+    }, tmdbPort)
+    assert.equal(cfgAfterSave.hasKey, true)
+    assert.equal(cfgAfterSave.writeNfo, false)
+    assert.ok(cfgAfterSave.status.done >= 1)
+    // Ensure default writeNfo=false never wrote any .nfo file into user media folder
+    const { readdirSync } = await import('node:fs')
+    assert.equal(readdirSync(file).filter((n) => n.endsWith('.nfo')).length, 0)
+    await page.getByRole('button', { name: '关闭设置' }).click()
+    await page.locator('.pref-dialog').waitFor({ state: 'hidden' })
+    // Reload home catalog view after mocked background scrape
+    await page.locator('aside').getByRole('button', { name: '全部影片' }).click()
+    await page.getByText('星海漫游').first().waitFor()
+    await page.screenshot({ path: '.cache/stage2-local-scraped.png', scale: 'css' })
+    console.log('PASS: Stage 2 TMDB scrape, safeStorage key, poster wall & default writeNfo=false')
+  } finally {
+    tmdbServer.close()
+  }
+
+  // Stage 3: Auto-Profiles & advanced settings tab + Ctrl+U URL opener dialog
+  await page.locator('.accounts .side-settings-btn').click()
+  await page.getByRole('button', { name: '配置档与高级', exact: true }).click()
+  await page.getByText('条件自动配置档（Auto-Profiles）').waitFor()
+  await page.getByText('免管理员视频文件关联').waitFor()
+  await page.screenshot({ path: '.cache/stage3-profiles-settings.png', scale: 'css' })
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await page.locator('.pref-dialog').waitFor({ state: 'hidden' })
+  await page.keyboard.press('Control+u')
+  await page.getByRole('dialog', { name: '打开网络直链' }).waitFor()
+  await sleep(300)
+  await page.screenshot({ path: '.cache/stage3-open-url.png', scale: 'css' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog', { name: '打开网络直链' }).waitFor({ state: 'hidden' })
+  console.log('PASS: Stage 3 Auto-Profiles tab, expert args UI & Ctrl+U stream URL dialog')
   console.log(
     'PASS: layouts, shelves, favorites, history, 2048-item wall, filters, search, series, detail, watched toggle, embedded HUD, resume, 302, UA, Referer, ASS, seek, pause, stop',
     events.map((e) => e.EventName),

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { useQuery, useQueries } from '@tanstack/react-query'
-import { ArrowDown, ArrowUp, ChevronDown, SlidersHorizontal } from 'lucide-react'
-import { pageSize, type Browse } from '../../shared/types'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, SlidersHorizontal } from 'lucide-react'
+import { pageSize, type Browse, type LibraryView } from '../../shared/types'
 import { Card, type Actions } from './MediaCard'
 import { wallLayout } from './wallLayout'
 import { ChoiceMenu } from './ChoiceMenu'
@@ -190,6 +190,21 @@ export function Wall({ route, actions, replace, poster }: Props & { poster: bool
   })
   const first = useQuery(page(0))
   const total = first.data?.total ?? 0
+  const rootView = criteria.library ? first.data?.views.find((v) => v.id === criteria.library) : undefined
+  const activeSub = criteria.subPath ?? ''
+  const findNode = (node: LibraryView | undefined, subPath: string): LibraryView | undefined => {
+    if (!node) return undefined
+    if (!subPath) return node
+    for (const child of node.children ?? []) {
+      if (child.subPath === subPath) return child
+      const deeper = findNode(child, subPath)
+      if (deeper) return deeper
+    }
+    return undefined
+  }
+  const currentDir = rootView?.children?.length ? findNode(rootView, activeSub) : undefined
+  const childDirs = currentDir?.children ?? []
+  const crumbs = activeSub ? activeSub.split('/').filter(Boolean) : []
   const { columns, stride, rows, start, end, offsets } = wallLayout(
     viewport.width,
     viewport.height,
@@ -219,6 +234,52 @@ export function Wall({ route, actions, replace, poster }: Props & { poster: bool
   return (
     <>
       <Filters route={route} replace={replace} total={first.data?.total} />
+      {rootView && (rootView.children?.length ?? 0) > 0 && (
+        <div className="folder-bar" aria-label="子文件夹导航">
+          {activeSub && (
+            <nav className="folder-crumbs">
+              <button
+                type="button"
+                onClick={() => replace({ ...route, label: rootView.name, subPath: undefined })}
+              >
+                {rootView.name}
+              </button>
+              {crumbs.map((seg, idx) => {
+                const path = crumbs.slice(0, idx + 1).join('/')
+                const isLast = idx === crumbs.length - 1
+                return (
+                  <span key={path} className="folder-crumb-seg">
+                    <ChevronRight size={13} />
+                    <button
+                      type="button"
+                      disabled={isLast}
+                      onClick={() => replace({ ...route, label: seg, subPath: path })}
+                    >
+                      {seg}
+                    </button>
+                  </span>
+                )
+              })}
+            </nav>
+          )}
+          {childDirs.length > 0 && (
+            <div className="folder-chips">
+              {childDirs.map((dir) => (
+                <button
+                  key={dir.subPath ?? dir.name}
+                  type="button"
+                  className="folder-chip"
+                  onClick={() => replace({ ...route, label: dir.name, subPath: dir.subPath })}
+                >
+                  <Folder size={14} />
+                  <span>{dir.name}</span>
+                  {dir.itemCount !== undefined && <small>{dir.itemCount}</small>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {failed && (
         <p className="feedback error" role="alert">
           {failed.error?.message} <button onClick={() => failed.refetch()}>重试</button>

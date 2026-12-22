@@ -14,6 +14,10 @@ function jpeg(data: Buffer) {
   return 'data:image/jpeg;base64,' + data.toString('base64')
 }
 
+function isRemoteHttpUrl(url: string) {
+  return /^https?:\/\//i.test(url)
+}
+
 // Binary-subdivision (coarse-to-fine) timestamps so hovering anywhere on a local
 // timeline hits a nearby keyframe almost immediately while background pre-warming runs.
 export function coarseToFineSamples(duration: number, maxCount = 48): number[] {
@@ -469,7 +473,7 @@ export class PreviewFrames {
 
   configure(mode: RemotePreviewMode) {
     this.mode = mode
-    if (mode === 'off' && this.source.itemId) {
+    if (mode === 'off' && isRemoteHttpUrl(this.source.url)) {
       this.pending?.abort()
     }
   }
@@ -507,7 +511,7 @@ export class PreviewFrames {
   }
 
   warm(duration?: number) {
-    if (this.source.itemId || this.source.thumbnails || this.session.signal.aborted) return
+    if (this.source.isCloudMount || isRemoteHttpUrl(this.source.url) || this.source.thumbnails || this.session.signal.aborted) return
     if (!this.exe || !this.source.url) return
     if (duration && Number.isFinite(duration) && duration > this.duration) {
       this.duration = duration
@@ -528,13 +532,14 @@ export class PreviewFrames {
   async get(time: number | null, allowRemoteDecode = true) {
     this.pending?.abort()
     if (time === null || this.session.signal.aborted) return ''
-    const isRemote = !!this.source.itemId
+    const isRemote = isRemoteHttpUrl(this.source.url)
+    const skipPrewarm = isRemote || !!this.source.isCloudMount
     if (isRemote && this.mode === 'off') return ''
-    if (!isRemote) this.userActiveUntil = Date.now() + 800
+    if (!skipPrewarm) this.userActiveUntil = Date.now() + 800
     const key = Math.floor(time)
     const hit =
       this.cache.get(key) ??
-      (!isRemote && this.duration > 1800
+      (!skipPrewarm && this.duration > 1800
         ? (this.cache.get(key - 1) ?? this.cache.get(key + 1))
         : undefined)
     if (hit) return hit
@@ -548,7 +553,7 @@ export class PreviewFrames {
       if (data) frame = bifFrame(data, time)
     }
     if (!frame) {
-      if (isRemote) {
+      if (skipPrewarm) {
         if (this.mode === 'bif-only' || !allowRemoteDecode) return ''
         // Only start a remote decoder once the pointer settles. Index hits stay immediate.
         await delay(160, undefined, { signal: pending.signal }).catch(() => {})
