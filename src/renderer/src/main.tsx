@@ -109,11 +109,7 @@ function Connect({ session, change, back }: { session: Session; change: (s: Sess
     }
   }
   return (
-    <main className="connect flex items-center justify-end">
-      <div className="caption">
-        <span>ALPINE DAWN</span>
-        <h2>孤峰黎明</h2>
-      </div>
+    <main className="connect flex items-center justify-center">
       <section className="glass sheet">
         {(back || (!choosing && session.servers.length > 0)) && (
           <button className="back" disabled={!!busy} onClick={!choosing && session.servers.length ? () => switchMode(false) : back} aria-label="返回">

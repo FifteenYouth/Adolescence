@@ -1600,15 +1600,51 @@
   gap: 12px;
   border-radius: 15px;
   min-width: 0;
-  background: #ffffff52;
-  box-shadow: var(--edge);
-  transition: background 160ms ease;
+  color: #141923;
+  background: rgb(255 255 255 / 78%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 92%),
+    inset 0 0 0 0.8px rgb(15 23 42 / 8%),
+    0 4px 14px -6px rgb(15 23 42 / 12%);
+  transition: background 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
-.saved-list button:hover:enabled { background: #ffffff99; }
-.saved-list button > svg { width: 17px; height: 17px; }
-.saved-list strong { font-size: 14px; font-weight: 600; }
-:root[data-theme="dark"] .saved-list button { background: #ffffff0f; }
-:root[data-theme="dark"] .saved-list button:hover:enabled { background: #ffffff24; }
+.saved-list button:hover:enabled {
+  background: rgb(255 255 255 / 95%);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 98%),
+    inset 0 0 0 0.8px rgb(15 23 42 / 12%),
+    0 8px 18px -8px rgb(15 23 42 / 16%);
+}
+.saved-list button > svg { width: 17px; height: 17px; color: #3c4454; }
+.saved-list strong { font-size: 14px; font-weight: 600; color: #141923; }
+.saved-list .server-label small { color: #4c5566; }
+.saved-list button > small {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 7%);
+  color: #364052;
+  font-size: 11px;
+  font-weight: 560;
+}
+:root[data-theme="dark"] .saved-list button {
+  color: #f3f6fb;
+  background: rgb(255 255 255 / 9%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    inset 0 0 0 0.8px rgb(255 255 255 / 10%),
+    0 6px 16px -6px rgb(0 0 0 / 35%);
+}
+:root[data-theme="dark"] .saved-list button:hover:enabled {
+  background: rgb(255 255 255 / 15%);
+}
+:root[data-theme="dark"] .saved-list button > svg { color: #c1cad9; }
+:root[data-theme="dark"] .saved-list strong { color: #f5f7fc; }
+:root[data-theme="dark"] .saved-list .server-label small { color: #a7b2c4; }
+:root[data-theme="dark"] .saved-list button > small {
+  background: rgb(255 255 255 / 12%);
+  color: #dde5f2;
+}
 .account-tool .choice-menu { max-height: 58vh; overflow-y: auto; scrollbar-width: thin; }
 .library .accounts .account-tool > button { gap: 6px; }
 .account-tool > button small { display: block; font-size: 11px; }

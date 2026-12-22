@@ -85,10 +85,14 @@
 }
 
 /* ===== Connect Screen ===== */
+:root[data-theme='dark'] {
+  --login-bg: url(../../../prototype/assets/login-minimal-dark.jpg);
+}
+
 :root[data-theme='dark'] .connect {
   background:
-    linear-gradient(15deg, rgb(6 10 18 / 82%), rgb(12 16 24 / 26%) 55%),
-    var(--still) 50% 45% / cover;
+    radial-gradient(ellipse at 50% 42%, rgb(56 88 158 / 12%), transparent 62%),
+    var(--login-bg) center / cover no-repeat;
 }
 
 :root[data-theme='dark'] .glass {
@@ -103,21 +107,42 @@
     0 24px 64px -18px rgb(0 0 0 / 68%);
 }
 
-:root[data-theme='dark'] .glass.sheet {
-  color: #edf1f7;
+:root[data-theme='dark'] .connect .glass.sheet {
+  color: #f1f5fb;
+  backdrop-filter: blur(calc(36px - 10px * var(--clarity))) saturate(180%);
+  -webkit-backdrop-filter: blur(calc(36px - 10px * var(--clarity))) saturate(180%);
   background:
-    radial-gradient(ellipse at 20% 0%, rgb(255 255 255 / 7%), transparent 60%),
-    linear-gradient(145deg, rgb(28 34 46 / 82%), rgb(17 21 29 / 88%));
-  border: 1px solid rgb(255 255 255 / 11%);
+    radial-gradient(ellipse at 20% 0%, rgb(255 255 255 / 12%), transparent 56%),
+    linear-gradient(
+      148deg,
+      rgb(24 30 44 / calc(0.84 - 0.24 * var(--clarity))),
+      rgb(12 16 24 / calc(0.88 - 0.2 * var(--clarity)))
+    );
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    inset 0 0 0 1px rgb(255 255 255 / 12%),
+    0 34px 86px -22px rgb(0 0 0 / 78%);
+}
+
+:root[data-theme='dark'] .connect .sheet h1 {
+  color: #f4f7fc;
 }
 
 :root[data-theme='dark'] .connect label,
 :root[data-theme='dark'] .connect .pair {
-  background: rgb(255 255 255 / 6%);
-  color: #a3adbe;
+  background: rgb(255 255 255 / 8%);
+  color: #b7c2d4;
   box-shadow:
-    inset 0 0 0 0.8px rgb(255 255 255 / 10%),
-    inset 0 1px 2px rgb(0 0 0 / 18%);
+    inset 0 0 0 0.8px rgb(255 255 255 / 12%),
+    inset 0 1px 2px rgb(0 0 0 / 24%);
+}
+
+:root[data-theme='dark'] .connect input {
+  color: #f3f6fc;
+}
+
+:root[data-theme='dark'] .connect input::placeholder {
+  color: #8f9bb0;
 }
 
 :root[data-theme='dark'] .connect .pair label {
@@ -131,18 +156,29 @@
 
 :root[data-theme='dark'] .connect label:focus-within,
 :root[data-theme='dark'] .connect .pair:focus-within {
-  outline: 2px solid rgb(255 146 44 / 65%);
-  background: rgb(255 255 255 / 9%);
+  outline: 2px solid var(--accent);
+  background: rgb(255 255 255 / 12%);
 }
 
-:root[data-theme='dark'] .connect summary,
+:root[data-theme='dark'] .connect summary {
+  color: #c2ccdd;
+}
+
 :root[data-theme='dark'] .connect .local {
-  color: #a3adbe;
+  color: #e2e8f4;
+  background: rgb(255 255 255 / 9%);
+  box-shadow:
+    inset 0 0 0 0.8px rgb(255 255 255 / 12%),
+    inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
-:root[data-theme='dark'] .connect summary:hover,
+:root[data-theme='dark'] .connect summary:hover {
+  color: #ffffff;
+}
+
 :root[data-theme='dark'] .connect .local:hover:enabled {
-  color: #edf1f7;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
 }
 
 :root[data-theme='dark'] .pill {
@@ -1390,6 +1426,7 @@
 }
 
 :root[data-glass='solid'] .glass,
+:root[data-glass='solid'] .connect .glass.sheet,
 :root[data-glass='solid'] .library aside.glass,
 :root[data-glass='solid'] .stepper {
   background: #f4f5f8;
@@ -1431,6 +1468,7 @@
 }
 
 :root[data-theme='dark'][data-glass='solid'] .glass,
+:root[data-theme='dark'][data-glass='solid'] .connect .glass.sheet,
 :root[data-theme='dark'][data-glass='solid'] .library aside.glass,
 :root[data-theme='dark'][data-glass='solid'] .stepper {
   background: #171b24;

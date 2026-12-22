@@ -1,56 +1,193 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <title>Adolescence · 月窗</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Adolescence — 折影丝带 · Sculpted Ribbon</title>
   <defs>
+    <!-- Apple continuous squircle (56..968) -->
     <path id="tile" d="M354 56H670C781 56 834 70 888 121C949 179 968 238 968 354V670C968 786 949 845 888 903C834 954 781 968 670 968H354C243 968 190 954 136 903C75 845 56 786 56 670V354C56 238 75 179 136 121C190 70 243 56 354 56Z"/>
-    <clipPath id="square"><use xlink:href="#tile"/></clipPath>
-    <linearGradient id="night" x2=".25" y2="1">
-      <stop stop-color="#364cae"/><stop offset=".43" stop-color="#0d215f"/>
-      <stop offset=".76" stop-color="#0e2052"/><stop offset="1" stop-color="#080c34"/>
+    <clipPath id="tile-clip"><use href="#tile"/></clipPath>
+
+    <!-- Gallery Bone-White / Matte Ceramic tile -->
+    <linearGradient id="ceramic-bg" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#f9f7f2"/>
+      <stop offset="52%" stop-color="#f1eee7"/>
+      <stop offset="100%" stop-color="#e3ded3"/>
     </linearGradient>
-    <radialGradient id="dusk" cx=".78" cy=".24" r=".67">
-      <stop stop-color="#934bed" stop-opacity=".88"/><stop offset=".55" stop-color="#5546ea" stop-opacity=".52"/>
-      <stop offset="1" stop-color="#3429ae" stop-opacity="0"/>
+    <radialGradient id="ceramic-sheen" cx="26%" cy="18%" r="68%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.84"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="pool" cx=".22" cy=".78" r=".58">
-      <stop stop-color="#05bbfd"/><stop offset=".64" stop-color="#0a68f6" stop-opacity=".41"/>
-      <stop offset="1" stop-color="#105ade" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="rim" x1=".3" x2=".6" y2="1">
-      <stop stop-color="#ffffff" stop-opacity=".85"/><stop offset=".18" stop-color="#c2c5ff" stop-opacity=".13"/>
-      <stop offset=".71" stop-color="#a1d3ff" stop-opacity=".03"/><stop offset="1" stop-color="#a6caff" stop-opacity=".4"/>
+
+    <!-- Matte Graphite Left Ascending Ribbon Leg -->
+    <linearGradient id="ribbon-left" x1="0.2" y1="1" x2="0.85" y2="0">
+      <stop offset="0%" stop-color="#2c313d"/>
+      <stop offset="55%" stop-color="#1f232c"/>
+      <stop offset="100%" stop-color="#14171e"/>
     </linearGradient>
-    <linearGradient id="porcelain" x1=".24" y1=".18" x2=".72" y2=".97">
-      <stop stop-color="#fff"/><stop offset=".36" stop-color="#e6f7ff"/><stop offset=".64" stop-color="#a6ddff"/>
-      <stop offset=".81" stop-color="#8ca7ff"/><stop offset="1" stop-color="#7861ee"/>
+
+    <!-- Folded Platinum-Silver Crossbar Ribbon (crisp architectural fold) -->
+    <linearGradient id="ribbon-bar" x1="0" y1="0" x2="1" y2="0.15">
+      <stop offset="0%" stop-color="#dad6ce"/>
+      <stop offset="28%" stop-color="#f4f2ec"/>
+      <stop offset="68%" stop-color="#e3dfd6"/>
+      <stop offset="100%" stop-color="#bab6ae"/>
     </linearGradient>
-    <linearGradient id="tide" x1=".05" y1=".66" x2="1" y2=".4">
-      <stop stop-color="#00baff"/><stop offset=".36" stop-color="#53f5ff"/><stop offset=".71" stop-color="#cefaff"/>
-      <stop offset="1" stop-color="#ffffff"/>
+    <linearGradient id="bar-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.65"/>
+      <stop offset="16%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="76%" stop-color="#14171f" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#14171f" stop-opacity="0.18"/>
     </linearGradient>
-    <linearGradient id="reflection" x1=".1" y1="0" x2=".9" y2=".18">
-      <stop stop-color="#47bfff"/><stop offset=".62" stop-color="#277bff"/><stop offset="1" stop-color="#813beb"/>
+
+    <!-- Deep Matte Obsidian Right Descending Front Ribbon Leg -->
+    <linearGradient id="ribbon-right" x1="0.2" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#242934"/>
+      <stop offset="44%" stop-color="#161920"/>
+      <stop offset="100%" stop-color="#0b0d12"/>
     </linearGradient>
-    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%">
-      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#01072f" flood-opacity=".47"/>
+
+    <!-- Crisp Play Triangle (▶) accent -->
+    <linearGradient id="play-ink" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0%" stop-color="#2b303c"/>
+      <stop offset="100%" stop-color="#101319"/>
+    </linearGradient>
+
+    <!-- Exact geometric ribbon coordinates (symmetric, generous inner counter for ▶):
+         Crown: x=468..556, y=206; Feet: outer left (236,796), inner left (338,796);
+                                        inner right (686,796), outer right (788,796).
+         Let inner legs meet neatly at inner apex (512, 344):
+           Left inner slope: (512,344) -> (338,796), dx=-174, dy=452 -> x_li(y) = 512 - 0.38496*(y-344)
+           Right inner slope: (512,344) -> (686,796), dx=+174, dy=452 -> x_ri(y) = 512 + 0.38496*(y-344)
+         Outer legs:
+           Left outer: (468,206) -> (236,796), dx=-232, dy=590 -> x_lo(y) = 468 - 0.39322*(y-206)
+           Right outer: (556,206) -> (788,796), dx=+232, dy=590 -> x_ro(y) = 556 + 0.39322*(y-206)
+         At y=512 (center of play triangle):
+           x_li = 512 - 64.7 = 447.3, x_ri = 576.7 -> inner span = 129.4px!
+         At y=624 (top left of angled crossbar) -> y=602 (top right):
+           x_li(624)=404.2, x_ri(602)=611.3
+         Crossbar extends generously INTO both legs so zero seam gap ever shows!
+         Left leg sits cleanly on top of left half? No: right leg overlaps crown AND crossbar tucks cleanly under both legs!
+    -->
+    <path id="leg-left" d="
+      M 236 796
+      L 468 206
+      H 556
+      L 512 344
+      L 338 796
+      Z
+    "/>
+    <path id="leg-right" d="
+      M 468 206
+      H 556
+      L 788 796
+      H 686
+      L 512 344
+      L 480 250
+      Z
+    "/>
+    <!-- Angled folded silver crossbar spanning well inside BOTH legs so ends are cleanly tucked -->
+    <path id="crossbar-ribbon" d="
+      M 330 622
+      L 694 590
+      L 712 676
+      L 310 704
+      Z
+    "/>
+
+    <!-- Clip paths for crisp layered fold shadows -->
+    <clipPath id="left-leg-clip"><use href="#leg-left"/></clipPath>
+    <clipPath id="bar-clip"><use href="#crossbar-ribbon"/></clipPath>
+    <clipPath id="inner-counter-clip">
+      <path d="M 512 344 L 338 796 H 686 Z"/>
+    </clipPath>
+
+    <!-- Soft ambient architectural shadows (no cartoon floor ellipse) -->
+    <filter id="sculpt-shadow" x="-25%" y="-20%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#111319" flood-opacity="0.20"/>
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#111319" flood-opacity="0.12"/>
     </filter>
-    <filter id="shine" x="-150%" y="-150%" width="400%" height="400%">
-      <feGaussianBlur stdDeviation="27"/>
+    <filter id="fold-shadow-right" x="-30%" y="-20%" width="160%" height="160%">
+      <feDropShadow dx="-8" dy="8" stdDeviation="10" flood-color="#050608" flood-opacity="0.58"/>
     </filter>
-    <path id="arch" d="M219 726L281 417C309 279 385 201 514 201C647 201 721 286 746 417L805 731C819 809 702 830 687 753L627 435C613 360 578 321 514 321C452 321 415 362 400 437L339 746C323 831 201 812 219 726Z"/>
-    <path id="crest" d="M219 726C244 592 320 538 431 560C567 587 640 682 797 526C747 681 633 736 498 696C417 672 371 656 339 746C314 828 199 810 219 726Z"/>
-    <path id="light" d="M515 383Q525 442 584 451Q525 461 515 520Q505 461 446 451Q505 442 515 383Z"/>
+    <filter id="fold-shadow-left" x="-30%" y="-20%" width="160%" height="160%">
+      <feDropShadow dx="8" dy="6" stdDeviation="9" flood-color="#050608" flood-opacity="0.48"/>
+    </filter>
+    <filter id="bar-drop" x="-20%" y="-30%" width="140%" height="190%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#111319" flood-opacity="0.20"/>
+    </filter>
+    <filter id="play-shadow" x="-50%" y="-50%" width="200%" height="200%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#111319" flood-opacity="0.18"/>
+    </filter>
+
+    <!-- Framing gradients -->
+    <linearGradient id="apex-crease" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/>
+      <stop offset="28%" stop-color="#dce2ee" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bevel-rim" x1="0.18" y1="0" x2="0.78" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="30%" stop-color="#ffffff" stop-opacity="0.34"/>
+      <stop offset="68%" stop-color="#d9d5cc" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#c4bfb4" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="hairline-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#151820" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#151820" stop-opacity="0.24"/>
+    </linearGradient>
   </defs>
-  <g clip-path="url(#square)">
-    <use xlink:href="#tile" fill="url(#night)"/>
-    <use xlink:href="#tile" fill="url(#dusk)"/>
-    <use xlink:href="#tile" fill="url(#pool)"/>
-    <use xlink:href="#tile" fill="none" stroke="#090e49" stroke-width="25" opacity=".23"/>
-    <use xlink:href="#tile" fill="none" stroke="url(#rim)" stroke-width="12"/>
-    <use xlink:href="#arch" fill="url(#porcelain)" stroke="url(#rim)" stroke-width="5" filter="url(#shadow)"/>
-    <use xlink:href="#light" fill="#7efbff" filter="url(#shine)"/>
-    <use xlink:href="#light" fill="#fff"/>
-    <path d="M178 708C372 405 603 860 844 635C605 929 424 545 178 708Z" fill="url(#reflection)" opacity=".65"/>
-    <use xlink:href="#crest" fill="url(#tide)" filter="url(#shadow)"/>
-    <path d="M220 721C247 592 320 538 431 560C567 587 640 682 797 526C639 696 557 592 430 567C323 546 249 603 220 721Z" fill="#fff" opacity=".86"/>
+
+  <g clip-path="url(#tile-clip)">
+    <!-- Tactile matte ceramic background -->
+    <use href="#tile" fill="url(#ceramic-bg)"/>
+    <use href="#tile" fill="url(#ceramic-sheen)"/>
+
+    <!-- Subtle diffused shadow cast beneath the sculpture feet only -->
+    <ellipse cx="287" cy="802" rx="60" ry="7" fill="#14171f" opacity="0.13" filter="url(#play-shadow)"/>
+    <ellipse cx="737" cy="802" rx="60" ry="7" fill="#14171f" opacity="0.13" filter="url(#play-shadow)"/>
+
+    <!-- Sculpted Monochrome Ribbon A -->
+    <g filter="url(#sculpt-shadow)">
+      <!-- 1. Folded silver crossbar ribbon rendered BEHIND both dark legs so its ends tuck seamlessly -->
+      <g clip-path="url(#inner-counter-clip)" filter="url(#bar-drop)">
+        <use href="#crossbar-ribbon" fill="url(#ribbon-bar)"/>
+        <use href="#crossbar-ribbon" fill="url(#bar-shade)"/>
+        <!-- Subtle top specular crease highlight -->
+        <line x1="360" y1="619.5" x2="660" y2="593.0" stroke="#ffffff" stroke-width="2.2" opacity="0.88"/>
+        <!-- Realistic tucked fold shadows on left AND right inner leg junctions -->
+        <g clip-path="url(#bar-clip)">
+          <use href="#leg-left" fill="#0d0f14" opacity="0.58" filter="url(#fold-shadow-left)"/>
+          <use href="#leg-right" fill="#090b10" opacity="0.62" filter="url(#fold-shadow-right)"/>
+        </g>
+      </g>
+
+      <!-- 2. Left ascending graphite ribbon leg -->
+      <use href="#leg-left" fill="url(#ribbon-left)"/>
+
+      <!-- 3. Soft fold shadow where the right leg sweeps over the left leg at the apex -->
+      <g clip-path="url(#left-leg-clip)">
+        <use href="#leg-right" fill="#000000" opacity="0.56" filter="url(#fold-shadow-right)"/>
+      </g>
+
+      <!-- 4. Right descending obsidian front ribbon leg -->
+      <use href="#leg-right" fill="url(#ribbon-right)"/>
+
+      <!-- 5. Crisp crease highlights along folded ridge & inner bevel -->
+      <path d="M 468 207 H 556 L 787 795" fill="none" stroke="url(#apex-crease)" stroke-width="2.4" stroke-linejoin="round"/>
+      <path d="M 512 344 L 686 796" fill="none" stroke="#ffffff" stroke-width="1.3" opacity="0.14"/>
+
+      <!-- 6. Precision Matte-Obsidian Play Triangle (▶) centered cleanly in upper counter -->
+      <!-- At y=514: inner left x=446.5, inner right x=577.5 (span 131px!).
+           Triangle placed x=486..548 (width 62px, optical center x=512, height 72px, y=478..550):
+           Left gap ≈ 39px, right gap ≈ 30px (visually centered!). Bottom gap to crossbar (y≈606) ≈ 56px! -->
+      <g filter="url(#play-shadow)">
+        <path d="M 488 483 C 488 477.8 493.6 474.6 498.1 477.2 L 548.5 506.2 C 553 508.8 553 515.2 548.5 517.8 L 498.1 546.8 C 493.6 549.4 488 546.2 488 541 Z"
+              fill="url(#play-ink)"/>
+        <path d="M 492 481 L 543 510" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity="0.22"/>
+      </g>
+    </g>
+
+    <!-- Crisp edge framing for bright backgrounds -->
+    <use href="#tile" fill="none" stroke="url(#bevel-rim)" stroke-width="7"/>
+    <use href="#tile" fill="none" stroke="url(#hairline-rim)" stroke-width="3.2"/>
   </g>
 </svg>
