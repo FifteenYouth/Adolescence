@@ -4,7 +4,7 @@ import tailwind from '@tailwindcss/vite'
 import { resolve } from 'node:path'
 
 export default defineConfig({
-  main: { build: { rollupOptions: { external: ['zod'] } } },
+  main: { build: { externalizeDeps: false } },
   preload: {},
   renderer: {
     server: {

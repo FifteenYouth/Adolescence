@@ -116,7 +116,15 @@
 
 ## 快速开始
 
-### 环境要求
+### 下载安装（Windows x64）
+
+前往 [GitHub Releases](https://github.com/FifteenYouth/Adolescence/releases) 下载最新的 `Adolescence-Setup-<version>.exe`，双击安装即可使用——安装包已内置 Electron、mpv 与全部运行资源，无需安装 Node.js，也不需要管理员权限。
+
+- 默认安装到当前用户目录 `%LOCALAPPDATA%\Programs\Adolescence`，并创建桌面与开始菜单快捷方式。
+- 应用数据与配置保存在 `%APPDATA%\Adolescence`（卸载时默认保留）。
+- 同一 Release 页面还提供免安装的 `win-x64-portable.zip`，解压后运行 `win-unpacked/Adolescence.exe` 即可。
+
+### 环境要求（源码开发 / 打包）
 - Windows x64（建议预留 D 盘缓存空间）
 - Node.js `24+`、pnpm `9.15.9`
 - 可选：系统 PATH 中安装带 `libx264` / `libx265` 的 `ffmpeg`（用于运行桌面自动化冒烟测试）
@@ -147,6 +155,9 @@ pnpm.cmd check    # TypeScript 类型检查（tsc --noEmit）
 pnpm.cmd test     # Vitest 单元测试（15 个测试文件 / 98 项用例）
 pnpm.cmd build    # 类型检查 + 生产构建（更新 out/）
 pnpm.cmd smoke    # 解锁桌面下的完整 Electron + mpv 端到端冒烟回归
+pnpm.cmd release:win  # 类型检查 + 构建 + 打包 Windows NSIS 安装包（输出到 dist/）
+pnpm.cmd pack         # 仅打包 NSIS 安装包（假定已完成 pnpm.cmd build）
+pnpm.cmd pack:dir     # 仅生成免安装目录 dist/win-unpacked/
 ```
 
 如需单独验证 HDR10（BT.2020 + PQ）流程：

@@ -229,9 +229,14 @@ export class Player {
     )
     lineup.autoplay = this.preferences.autoplay
     const pipe = '\\\\.\\pipe\\adolescence-' + randomUUID()
+    const packagedArrows = process.resourcesPath ? join(process.resourcesPath, 'arrows.lua') : ''
+    const arrowsScript =
+      packagedArrows && existsSync(packagedArrows)
+        ? packagedArrows
+        : join(__dirname, '../../resources/arrows.lua')
     const args = [
       '--no-config',
-      '--script=' + join(__dirname, '../../resources/arrows.lua'),
+      ...(existsSync(arrowsScript) ? ['--script=' + arrowsScript] : []),
       '--idle=yes',
       '--no-terminal',
       '--no-ytdl',

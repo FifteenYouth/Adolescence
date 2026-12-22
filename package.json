@@ -14,7 +14,10 @@
     "start": "node scripts/runtime.cjs",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "smoke": "node tests/desktop.mjs"
+    "smoke": "node tests/desktop.mjs",
+    "pack": "electron-builder --win nsis",
+    "pack:dir": "electron-builder --win dir",
+    "release:win": "pnpm build && electron-builder --win nsis"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.0",
@@ -31,6 +34,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.1.0",
     "electron": "45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^5.0.0",
     "playwright-core": "^1.57.0",
     "prettier": "^3.10.3",
@@ -39,5 +43,6 @@
     "typescript": "~5.9.3",
     "vite": "^7.2.0",
     "vitest": "^4.0.0"
-  }
+  },
+  "author": "Adolescence Contributors"
 }

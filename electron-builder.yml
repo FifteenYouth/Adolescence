@@ -1,0 +1,53 @@
+appId: Adolescence.Desktop.Player
+productName: Adolescence
+copyright: Copyright © 2026 Adolescence Contributors
+directories:
+  output: dist
+asar: true
+npmRebuild: false
+compression: normal
+files:
+  - out/**/*
+  - package.json
+  - '!node_modules/**/*'
+extraResources:
+  - from: resources/mpv
+    to: mpv
+    filter:
+      - mpv.exe
+      - LICENSE.GPL
+      - build-details.md
+      - '*.jar'
+  - from: resources/arrows.lua
+    to: arrows.lua
+  - from: scripts/file-assoc.ps1
+    to: file-assoc.ps1
+  - from: prototype/assets/adolescence.ico
+    to: adolescence.ico
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: prototype/assets/adolescence.ico
+  executableName: Adolescence
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Adolescence
+  installerIcon: prototype/assets/adolescence.ico
+  uninstallerIcon: prototype/assets/adolescence.ico
+  installerHeaderIcon: prototype/assets/adolescence.ico
+  uninstallDisplayName: Adolescence
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  unicode: true
+  language: '2052'
+  installerLanguages:
+    - zh_CN
+    - en_US
+  artifactName: Adolescence-Setup-${version}.exe

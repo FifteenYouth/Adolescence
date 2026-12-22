@@ -37,16 +37,25 @@ import { appId } from '../../package.json'
 
 const root = app.getAppPath()
 const runId = process.env.ADOLESCENCE_TEST
-const data = join(root, runId ? '.cache/test-' + z.uuid().parse(runId) : 'userdata')
+// A renamed development host can report isPackaged even when opened with an app path.
+const development = process.defaultApp || !app.isPackaged
+app.setName('Adolescence')
+const data = runId
+  ? join(
+      development ? root : app.getPath('temp'),
+      (development ? '.cache/test-' : 'adolescence-test-') + z.uuid().parse(runId),
+    )
+  : development
+    ? join(root, 'userdata')
+    : join(app.getPath('appData'), 'Adolescence')
 mkdirSync(data, { recursive: true })
 app.setPath('userData', data)
 app.setPath('sessionData', data)
 app.setPath('crashDumps', join(data, 'crashes'))
 app.setAppLogsPath(join(data, 'logs'))
-app.setName('Adolescence')
-// A renamed development host can report isPackaged even when opened with an app path.
-const development = process.defaultApp || !app.isPackaged
-const appIcon = join(root, 'prototype/assets/adolescence.ico')
+const packagedIcon = join(process.resourcesPath, 'adolescence.ico')
+const appIcon =
+  !development && existsSync(packagedIcon) ? packagedIcon : join(root, 'prototype/assets/adolescence.ico')
 if (process.platform === 'win32') {
   app.setAppUserModelId(appId)
   app.on('browser-window-created', (_event, window) => {
@@ -69,7 +78,8 @@ async function start() {
   const preferences = new PreferenceStore(join(data, 'preferences.json'))
   const memory = new PlaybackMemoryStore(join(data, 'playback-memory.json'))
   const bookmarks = new BookmarkStore(join(data, 'bookmarks.json'))
-  const packagedMpv = join(root, 'resources/mpv/mpv.exe')
+  const extraMpv = join(process.resourcesPath, 'mpv/mpv.exe')
+  const packagedMpv = existsSync(extraMpv) ? extraMpv : join(root, 'resources/mpv/mpv.exe')
   const sharedMpv = 'D:/Program/Adolescence-Runtime/mpv/mpv.exe'
   const envMpv = process.env.MPV_EXEC_PATH
   const mpvExe = !development
@@ -115,7 +125,7 @@ async function start() {
     void localProvider.syncVolumes(force).catch(() => {})
   }
   refreshVolumesSoon(true)
-  const cacheRoot = runId ? data : join(root, '.cache')
+  const cacheRoot = runId ? data : development ? join(root, '.cache') : join(data, 'cache')
   const playerDirs = {
     shaderCacheDir: join(cacheRoot, 'mpv-shaders'),
     diskCacheDir: join(cacheRoot, 'mpv-cache'),
@@ -199,7 +209,7 @@ async function start() {
   )
 
   playerWin = new PlayerWindow(
-    root,
+    appIcon,
     {
       onClose: () => stop(),
       onArrow: (key, phase) => player.arrow(key, phase),
@@ -491,7 +501,8 @@ async function start() {
     registerFileAssoc: async (action) => {
       const act = z.enum(['register', 'unregister']).parse(action)
       if (process.platform !== 'win32') throw new UserError('仅支持 Windows 文件关联。')
-      const script = join(root, 'scripts/file-assoc.ps1')
+      const packagedScript = join(process.resourcesPath, 'file-assoc.ps1')
+      const script = !development && existsSync(packagedScript) ? packagedScript : join(root, 'scripts/file-assoc.ps1')
       if (!existsSync(script)) throw new UserError('缺少 scripts/file-assoc.ps1 脚本。')
       return new Promise<string>((resolve, reject) => {
         const child = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Action', act, '-ExePath', process.execPath], { windowsHide: true })

@@ -203,6 +203,9 @@ export class PlayerWindow {
     this.hudReady = false
 
     const initialBounds = this.resolveInitialBounds(this.savedState?.bounds)
+    const windowIcon = this.root.toLowerCase().endsWith('.ico')
+      ? this.root
+      : join(this.root, 'prototype/assets/adolescence.ico')
     const host = new BrowserWindow({
       width: initialBounds?.width ?? 1120,
       height: initialBounds?.height ?? 650,
@@ -214,7 +217,7 @@ export class PlayerWindow {
       backgroundColor: '#00000000',
       show: false,
       title: 'Adolescence',
-      icon: join(this.root, 'prototype/assets/adolescence.ico'),
+      icon: windowIcon,
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
@@ -226,7 +229,7 @@ export class PlayerWindow {
 
     const hud = new BrowserWindow({
       parent: host,
-      icon: join(this.root, 'prototype/assets/adolescence.ico'),
+      icon: windowIcon,
       frame: false,
       transparent: true,
       backgroundColor: '#00000000',
