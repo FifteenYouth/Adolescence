@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronDown, Play, RotateCcw, Check, Star, Heart, Film } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
@@ -241,6 +241,12 @@ export function DetailView({
   const [selection, pick] = useState<StreamSelection & { id: string }>()
   const [revision, setRevision] = useState(0)
   const hero = useRef<HTMLElement>(null)
+  const watchMenuId = 'watch-' + useId().replace(/[^a-z0-9_-]/gi, '-')
+  const watchAnchor = '--' + watchMenuId
+  const watchMenuRef = useRef<HTMLDivElement>(null)
+  const closeWatchMenu = () => {
+    if (watchMenuRef.current?.matches(':popover-open')) watchMenuRef.current.hidePopover()
+  }
   const [toggling, setToggling] = useState(false)
 
   const detailQuery = useQuery({
@@ -307,13 +313,9 @@ export function DetailView({
     try {
       await desktop.setPlayed({ id: targetId, played: !currentPlayed })
       await Promise.all([
-        qc.invalidateQueries({
-          queryKey: ['detail', server],
-          predicate: (q) => q.queryKey[2] === id || q.queryKey[2] === targetId,
-        }),
-        qc.invalidateQueries({ queryKey: ['catalog', server] }),
-      qc.invalidateQueries({ queryKey: ['episodes', server] }),
-        qc.invalidateQueries({ queryKey: ['episodes', server, id] }),
+        qc.invalidateQueries({ queryKey: ['detail', server] }),
+        qc.invalidateQueries({ queryKey: ['episodes', server] }),
+        qc.invalidateQueries({ queryKey: ['catalog'] }),
       ])
     } catch (e) {
       onError(e instanceof Error ? e.message : '更新观看状态失败。')
@@ -426,6 +428,7 @@ export function DetailView({
         <ChevronLeft />
         {episode ? '返回剧集' : '返回'}
       </button>
+      <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
 
       <section className="detail-hero" ref={hero} tabIndex={-1}>
         <div className="detail-scene" aria-hidden="true">
@@ -520,15 +523,81 @@ export function DetailView({
                 从头播放
               </button>
             )}
-            <button
-              className={`pill detail-watch ${detail.played ? 'is-played' : ''}`}
-              disabled={toggling}
-              aria-pressed={detail.played}
-              onClick={() => void togglePlayed(detail.id, detail.played)}
-            >
-              <Check size={15} strokeWidth={2.5} />
-              {detail.played ? '已看过' : '标为已看'}
-            </button>
+            {isSeries ? (
+              <div className="detail-watch-tool">
+                <button
+                  type="button"
+                  className={`pill detail-watch detail-watch-trigger ${detail.played ? 'is-played' : ''}`}
+                  style={{ anchorName: watchAnchor }}
+                  disabled={toggling}
+                  aria-haspopup="menu"
+                  popoverTarget={watchMenuId}
+                >
+                  <Check size={15} strokeWidth={2.5} />
+                  {detail.played ? '已看过' : '标为已看'}
+                  <ChevronDown size={14} />
+                </button>
+                <div
+                  ref={watchMenuRef}
+                  id={watchMenuId}
+                  className="choice-menu detail-watch-menu"
+                  style={{ positionAnchor: watchAnchor }}
+                  popover="auto"
+                  role="menu"
+                  aria-label="标记观看状态"
+                >
+                  {playTarget && playTarget.id !== detail.id && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        closeWatchMenu()
+                        void togglePlayed(playTarget.id, playTarget.played)
+                      }}
+                    >
+                      <Check size={15} />
+                      <span>{playTarget.played ? '标为未看' : '标为已看'} · 当前集</span>
+                      <small>{epCode(playTarget) || playTarget.title}</small>
+                    </button>
+                  )}
+                  {season && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        closeWatchMenu()
+                        void togglePlayed(season.id, season.unplayedCount === 0)
+                      }}
+                    >
+                      <Check size={15} />
+                      <span>{season.unplayedCount === 0 ? '标为未看' : '标为已看'} · {season.name}</span>
+                      {season.unplayedCount > 0 && <small>{season.unplayedCount} 集未看</small>}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      closeWatchMenu()
+                      void togglePlayed(detail.id, detail.played)
+                    }}
+                  >
+                    <Check size={15} />
+                    <span>{detail.played ? '标为未看' : '标为已看'} · 整部剧集</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className={`pill detail-watch ${detail.played ? 'is-played' : ''}`}
+                disabled={toggling}
+                aria-pressed={detail.played}
+                onClick={() => void togglePlayed(detail.id, detail.played)}
+              >
+                <Check size={15} strokeWidth={2.5} />
+                {detail.played ? '已看过' : '标为已看'}
+              </button>
+            )}
             <button
               className="pill detail-sec detail-favorite"
               aria-label={detail.favorite ? '取消收藏' : '加入收藏'}
@@ -538,12 +607,13 @@ export function DetailView({
             >
               <Heart fill={detail.favorite ? 'currentColor' : 'none'} />
             </button>
-            <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
           </div>
         </div>
       </section>
 
-      {isEpisode && <MediaDetails media={media} created={detail.dateCreated} />}
+      {(isEpisode || isSeries) && (
+        <MediaDetails media={isSeries ? detail.mediaInfo : media} created={detail.dateCreated} />
+      )}
       {season && series && (
         <section className="detail-section">
           <div className="detail-season-head">

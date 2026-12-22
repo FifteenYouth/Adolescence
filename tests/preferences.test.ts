@@ -120,6 +120,44 @@ describe('player preferences', () => {
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('defaults liquid glass appearance preferences and migrates legacy files cleanly', () => {
+    expect(defaults.glassClarity).toBe(90)
+    expect(defaults.reduceTransparency).toBe(false)
+    expect(defaults.accentColor).toBe('orange')
+    expect(defaults.ambientStrength).toBe(55)
+    expect(defaults.homeLayout).toBe('wide')
+    expect(defaults.shelfArtwork).toBe('poster')
+    expect(defaults.cardRadius).toBe('standard')
+    expect(defaults.reduceMotion).toBe(false)
+
+    const dir = mkdtempSync(join(tmpdir(), 'adolescence-appearance-'))
+    try {
+      const path = join(dir, 'preferences.json')
+      writeFileSync(path, JSON.stringify({ hwdec: 'no', size: 42 }))
+      const migrated = new PreferenceStore(path).value
+      expect(migrated.hwdec).toBe('no')
+      expect(migrated.size).toBe(42)
+      expect(migrated.glassClarity).toBe(90)
+      expect(migrated.accentColor).toBe('orange')
+      expect(migrated.theme).toBe('system')
+
+      const store = new PreferenceStore(path)
+      expect(() => store.save({ ...defaults, glassClarity: 105 })).toThrow()
+      expect(() => store.save({ ...defaults, accentColor: 'pink' as never })).toThrow()
+      const saved = store.save({
+        ...defaults,
+        glassClarity: 55,
+        accentColor: 'blue',
+        cardRadius: 'round',
+        homeLayout: 'split',
+        shelfArtwork: 'backdrop',
+      })
+      expect(new PreferenceStore(path).value).toEqual(saved)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })
 describe('skip timing', () => {
   const prefs = { ...defaults, introSeconds: 75, creditsSeconds: 95 }

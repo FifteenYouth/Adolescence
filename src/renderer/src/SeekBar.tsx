@@ -1,4 +1,4 @@
-import { useEffect, useState, type InputHTMLAttributes, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type InputHTMLAttributes, type PointerEvent } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import type { Bookmark, Playback } from '../../shared/types'
 
@@ -11,32 +11,118 @@ export function clock(n: number) {
   return [m, s].map((x) => String(x).padStart(2, '0')).join(':')
 }
 
-function Thumbnail({ timelineId, second }: { timelineId: string; second: number }) {
-  const [image, setImage] = useState<{ url: string; empty?: boolean }>({ url: '' })
+function nearestCached(cache: Map<number, string>, second: number, radius: number) {
+  let best = ''
+  let bestDist = radius + 1
+  for (const [k, url] of cache) {
+    const dist = Math.abs(k - second)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = url
+    }
+  }
+  return best
+}
+
+function Thumbnail({
+  timelineId,
+  second,
+  remote,
+  duration,
+  cache,
+}: {
+  timelineId: string
+  second: number
+  remote: boolean
+  duration: number
+  cache: Map<number, string>
+}) {
+  const [image, setImage] = useState<{ url: string; empty?: boolean }>(() => {
+    const hit = cache.get(second)
+    if (hit) return { url: hit, empty: false }
+    if (!remote) {
+      const placeholder = nearestCached(cache, second, Math.max(4, Math.ceil(duration / 32)))
+      if (placeholder) return { url: placeholder, empty: false }
+    }
+    return { url: '' }
+  })
+  const activeRef = useRef(true)
+  const inFlightRef = useRef(false)
+  const queuedRef = useRef<number | undefined>(undefined)
+
   useEffect(() => {
-    setImage({ url: '' })
+    activeRef.current = true
+    inFlightRef.current = false
+    queuedRef.current = undefined
+    return () => {
+      activeRef.current = false
+      queuedRef.current = undefined
+      void window.desktop.preview({ timelineId, time: null }).catch(() => {})
+    }
   }, [timelineId])
+
   useEffect(() => {
+    const hit = cache.get(second)
+    if (hit) {
+      queuedRef.current = undefined
+      setImage({ url: hit, empty: false })
+      return
+    }
+    if (!remote) {
+      // Keep the previous image visible; only pick a nearby cached frame if none is shown yet.
+      setImage((prev) => {
+        if (prev.url) return prev
+        const placeholder = nearestCached(cache, second, Math.max(4, Math.ceil(duration / 32)))
+        return placeholder ? { url: placeholder, empty: false } : prev
+      })
+      queuedRef.current = second
+      if (inFlightRef.current) return
+      const pump = async () => {
+        while (activeRef.current && queuedRef.current !== undefined) {
+          const target = queuedRef.current
+          queuedRef.current = undefined
+          const cached = cache.get(target)
+          if (cached) {
+            setImage({ url: cached, empty: false })
+            continue
+          }
+          inFlightRef.current = true
+          const url = await window.desktop.preview({ timelineId, time: target }).catch(() => '')
+          inFlightRef.current = false
+          if (!activeRef.current) return
+          if (url) {
+            cache.set(target, url)
+            setImage({ url, empty: false })
+          } else if (queuedRef.current === undefined) {
+            setImage((prev) => (prev.url ? prev : { url: '', empty: true }))
+          }
+        }
+      }
+      void pump()
+      return
+    }
+    // Remote streams keep a short settle debounce so sweeping doesn't spawn excess decoders.
     let active = true
     const timer = setTimeout(() => {
       window.desktop
         .preview({ timelineId, time: second })
         .catch(() => '')
         .then((url) => {
-          if (active) setImage(url ? { url, empty: false } : { url: '', empty: true })
+          if (!active || !activeRef.current) return
+          if (url) {
+            cache.set(second, url)
+            setImage({ url, empty: false })
+          } else {
+            setImage((prev) => (prev.url ? prev : { url: '', empty: true }))
+          }
         })
     }, 16)
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [timelineId, second])
-  useEffect(
-    () => () => {
-      void window.desktop.preview({ timelineId, time: null }).catch(() => {})
-    },
-    [timelineId],
-  )
+  }, [timelineId, second, remote, duration, cache])
+
   if (image.empty && !image.url) return null
   return (
     <div className="seek-frame">
@@ -64,7 +150,11 @@ export function SeekBar({
 }) {
   const [showTotal, setTotal] = useState(() => localStorage.getItem('timeline-clock') === 'total')
   const [fraction, hover] = useState<number>()
-  const { duration, chapters = [], timelineId, cacheRanges } = p
+  const { duration, chapters = [], timelineId, cacheRanges, remote } = p
+  const cacheRef = useRef(new Map<number, string>())
+  useEffect(() => {
+    cacheRef.current.clear()
+  }, [timelineId])
   const disabled = !!slider.disabled || menuOpen || p.controlsHidden || p.boosting
   useEffect(() => {
     hover(undefined)
@@ -150,7 +240,14 @@ export function SeekBar({
             }}
           >
             {timelineId && !p.buffering && !p.seeking && (
-              <Thumbnail key={timelineId} timelineId={timelineId} second={Math.floor(target)} />
+              <Thumbnail
+                key={timelineId}
+                timelineId={timelineId}
+                second={Math.floor(target)}
+                remote={!!remote}
+                duration={duration}
+                cache={cacheRef.current}
+              />
             )}
             <div className="seek-caption">
               <time>{clock(target)}</time>

@@ -6,7 +6,7 @@ const { execFileMock, spawnMock } = vi.hoisted(() => ({
 }))
 vi.mock('node:child_process', () => ({ execFile: execFileMock, spawn: spawnMock }))
 
-import { bifFrame, PreviewFrames } from '../src/main/player/preview'
+import { bifFrame, coarseToFineSamples, PreviewFrames } from '../src/main/player/preview'
 import { chapters, timelineChapters } from '../src/main/player/segments'
 
 beforeEach(() => {
@@ -143,10 +143,45 @@ describe('seek previews', () => {
       { url: 'https://example.invalid/video.mkv', title: 'Remote', itemId: 'item-4', thumbnails: noBif },
       'bif-only',
     )
-    frames.warm()
+    frames.warm(3600)
     expect(await frames.get(5)).toBe('')
     expect(spawnMock).not.toHaveBeenCalled()
     expect(execFileMock).not.toHaveBeenCalled()
+    frames.dispose()
+  })
+
+  it('generates binary-subdivision coarse-to-fine pre-warm timestamps within bounds', () => {
+    expect(coarseToFineSamples(0)).toEqual([])
+    expect(coarseToFineSamples(3.5)).toEqual([])
+    const samples = coarseToFineSamples(100, 7)
+    expect(samples).toEqual([50, 25, 75, 12, 37, 62, 87])
+    const movie = coarseToFineSamples(7200, 48)
+    expect(movie).toHaveLength(48)
+    expect(new Set(movie).size).toBe(48)
+    expect(movie.every((s) => s >= 0 && s < 7200)).toBe(true)
+  })
+
+  it('coalesces concurrent local hover requests so latest-wins supersedes stale queued frames', async () => {
+    spawnMock.mockImplementation(() => {
+      throw new Error('spawn failed')
+    })
+    execFileMock.mockImplementation((_exe, args, _opts, cb) => {
+      const startArg = args.find((a: string) => a.startsWith('--start=')) ?? '--start=0'
+      const sec = Number(startArg.slice('--start='.length))
+      const timer = setTimeout(() => cb(null, Buffer.from([0xff, 0xd8, sec & 0xff])), 25)
+      return {
+        stdin: { on: vi.fn(), end: vi.fn() },
+        once: vi.fn(),
+        kill: () => clearTimeout(timer),
+      }
+    })
+    const frames = new PreviewFrames('mpv.exe', { url: 'D:\\Videos\\local.mkv', title: 'Local' })
+    const p1 = frames.get(10)
+    const p2 = frames.get(20)
+    const p3 = frames.get(30)
+    expect(await p1).toBe('')
+    expect(await p2).toBe('')
+    expect(await p3).toBe('data:image/jpeg;base64,/9ge')
     frames.dispose()
   })
 })

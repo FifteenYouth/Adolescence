@@ -18,6 +18,10 @@ export type AudioLang = '' | 'zho' | 'eng' | 'jpn'
 export type SubLang = '' | 'off' | 'zho' | 'eng' | 'jpn'
 export type HudStyle = 'standard' | 'minimal'
 export type ThemeMode = 'system' | 'light' | 'dark'
+export type AccentColor = 'orange' | 'blue' | 'indigo' | 'emerald' | 'rose'
+export type HomeLayoutPref = 'wide' | 'split' | 'compact'
+export type ShelfArtworkPref = 'poster' | 'backdrop'
+export type CardRadiusPref = 'sharp' | 'standard' | 'round'
 
 export type Preferences = {
   // Existing Phase 4 fields (unchanged defaults)
@@ -85,6 +89,14 @@ export type Preferences = {
 
   // 5.5 HUD Appearance & Experience
   theme: ThemeMode
+  glassClarity: number
+  reduceTransparency: boolean
+  accentColor: AccentColor
+  ambientStrength: number
+  homeLayout: HomeLayoutPref
+  shelfArtwork: ShelfArtworkPref
+  cardRadius: CardRadiusPref
+  reduceMotion: boolean
   hudStyle: HudStyle
   hudOpacity: number
   hideControlsOnPause: boolean
@@ -156,6 +168,14 @@ export const defaults: Preferences = {
   volumeMax: 100,
 
   theme: 'system',
+  glassClarity: 90,
+  reduceTransparency: false,
+  accentColor: 'orange',
+  ambientStrength: 55,
+  homeLayout: 'wide',
+  shelfArtwork: 'poster',
+  cardRadius: 'standard',
+  reduceMotion: false,
   hudStyle: 'standard',
   hudOpacity: 66,
   hideControlsOnPause: false,
@@ -168,6 +188,7 @@ export const defaults: Preferences = {
 
 export const fonts = ['Microsoft YaHei', 'SimHei', 'SimSun', 'Arial', 'sans-serif']
 export const colors = ['#FFFFFF', '#FFE48C', '#A7E6FF', '#B4F5CC', '#FFBBC3']
+export const accentColors: readonly AccentColor[] = ['orange', 'blue', 'indigo', 'emerald', 'rose']
 
 export const seekStepOptions = [5, 10, 15, 30, 60] as const
 export const holdDelayOptions = [200, 350, 500, 650, 800] as const

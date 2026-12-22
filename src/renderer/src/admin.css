@@ -50,7 +50,7 @@
 }
 
 .admin-identity-title {
-  font-family: Inter, MiSans, sans-serif;
+  font-family: var(--font-display);
   font-weight: 600;
   font-size: 15px;
   color: #1d2026;
@@ -232,7 +232,7 @@
 }
 
 .admin-card-head h2 {
-  font-family: Inter, MiSans, sans-serif;
+  font-family: var(--font-display);
   font-size: 15.5px;
   font-weight: 600;
   color: #1d2026;
@@ -248,7 +248,7 @@
 }
 
 .admin-card h3 {
-  font-family: Inter, MiSans, sans-serif;
+  font-family: var(--font-display);
   font-size: 13.5px;
   font-weight: 600;
   color: #2f3644;
@@ -374,7 +374,7 @@
 
 .admin-folder-title strong {
   display: block;
-  font-family: Inter, MiSans, sans-serif;
+  font-family: var(--font-display);
   font-size: 15px;
   font-weight: 600;
   color: #1d2026;
@@ -835,7 +835,7 @@
 }
 
 .admin-picker header h2 {
-  font-family: Inter, MiSans, sans-serif;
+  font-family: var(--font-display);
   font-size: 16px;
   font-weight: 600;
   margin: 0;

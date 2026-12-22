@@ -12,6 +12,7 @@ import {
   FastForward,
   HardDrive,
   MonitorPlay,
+  Palette,
   Plus,
   RotateCcw,
   Trash2,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
 import {
+  accentColors,
   audioLangOptions,
   cacheMBOptions,
   cachePauseWaitOptions,
@@ -43,12 +45,15 @@ import {
   subScaleOptions,
   subShadowOptions,
   volumeMaxOptions,
+  type AccentColor,
   type AudioLang,
   type CacheProfile,
+  type CardRadiusPref,
   type ClickAction,
   type DoubleClickAction,
   type EndAction,
   type GpuApi,
+  type HomeLayoutPref,
   type HudStyle,
   type HwdecMode,
   type MinimizeBehavior,
@@ -56,6 +61,7 @@ import {
   type RemotePreviewMode,
   type RenderPreset,
   type ScenePreset,
+  type ShelfArtworkPref,
   type SkipMode,
   type StartWindowMode,
   type SubLang,
@@ -64,11 +70,12 @@ import {
   type VideoSyncMode,
   type WheelAction,
 } from '../../shared/preferences'
-import { applyDocumentTheme } from './theme'
+import { accentPalette, applyAppearance } from './theme'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
 
 const sections = [
+  ['外观', Palette],
   ['播放与操作', MonitorPlay],
   ['视频与性能', Cpu],
   ['音频', Volume2],
@@ -195,22 +202,22 @@ function Mode({
   )
 }
 
-function readDocumentThemeMode(): ThemeMode {
-  const value = document.documentElement.dataset.themeMode
-  return value === 'light' || value === 'dark' || value === 'system' ? value : defaults.theme
+function emitAppearance(prefs: Preferences) {
+  applyAppearance(prefs)
+  window.dispatchEvent(new CustomEvent('adolescence-appearance', { detail: prefs }))
 }
 
 export function Settings({
   close,
   server,
-  onThemeSaved,
+  onAppearanceSaved,
 }: {
   close: () => void
   server?: string
-  onThemeSaved?: (mode: ThemeMode) => void
+  onAppearanceSaved?: (saved: Preferences) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const initialThemeRef = useRef<ThemeMode>(readDocumentThemeMode())
+  const initialPrefsRef = useRef<Preferences | null>(null)
   const savedRef = useRef(false)
   const cache = useQueryClient()
   const [tab, select] = useState(0)
@@ -226,19 +233,73 @@ export function Settings({
     void window.desktop
       .preferences()
       .then((data) => {
-        initialThemeRef.current = data.theme
+        initialPrefsRef.current = data
         set(data)
         loaded(true)
+        emitAppearance(data)
       })
       .catch(() => warn('无法读取设置，请重新打开。'))
     return () => {
-      if (!savedRef.current) applyDocumentTheme(initialThemeRef.current)
+      if (!savedRef.current && initialPrefsRef.current) {
+        emitAppearance(initialPrefsRef.current)
+      }
       node.close()
     }
   }, [])
 
+  const {
+    theme,
+    glassClarity,
+    reduceTransparency,
+    accentColor,
+    ambientStrength,
+    cardRadius,
+    reduceMotion,
+    homeLayout,
+    shelfArtwork,
+  } = p
+
+  useEffect(() => {
+    if (!ready) return
+    applyAppearance({
+      theme,
+      glassClarity,
+      reduceTransparency,
+      accentColor,
+      ambientStrength,
+      cardRadius,
+      reduceMotion,
+    })
+    window.dispatchEvent(
+      new CustomEvent('adolescence-appearance', {
+        detail: {
+          theme,
+          glassClarity,
+          reduceTransparency,
+          accentColor,
+          ambientStrength,
+          cardRadius,
+          reduceMotion,
+          homeLayout,
+          shelfArtwork,
+        },
+      }),
+    )
+  }, [
+    ready,
+    theme,
+    glassClarity,
+    reduceTransparency,
+    accentColor,
+    ambientStrength,
+    cardRadius,
+    reduceMotion,
+    homeLayout,
+    shelfArtwork,
+  ])
+
   function dismiss() {
-    applyDocumentTheme(initialThemeRef.current)
+    if (initialPrefsRef.current) emitAppearance(initialPrefsRef.current)
     close()
   }
 
@@ -331,16 +392,18 @@ export function Settings({
 
   function save() {
     if (![p.introSeconds, p.creditsSeconds].every((n) => Number.isInteger(n) && n >= 0 && n <= 600)) {
-      select(4)
+      select(5)
       warn('时长应为 0 到 600 秒的整数。')
       return
     }
     void run(async () => {
       const saved = await window.desktop.savePreferences(p)
-      initialThemeRef.current = saved.theme
+      localStorage.setItem('home-layout', saved.homeLayout)
+      localStorage.setItem('home-artwork', saved.shelfArtwork)
+      initialPrefsRef.current = saved
       savedRef.current = true
-      applyDocumentTheme(saved.theme)
-      onThemeSaved?.(saved.theme)
+      emitAppearance(saved)
+      onAppearanceSaved?.(saved)
       close()
     })
   }
@@ -408,7 +471,6 @@ export function Settings({
           disabled={!ready || busy}
           onClick={() => {
             set(defaults)
-            applyDocumentTheme(defaults.theme)
             warn('')
             notify('已恢复默认值，保存后生效')
           }}
@@ -427,7 +489,7 @@ export function Settings({
         <fieldset disabled={!ready || busy} className="pref-content" key={tab}>
           {tab === 0 && (
             <>
-              <h2>外观</h2>
+              <h2>主题与色彩</h2>
               <div className="pref-group">
                 <Row title="外观主题" detail="默认跟随 Windows 深浅色设置，切换即时预览">
                   <div className="pref-modes" role="group" aria-label="外观主题">
@@ -436,24 +498,193 @@ export function Settings({
                         ['system', '跟随系统'],
                         ['light', '浅色'],
                         ['dark', '深色'],
-                      ] as const
+                      ] as const satisfies readonly (readonly [ThemeMode, string])[]
                     ).map(([mode, label]) => (
                       <button
                         key={mode}
                         type="button"
                         aria-pressed={p.theme === mode}
-                        onClick={() => {
-                          change('theme')(mode)
-                          applyDocumentTheme(mode)
-                        }}
+                        onClick={() => change('theme')(mode)}
                       >
                         {label}
                       </button>
                     ))}
                   </div>
                 </Row>
+                <Row title="主题强调色" detail="应用于侧栏选中态、进度条与高亮元素">
+                  <div className="pref-colors" role="group" aria-label="主题强调色">
+                    {accentColors.map((color: AccentColor) => (
+                      <button
+                        key={color}
+                        type="button"
+                        aria-label={accentPalette[color].label}
+                        aria-pressed={p.accentColor === color}
+                        style={{ backgroundColor: accentPalette[color].main }}
+                        onClick={() => change('accentColor')(color)}
+                      >
+                        {p.accentColor === color && <Check />}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
               </div>
 
+              <h2>毛玻璃材质</h2>
+              <div className="pref-group">
+                <Row title="玻璃质感预设" detail="默认通透水晶，模拟原型页近透明液态玻璃">
+                  <div className="pref-modes" role="group" aria-label="玻璃质感预设">
+                    <button
+                      type="button"
+                      aria-pressed={!p.reduceTransparency && p.glassClarity >= 75}
+                      onClick={() => {
+                        set((old) => ({ ...old, glassClarity: 90, reduceTransparency: false }))
+                        notify('')
+                        warn('')
+                      }}
+                    >
+                      通透水晶
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={
+                        !p.reduceTransparency && p.glassClarity >= 38 && p.glassClarity < 75
+                      }
+                      onClick={() => {
+                        set((old) => ({ ...old, glassClarity: 55, reduceTransparency: false }))
+                        notify('')
+                        warn('')
+                      }}
+                    >
+                      平衡柔雾
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={!p.reduceTransparency && p.glassClarity < 38}
+                      onClick={() => {
+                        set((old) => ({ ...old, glassClarity: 20, reduceTransparency: false }))
+                        notify('')
+                        warn('')
+                      }}
+                    >
+                      厚润磨砂
+                    </button>
+                  </div>
+                </Row>
+                <Row title="玻璃通透度" detail="数值越高越接近透明液态玻璃">
+                  <div className="pref-range">
+                    <input
+                      aria-label="玻璃通透度"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      disabled={p.reduceTransparency}
+                      value={p.glassClarity}
+                      onChange={(e) => change('glassClarity')(+e.target.value)}
+                    />
+                    <output>{p.reduceTransparency ? '关闭' : `${p.glassClarity}%`}</output>
+                  </div>
+                </Row>
+                <Row
+                  title="减少透明度"
+                  detail="关闭毛玻璃模糊并改用纯色底板，提升文字对比度"
+                >
+                  <Toggle
+                    title="减少透明度"
+                    on={p.reduceTransparency}
+                    change={() => change('reduceTransparency')(!p.reduceTransparency)}
+                  />
+                </Row>
+                <Row title="背景氛围光强度" detail="调整侧栏后方剧照色彩透出强度">
+                  <div className="pref-range">
+                    <input
+                      aria-label="背景氛围光强度"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={p.ambientStrength}
+                      onChange={(e) => change('ambientStrength')(+e.target.value)}
+                    />
+                    <output>{p.ambientStrength}%</output>
+                  </div>
+                </Row>
+              </div>
+
+              <h2>首页与片库排版</h2>
+              <div className="pref-group">
+                <Row title="首页布局" detail="与首页右上角布局菜单同步">
+                  <div className="pref-modes" role="group" aria-label="首页布局">
+                    {(
+                      [
+                        ['wide', '沉浸大图'],
+                        ['split', '图文并排'],
+                        ['compact', '仅片架'],
+                      ] as const satisfies readonly (readonly [HomeLayoutPref, string])[]
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={p.homeLayout === value}
+                        onClick={() => change('homeLayout')(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                <Row title="片架封面" detail="与工具栏封面切换菜单同步">
+                  <div className="pref-modes" role="group" aria-label="片架封面">
+                    {(
+                      [
+                        ['poster', '竖版海报'],
+                        ['backdrop', '横版剧照'],
+                      ] as const satisfies readonly (readonly [ShelfArtworkPref, string])[]
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={p.shelfArtwork === value}
+                        onClick={() => change('shelfArtwork')(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                <Row title="卡片圆角" detail="调整海报、剧照与骨架屏圆角风格">
+                  <div className="pref-modes" role="group" aria-label="卡片圆角">
+                    {(
+                      [
+                        ['sharp', '利落'],
+                        ['standard', '标准'],
+                        ['round', '圆润'],
+                      ] as const satisfies readonly (readonly [CardRadiusPref, string])[]
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={p.cardRadius === value}
+                        onClick={() => change('cardRadius')(value)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                <Row title="减弱界面动效" detail="关闭页面过渡、缩放与悬停动画">
+                  <Toggle
+                    title="减弱界面动效"
+                    on={p.reduceMotion}
+                    change={() => change('reduceMotion')(!p.reduceMotion)}
+                  />
+                </Row>
+              </div>
+            </>
+          )}
+
+          {tab === 1 && (
+            <>
               <h2>播放习惯</h2>
               <div className="pref-group">
                 <Row title="自动连播" detail="本集结束后继续播放队列中的下一项">
@@ -646,7 +877,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 1 && (
+          {tab === 2 && (
             <>
               <h2>场景预设</h2>
               <div className="pref-scene-grid" role="group" aria-label="场景预设">
@@ -835,7 +1066,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 2 && (
+          {tab === 3 && (
             <>
               <h2>输出与音量</h2>
               <div className="pref-group">
@@ -903,7 +1134,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 3 && (
+          {tab === 4 && (
             <>
               <div className="pref-preview">
                 <span
@@ -1027,7 +1258,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 4 && (
+          {tab === 5 && (
             <>
               <h2>跳过方式</h2>
               <div className="pref-group">
@@ -1069,7 +1300,7 @@ export function Settings({
             </>
           )}
 
-          {tab === 5 && (
+          {tab === 6 && (
             <>
               <h2>缓存策略</h2>
               <div className="pref-group">

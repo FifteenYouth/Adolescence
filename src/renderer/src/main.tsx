@@ -18,12 +18,12 @@ import {
   Settings2,
 } from 'lucide-react'
 import { idle, type Playback, type Session, type Login } from '../../shared/types'
-import { type ThemeMode } from '../../shared/preferences'
+import { defaults, type Preferences } from '../../shared/preferences'
 import { Library } from './Library'
 import { Settings } from './Settings'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerHud } from './PlayerHud'
-import { applyDocumentTheme, bindThemeSync } from './theme'
+import { applyAppearance, bindThemeSync } from './theme'
 import wordmark from '../../../prototype/assets/adolescence-wordmark.svg'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './style.css'
@@ -269,8 +269,7 @@ function App() {
   const [session, set] = useState<Session>()
   const [adding, add] = useState(false)
   const [settings, showSettings] = useState(false)
-  const [, setThemeMode] = useState<ThemeMode>('system')
-  const themeModeRef = useRef<ThemeMode>('system')
+  const appearanceRef = useRef<Preferences>(defaults)
   const server = session?.servers.find((s) => s.id === session.activeServerId)
   const failed = usePlayer((s) => !!s.playback.retry || !!s.playback.syncFailed)
   useEffect(() => {
@@ -279,12 +278,12 @@ function App() {
       .preferences()
       .then((prefs) => {
         if (!active) return
-        themeModeRef.current = prefs.theme
-        setThemeMode(prefs.theme)
-        applyDocumentTheme(prefs.theme)
+        appearanceRef.current = prefs
+        applyAppearance(prefs)
+        window.dispatchEvent(new CustomEvent('adolescence-appearance', { detail: prefs }))
       })
       .catch(() => {})
-    const unbind = bindThemeSync(() => themeModeRef.current)
+    const unbind = bindThemeSync(() => appearanceRef.current.theme)
     return () => {
       active = false
       unbind()
@@ -334,10 +333,10 @@ function App() {
         <Settings
           close={() => showSettings(false)}
           server={server?.name}
-          onThemeSaved={(mode) => {
-            themeModeRef.current = mode
-            setThemeMode(mode)
-            applyDocumentTheme(mode)
+          onAppearanceSaved={(saved) => {
+            appearanceRef.current = saved
+            applyAppearance(saved)
+            window.dispatchEvent(new CustomEvent('adolescence-appearance', { detail: saved }))
           }}
         />
       )}
@@ -359,7 +358,7 @@ function App() {
     </>
   )
 }
-if (!isPlayerMode) applyDocumentTheme('system')
+if (!isPlayerMode) applyAppearance(defaults)
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={cache}>{isPlayerMode ? <PlayerHud /> : <App />}</QueryClientProvider>,
 )

@@ -208,6 +208,8 @@ const seriesItem = {
   Id: '20',
   Name: '苍穹观测窗',
   Type: 'Series',
+  Path: 'Y:\\Media\\Shows\\苍穹观测窗',
+  DateCreated: '2026-12-20T08:00:00.0000000Z',
   ProductionYear: 2025,
   CommunityRating: 9.2,
   Overview: '近地轨道观测站失联后的科幻剧集，用于验证系列聚合与分季分集。',
@@ -661,6 +663,7 @@ const server = createServer(async (req, res) => {
     playedOps.push({ method: req.method, id: targetId })
     if (targetId === '9') movieItem.UserData.Played = isPlayed
     if (targetId === '21') episodeItem.UserData.Played = isPlayed
+    if (targetId === '20') seriesItem.UserData.Played = isPlayed
     return json({})
   }
   if (path.startsWith('/Items/') && path.includes('/Images/')) {
@@ -731,6 +734,8 @@ try {
   await page.screenshot({ path: '.cache/login.png' })
   await button('设置').click()
   await page.locator('.pref-content:not([disabled])').waitFor()
+  await page.getByText('90%').first().waitFor()
+  await page.screenshot({ path: '.cache/settings-appearance.png', scale: 'css' })
   await button('视频与性能').click()
   await page.screenshot({ path: '.cache/settings-perf.png', scale: 'css' })
   await choose('硬件解码', '关闭 · 软件解码')
@@ -922,7 +927,20 @@ try {
   // Verify Series grouping + Detail view + Seasons/Episodes
   await page.locator('.card').filter({ hasText: '苍穹观测窗' }).first().locator('.card-main').click()
   await page.getByText('第 1 集 · 晨昏线').waitFor()
+  await page.getByRole('region', { name: '媒体信息' }).getByText(seriesItem.Path, { exact: true }).waitFor()
+  await page.screenshot({ path: '.cache/series-detail.png', scale: 'css' })
   await page.screenshot({ path: '.cache/series.png' })
+  await page.locator('.detail-watch-trigger').click()
+  const watchMenu = page.getByRole('menu', { name: '标记观看状态' })
+  await watchMenu.waitFor()
+  await watchMenu.getByRole('menuitem', { name: /当前集/ }).waitFor()
+  await watchMenu.getByRole('menuitem', { name: /第 1 季/ }).waitFor()
+  await watchMenu.getByRole('menuitem', { name: /整部剧集/ }).waitFor()
+  await sleep(240)
+  await page.screenshot({ path: '.cache/series-watch-menu.png', scale: 'css' })
+  await watchMenu.getByRole('menuitem', { name: /第 1 季/ }).click()
+  await watchMenu.waitFor({ state: 'hidden' })
+  assert.deepEqual(playedOps.at(-1), { method: 'POST', id: 's1' })
   const seasonMenu = page.getByRole('menu', { name: '选择季' })
   const heroTitle = page.locator('.detail-hero h1')
   await button('选择季').click()
@@ -975,7 +993,15 @@ try {
   await info.getByText('MP4', { exact: true }).waitFor()
   await info.screenshot({ path: '.cache/media-info.png', scale: 'css' })
   console.log('PASS: media path, local added time, episode and version selection')
-  assert.equal(await page.locator('.detail-actions > :last-child .detail-tool-trigger').count(), 1)
+  const backBox = await page.locator('.detail-back').boundingBox()
+  const toolLocator = page.locator('.detail-shell > .metadata-tools .detail-tool-trigger')
+  assert.equal(await toolLocator.count(), 1)
+  const toolBox = await toolLocator.boundingBox()
+  assert(
+    backBox && toolBox && Math.abs(toolBox.y - backBox.y) <= 4 && toolBox.x > backBox.x + 400,
+    `Expected detail ... button in top-right corner: back=${JSON.stringify(backBox)} tool=${JSON.stringify(toolBox)}`,
+  )
+  await page.screenshot({ path: '.cache/detail-top.png', scale: 'css' })
   await button('影片管理').click()
   await page.getByRole('menu', { name: '影片管理' }).waitFor()
   await page.getByRole('menuitem', { name: '编辑元数据' }).click()
@@ -1035,7 +1061,7 @@ try {
   await button('已看过').waitFor()
   await button('已看过').click()
   await button('标为已看').waitFor()
-  assert.deepEqual(playedOps, [
+  assert.deepEqual(playedOps.slice(-2), [
     { method: 'POST', id: '9' },
     { method: 'DELETE', id: '9' },
   ])

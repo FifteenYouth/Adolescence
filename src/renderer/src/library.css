@@ -14,7 +14,7 @@
   background: var(--still) 72% center/cover;
   mask-image: linear-gradient(90deg, black 60%, transparent);
   z-index: -1;
-  opacity: 0.55;
+  opacity: var(--ambient-alpha, 0.55);
   filter: blur(17px) saturate(1.45);
 }
 .ambient img {
@@ -31,8 +31,11 @@
   box-shadow:
     var(--edge),
     0 15px 36px -18px #16203642;
-  backdrop-filter: blur(26px) saturate(155%);
-  background: linear-gradient(115deg, #ffffff60, #fffcf638), #f5f8ff59;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  background:
+    linear-gradient(125deg, rgb(255 255 255 / 22%), rgb(255 252 246 / 6%)),
+    var(--glass-bg);
 }
 .library aside .brand {
   justify-content: start;
@@ -49,7 +52,7 @@
   min-height: 38px;
 }
 .library aside .chosen svg {
-  fill: #ff8b151c;
+  fill: var(--accent-soft);
   stroke-width: 2.25;
 }
 .library aside .chosen {
@@ -161,8 +164,9 @@
   font-size: 20px;
 }
 .home-art {
-  height: 24px;
+  height: 31px;
   width: auto;
+  display: block;
 }
 .toolbar-tools,
 .stepper,
@@ -180,7 +184,9 @@
 .stepper {
   border-radius: 24px;
   padding: 1px;
-  background: #fff9;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   box-shadow: var(--subtle);
 }
 .stepper button {
@@ -277,9 +283,11 @@
   border: 0;
   padding: 6px;
   border-radius: 17px;
-  background: linear-gradient(145deg, #ffffff8c, #f4f7fb40), #d9e3f34a;
-  backdrop-filter: blur(32px) saturate(185%) brightness(1.08);
-  -webkit-backdrop-filter: blur(32px) saturate(185%) brightness(1.08);
+  background:
+    linear-gradient(145deg, rgb(255 255 255 / 24%), transparent 60%),
+    var(--glass-menu-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
   box-shadow:
     inset 0 1px 1px #fffe,
     inset 0 0 0 1px #ffffff80,
@@ -341,7 +349,7 @@
 .choice-menu button .lucide-check {
   margin-left: auto;
   width: 16px;
-  color: #e77209;
+  color: var(--accent);
   stroke-width: 2.7;
 }
 .choice-menu button:hover:enabled,
@@ -383,7 +391,28 @@
   box-shadow: inset 0 1px 1px #ffffff85, inset 0 0 0 1px #ffffff40;
   backdrop-filter: blur(18px) saturate(175%);
 }
-.detail-actions > .metadata-tools { margin-left: auto; }
+.detail-shell > .metadata-tools {
+  position: absolute;
+  top: 20px;
+  right: 28px;
+  z-index: 4;
+}
+.detail-shell > .metadata-tools > .detail-tool-trigger {
+  width: 34px;
+  height: 34px;
+  background: rgb(16 19 26 / 52%);
+  color: #fff;
+  backdrop-filter: blur(16px);
+  box-shadow: inset 0 0.75px 0 rgb(255 255 255 / 32%);
+}
+.detail-shell > .metadata-tools > .detail-tool-trigger:is(:hover, :focus-visible) {
+  background: rgb(16 19 26 / 72%);
+  color: #fff;
+}
+.detail-shell > .metadata-tools .metadata-menu[popover] {
+  left: auto;
+  right: anchor(right);
+}
 .card-surface > .metadata-tools {
   position: absolute;
   top: 8px;
@@ -1046,8 +1075,7 @@
   transform: translateY(-1px);
 }
 .frosted[aria-pressed='true'],
-.favorite-btn[aria-pressed='true'],
-.detail-favorite[aria-pressed='true'] {
+.favorite-btn[aria-pressed='true'] {
   color: #ff9344;
 }
 .feature-arrows,
@@ -1115,9 +1143,11 @@
   overflow: hidden;
   border-radius: 15px;
   background:
-    radial-gradient(ellipse at 24% 45%, #fffdf672, transparent 73%),
-    linear-gradient(125deg, #ffffff52, transparent 54%, #ffffff0c), rgb(255 252 243 / 0.307);
-  backdrop-filter: blur(6.36px) brightness(0.67) contrast(0.2812) brightness(2.02) saturate(180%);
+    radial-gradient(ellipse at 24% 45%, rgb(255 253 246 / 38%), transparent 73%),
+    linear-gradient(125deg, rgb(255 255 255 / 28%), transparent 54%, rgb(255 255 255 / 6%)),
+    var(--glass-pane-bg);
+  backdrop-filter: var(--glass-pane-filter);
+  -webkit-backdrop-filter: var(--glass-pane-filter);
   box-shadow:
     inset 1px 1px 1.25px #fffffffa,
     inset 0 0 0 0.75px #ffffffb8,
@@ -1237,7 +1267,7 @@
 .posters .frame,
 .posters .placeholder {
   aspect-ratio: 2 / 3;
-  border-radius: 11px;
+  border-radius: var(--card-radius);
 }
 .posters .card-hover-actions {
   inset: auto 7px 9px;
@@ -1293,7 +1323,7 @@
 .placeholder,
 .skeleton {
   background: linear-gradient(120deg, #ebedf1, #f1f3f6, #e4e8ef);
-  border-radius: 14px;
+  border-radius: var(--card-radius);
 }
 .placeholder {
   aspect-ratio: 16/9;
@@ -1352,8 +1382,7 @@
 }
 .result-count {
   font:
-    500 13px Inter,
-    'Microsoft YaHei UI';
+    500 13px var(--font-ui);
   color: #626976;
   margin-right: 7px;
 }
@@ -1376,8 +1405,9 @@
   transform: translateX(-50%);
   padding: 10px 18px;
   border-radius: 21px;
-  backdrop-filter: blur(18px);
-  background: #ffffffdb;
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  background: var(--glass-menu-bg);
   box-shadow: var(--edge);
   display: flex;
   align-items: center;

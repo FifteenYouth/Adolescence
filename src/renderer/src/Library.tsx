@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react'
 import type { Movie, Session } from '../../shared/types'
+import type { Preferences, ShelfArtworkPref } from '../../shared/preferences'
 import { ChoiceMenu } from './ChoiceMenu'
 import { DetailView } from './DetailView'
 import { Home, type Layout } from './Home'
@@ -115,6 +116,10 @@ function LayoutMenu({ layout, change }: { layout: Layout; change: (value: Layout
       change={(next) => {
         change(next)
         localStorage.setItem('home-layout', next)
+        void desktop
+          .preferences()
+          .then((p) => (p.homeLayout === next ? p : desktop.savePreferences({ ...p, homeLayout: next })))
+          .catch(() => {})
       }}
     >
       <LayoutGlyph layout={layout} />
@@ -159,6 +164,24 @@ export function Library({
     const timer = setTimeout(() => setAdded(''), 2200)
     return () => clearTimeout(timer)
   }, [added])
+  useEffect(() => {
+    function onAppearance(e: Event) {
+      const detail = (e as CustomEvent<Partial<Preferences>>).detail
+      if (!detail) return
+      if (
+        detail.homeLayout === 'wide' ||
+        detail.homeLayout === 'split' ||
+        detail.homeLayout === 'compact'
+      ) {
+        setLayout(detail.homeLayout)
+      }
+      if (detail.shelfArtwork === 'poster' || detail.shelfArtwork === 'backdrop') {
+        setPoster(detail.shelfArtwork === 'poster')
+      }
+    }
+    window.addEventListener('adolescence-appearance', onAppearance)
+    return () => window.removeEventListener('adolescence-appearance', onAppearance)
+  }, [])
   const account = session.servers.find(s => s.id === active)!
   const [removing, ask] = useState<Session['servers'][number] | null>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -449,8 +472,17 @@ export function Library({
                     },
                   ]}
                   change={(value) => {
-                    setPoster(value === 'poster')
-                    localStorage.setItem('home-artwork', value)
+                    const artwork: ShelfArtworkPref = value === 'backdrop' ? 'backdrop' : 'poster'
+                    setPoster(artwork === 'poster')
+                    localStorage.setItem('home-artwork', artwork)
+                    void desktop
+                      .preferences()
+                      .then((p) =>
+                        p.shelfArtwork === artwork
+                          ? p
+                          : desktop.savePreferences({ ...p, shelfArtwork: artwork }),
+                      )
+                      .catch(() => {})
                   }}
                 >
                   {poster ? <RectangleVertical /> : <RectangleHorizontal />}

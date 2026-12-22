@@ -491,7 +491,12 @@ export class Emby {
       seasons,
       nextEpisode,
       dateCreated: raw.DateCreated ?? undefined,
-      mediaInfo: base.type === 'Series' ? undefined : extractMediaInfo(raw.MediaSources?.[0], raw),
+      mediaInfo:
+        base.type === 'Series'
+          ? raw.Path
+            ? { path: raw.Path, audio: [], subtitles: [] }
+            : undefined
+          : extractMediaInfo(raw.MediaSources?.[0], raw),
       otherVersions: base.type === 'Series' ? undefined : raw.MediaSources?.slice(1).map((source) => extractMediaInfo(source)),
     }
   }

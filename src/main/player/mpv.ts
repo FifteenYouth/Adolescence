@@ -695,6 +695,7 @@ export class Player {
       }
       if (m.request_id === 101 && loaded && typeof m.data === 'number') {
         update({ duration: m.data })
+        if (!source.itemId && m.data > 0) this.frames?.warm(m.data)
         if (!source.sourceBitrate) send(['get_property', 'file-size'], 104)
         refreshSpans()
       }

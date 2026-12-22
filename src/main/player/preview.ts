@@ -1,6 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, unlinkSync } from 'node:fs'
+import { mkdirSync, unlinkSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { createConnection, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +12,27 @@ import type { MediaSource } from './queue'
 function jpeg(data: Buffer) {
   if (data.length > 512 * 1024 || data[0] !== 0xff || data[1] !== 0xd8) return ''
   return 'data:image/jpeg;base64,' + data.toString('base64')
+}
+
+// Binary-subdivision (coarse-to-fine) timestamps so hovering anywhere on a local
+// timeline hits a nearby keyframe almost immediately while background pre-warming runs.
+export function coarseToFineSamples(duration: number, maxCount = 48): number[] {
+  if (!Number.isFinite(duration) || duration < 4 || maxCount <= 0) return []
+  const maxTime = Math.max(0, duration - 0.1)
+  const seen = new Set<number>()
+  const result: number[] = []
+  let denom = 2
+  while (result.length < maxCount && denom <= 128) {
+    for (let num = 1; num < denom && result.length < maxCount; num += 2) {
+      const sec = Math.floor(Math.min(maxTime, Math.max(0, (duration * num) / denom)))
+      if (!seen.has(sec)) {
+        seen.add(sec)
+        result.push(sec)
+      }
+    }
+    denom *= 2
+  }
+  return result
 }
 
 // BIF v0 uses little-endian timestamp/offset pairs followed by a sentinel offset.
@@ -60,12 +82,15 @@ function decodeFrame(exe: string, source: MediaSource, time: number, signal: Abo
       '--network-timeout=4',
       '--tls-verify=yes',
       '--vd-lavc-fast',
-      '--vd-lavc-skiploopfilter=nonkey',
-      '--vd-lavc-threads=2',
+      '--vd-lavc-skiploopfilter=all',
+      '--vd-lavc-skipframe=nonkey',
+      '--vd-lavc-threads=4',
+      '--sws-fast=yes',
+      '--sws-scaler=fast-bilinear',
       '--hr-seek=no',
       '--start=' + time,
       '--frames=1',
-      '--vf=scale=320:180:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+      '--vf=scale=288:162:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
       '--o=-',
       '--of=image2pipe',
       '--ovc=mjpeg',
@@ -92,20 +117,30 @@ function decodeFrame(exe: string, source: MediaSource, time: number, signal: Abo
 }
 
 type IpcReply = { request_id?: number; error?: string; event?: string }
+type LiveSlot = {
+  time: number
+  signal: AbortSignal
+  resolve: (frame: string) => void
+  onAbort: () => void
+}
 
 // Persistent headless mpv worker for local files: keeps the demuxer/decoder warm so
-// keyframe-first thumbnail seeks resolve in ~20-30ms instead of cold-starting mpv per hover.
+// keyframe-first thumbnail seeks resolve quickly without cold-starting mpv per hover,
+// using latest-wins single-slot scheduling so rapid scrubbing never builds a backlog.
 class LocalPreviewWorker {
   private readonly pipe: string
   private readonly outPath: string
   private ready?: Promise<boolean>
-  private queue: Promise<void> = Promise.resolve()
   private child?: ChildProcess
   private socket?: Socket
   private dead = false
   private waiters = new Map<number, (m: IpcReply) => void>()
   private nextId = 1
   private onEvent?: (event: string) => void
+  private running = false
+  private pendingLive?: LiveSlot
+  private lastTime?: number
+  private lastFrame = ''
 
   constructor(
     private exe: string,
@@ -162,9 +197,18 @@ class LocalPreviewWorker {
     })
   }
 
+  private clearPendingLive() {
+    if (!this.pendingLive) return
+    const slot = this.pendingLive
+    this.pendingLive = undefined
+    slot.signal.removeEventListener('abort', slot.onAbort)
+    slot.resolve('')
+  }
+
   private failAll() {
     this.dead = true
     this.onEvent = undefined
+    this.clearPendingLive()
     for (const [, fn] of this.waiters) fn({ error: 'disposed' })
     this.waiters.clear()
   }
@@ -219,13 +263,16 @@ class LocalPreviewWorker {
         '--ao=null',
         '--hwdec=no',
         '--vd-lavc-fast',
-        '--vd-lavc-skiploopfilter=nonkey',
-        '--vd-lavc-threads=2',
+        '--vd-lavc-skiploopfilter=all',
+        '--vd-lavc-skipframe=nonkey',
+        '--vd-lavc-threads=4',
+        '--sws-fast=yes',
+        '--sws-scaler=fast-bilinear',
         '--hr-seek=no',
         '--demuxer-readahead-secs=0',
-        '--vf=scale=320:180:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
+        '--vf=scale=288:162:flags=fast_bilinear:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p',
         '--screenshot-format=jpg',
-        '--screenshot-jpeg-quality=80',
+        '--screenshot-jpeg-quality=72',
         '--input-ipc-server=' + this.pipe,
       ]
       try {
@@ -285,30 +332,90 @@ class LocalPreviewWorker {
     return this.ready
   }
 
-  capture(time: number, signal: AbortSignal): Promise<string> {
-    const run = async (): Promise<string> => {
-      if (signal.aborted || this.dead) return ''
-      const ok = await this.start()
-      if (!ok || signal.aborted || this.dead) return ''
-      const restarted = this.waitEvent('playback-restart', 1200)
-      const seekRes = await this.send(['seek', time, 'absolute+keyframes'])
-      if (seekRes.error !== 'success') return ''
-      await restarted
-      if (signal.aborted || this.dead) return ''
-      const shotRes = await this.send(['screenshot-to-file', this.outPath, 'video'])
-      if (shotRes.error !== 'success' || signal.aborted || this.dead) return ''
-      try {
-        return jpeg(readFileSync(this.outPath))
-      } catch {
-        return ''
-      }
+  private async doCapture(time: number, signal: AbortSignal): Promise<string> {
+    if (signal.aborted || this.dead) return ''
+    if (this.lastTime !== undefined && this.lastFrame && Math.abs(time - this.lastTime) <= 0.5) {
+      return this.lastFrame
     }
-    const next = this.queue.then(run, run)
-    this.queue = next.then(
-      () => {},
-      () => {},
-    )
-    return next
+    const ok = await this.start()
+    if (!ok || signal.aborted || this.dead) return ''
+    const restarted = this.waitEvent('playback-restart', 800)
+    const seekRes = await this.send(['seek', time, 'absolute+keyframes'])
+    if (seekRes.error !== 'success') return ''
+    await restarted
+    if (signal.aborted || this.dead) return ''
+    const shotRes = await this.send(['screenshot-to-file', this.outPath, 'video'])
+    if (shotRes.error !== 'success' || signal.aborted || this.dead) return ''
+    try {
+      const frame = jpeg(await readFile(this.outPath))
+      if (frame) {
+        this.lastTime = time
+        this.lastFrame = frame
+      }
+      return frame
+    } catch {
+      return ''
+    }
+  }
+
+  private pump() {
+    if (this.running || this.dead) return
+    this.running = true
+    void (async () => {
+      try {
+        while (!this.dead && this.pendingLive) {
+          const slot = this.pendingLive
+          this.pendingLive = undefined
+          slot.signal.removeEventListener('abort', slot.onAbort)
+          if (slot.signal.aborted) {
+            slot.resolve('')
+            continue
+          }
+          const frame = await this.doCapture(slot.time, slot.signal).catch(() => '')
+          slot.resolve(frame)
+        }
+      } finally {
+        this.running = false
+        if (!this.dead && this.pendingLive) this.pump()
+      }
+    })()
+  }
+
+  capture(time: number, signal: AbortSignal): Promise<string> {
+    if (signal.aborted || this.dead) return Promise.resolve('')
+    if (this.lastTime !== undefined && this.lastFrame && Math.abs(time - this.lastTime) <= 0.5) {
+      return Promise.resolve(this.lastFrame)
+    }
+    this.clearPendingLive()
+    return new Promise<string>((resolve) => {
+      const slot: LiveSlot = {
+        time,
+        signal,
+        resolve,
+        onAbort: () => {
+          if (this.pendingLive === slot) {
+            this.pendingLive = undefined
+            resolve('')
+          }
+        },
+      }
+      this.pendingLive = slot
+      signal.addEventListener('abort', slot.onAbort, { once: true })
+      this.pump()
+    })
+  }
+
+  async captureBackground(time: number, signal: AbortSignal): Promise<string> {
+    if (this.running || this.pendingLive || signal.aborted || this.dead) return ''
+    this.running = true
+    try {
+      return await this.doCapture(time, signal)
+    } catch {
+      return ''
+    } finally {
+      this.running = false
+      if (!this.dead && this.pendingLive) this.pump()
+    }
   }
 
   dispose() {
@@ -349,6 +456,9 @@ export class PreviewFrames {
   private pending?: AbortController
   private cache = new Map<number, string>()
   private worker?: LocalPreviewWorker
+  private duration = 0
+  private prewarming = false
+  private userActiveUntil = 0
 
   constructor(
     private exe: string,
@@ -364,11 +474,47 @@ export class PreviewFrames {
     }
   }
 
-  warm() {
+  private remember(key: number, frame: string) {
+    if (!frame) return
+    if (this.cache.has(key)) this.cache.delete(key)
+    else if (this.cache.size >= 600) this.cache.delete(this.cache.keys().next().value!)
+    this.cache.set(key, frame)
+  }
+
+  private async prewarm(duration: number) {
+    if (this.prewarming || this.session.signal.aborted) return
+    this.prewarming = true
+    const worker = this.worker
+    if (!worker) return
+    try {
+      const ok = await worker.start()
+      if (!ok || this.session.signal.aborted) return
+      const samples = coarseToFineSamples(duration, 48)
+      for (const sec of samples) {
+        if (this.session.signal.aborted) break
+        while (!this.session.signal.aborted && Date.now() < this.userActiveUntil) {
+          await delay(250, undefined, { signal: this.session.signal }).catch(() => {})
+        }
+        if (this.session.signal.aborted) break
+        if (this.cache.has(sec)) continue
+        const frame = await worker.captureBackground(sec, this.session.signal)
+        if (frame && !this.session.signal.aborted) this.remember(sec, frame)
+        await delay(15, undefined, { signal: this.session.signal }).catch(() => {})
+      }
+    } catch {
+      // Ignore background pre-warm failures; live hover still decodes on demand.
+    }
+  }
+
+  warm(duration?: number) {
     if (this.source.itemId || this.source.thumbnails || this.session.signal.aborted) return
     if (!this.exe || !this.source.url) return
+    if (duration && Number.isFinite(duration) && duration > this.duration) {
+      this.duration = duration
+    }
     this.worker ??= new LocalPreviewWorker(this.exe, this.source.url, this.tempDir)
     void this.worker.start().catch(() => {})
+    if (this.duration >= 4 && !this.prewarming) void this.prewarm(this.duration)
   }
 
   dispose() {
@@ -384,8 +530,13 @@ export class PreviewFrames {
     if (time === null || this.session.signal.aborted) return ''
     const isRemote = !!this.source.itemId
     if (isRemote && this.mode === 'off') return ''
+    if (!isRemote) this.userActiveUntil = Date.now() + 800
     const key = Math.floor(time)
-    const hit = this.cache.get(key)
+    const hit =
+      this.cache.get(key) ??
+      (!isRemote && this.duration > 1800
+        ? (this.cache.get(key - 1) ?? this.cache.get(key + 1))
+        : undefined)
     if (hit) return hit
     const pending = new AbortController()
     this.pending = pending
@@ -414,8 +565,7 @@ export class PreviewFrames {
       }
     }
     if (pending.signal.aborted || !frame) return ''
-    if (this.cache.size >= 200) this.cache.delete(this.cache.keys().next().value!)
-    this.cache.set(key, frame)
+    this.remember(key, frame)
     return frame
   }
 }
