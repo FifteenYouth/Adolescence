@@ -120,8 +120,8 @@
 
 前往 [GitHub Releases](https://github.com/FifteenYouth/Adolescence/releases) 下载最新的 `Adolescence-Setup-<version>.exe`，双击安装即可使用——安装包已内置 Electron、mpv 与全部运行资源，无需安装 Node.js，也不需要管理员权限。
 
-- 默认安装到当前用户目录 `%LOCALAPPDATA%\Programs\Adolescence`，并创建桌面与开始菜单快捷方式。
-- 应用数据与配置保存在 `%APPDATA%\Adolescence`（卸载时默认保留）。
+- 安装时可自定义安装位置：启动安装程序后直接进入「选定安装位置」页面，可直接修改路径，或点击「浏览(B)...」选择任意文件夹（默认 `%LOCALAPPDATA%\Programs\Adolescence`）。
+- 按当前用户安装，全程无需管理员权限；安装完成后创建桌面与开始菜单快捷方式，应用数据与配置保存在 `%APPDATA%\Adolescence`（卸载时默认保留）。
 - 同一 Release 页面还提供免安装的 `win-x64-portable.zip`，解压后运行 `win-unpacked/Adolescence.exe` 即可。
 
 ### 环境要求（源码开发 / 打包）
