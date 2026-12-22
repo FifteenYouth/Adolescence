@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it, expect, afterEach } from 'vitest'
@@ -169,6 +169,58 @@ describe('local db and scanner', () => {
       const films = await provider.browse({ library: folder.id, subPath: 'Films', search: '', offset: 0, mode: 'library' })
       expect(films.total).toBe(1)
       expect(films.items[0].type).toBe('Movie')
+    } finally {
+      provider.close()
+    }
+  })
+
+  it('renames and deletes real local files while syncing sidecars and DB rows', async () => {
+    const dataRoot = makeTemp('adol-fs-data-')
+    const mediaRoot = makeTemp('adol-fs-media-')
+    const moviePath = join(mediaRoot, 'OldName.2024.mkv')
+    const nfoPath = join(mediaRoot, 'OldName.2024.nfo')
+    const subPath = join(mediaRoot, 'OldName.2024.zh.srt')
+    writeFileSync(moviePath, 'video-bytes')
+    writeFileSync(nfoPath, '<movie/>')
+    writeFileSync(subPath, '1\n00:00:00,000 --> 00:00:01,000\nhi')
+
+    const trashed: string[] = []
+    const provider = new LocalLibraryProvider(dataRoot, () => true, {
+      trashItem: async (p) => {
+        trashed.push(p)
+        rmSync(p, { recursive: true, force: true })
+      },
+    })
+    try {
+      const { folder } = await provider.addFolder({ path: mediaRoot, contentKind: 'Mixed' })
+      const cat = await provider.browse({ library: folder.id, search: '', offset: 0, mode: 'library' })
+      expect(cat.items).toHaveLength(1)
+      const itemId = cat.items[0].id
+
+      // Reject path traversal and illegal chars
+      expect(() => provider.renameItemFile(itemId, '../escape')).toThrow()
+      expect(() => provider.renameItemFile(itemId, 'bad:name')).toThrow()
+
+      // Rename preserving extension + syncing sidecar NFO and SRT
+      const renamed = provider.renameItemFile(itemId, 'NewName.2024')
+      expect(renamed.name).toBe('NewName.2024.mkv')
+      expect(existsSync(moviePath)).toBe(false)
+      expect(existsSync(nfoPath)).toBe(false)
+      expect(existsSync(subPath)).toBe(false)
+      expect(existsSync(join(mediaRoot, 'NewName.2024.mkv'))).toBe(true)
+      expect(existsSync(join(mediaRoot, 'NewName.2024.nfo'))).toBe(true)
+      expect(existsSync(join(mediaRoot, 'NewName.2024.zh.srt'))).toBe(true)
+
+      const info = provider.itemFileInfo(itemId)
+      expect(info.name).toBe('NewName.2024')
+      expect(info.ext).toBe('.mkv')
+
+      // Delete moves real file to trash and removes DB row
+      await provider.deleteItemFile(itemId)
+      expect(trashed).toEqual([join(mediaRoot, 'NewName.2024.mkv')])
+      expect(existsSync(join(mediaRoot, 'NewName.2024.mkv'))).toBe(false)
+      const after = await provider.browse({ library: folder.id, search: '', offset: 0, mode: 'library' })
+      expect(after.total).toBe(0)
     } finally {
       provider.close()
     }

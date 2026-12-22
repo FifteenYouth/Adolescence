@@ -464,6 +464,9 @@ export interface Desktop {
   localScrapeCancel(): Promise<LocalScrapeStatus>
   localClearImageCache(): Promise<{ freedBytes: number }>
   localProbeItem(id: string): Promise<MediaInfo | null>
+  localItemPath(id: string): Promise<{ path: string; name: string; ext: string; isDirectory: boolean; offline: boolean }>
+  localRenameItem(input: { id: string; name: string }): Promise<{ name: string; path: string }>
+  localDeleteItem(id: string): Promise<void>
   openPaths(paths: string[]): Promise<void>
   openStreamUrl(input: { url: string; userAgent?: string; referer?: string }): Promise<void>
   exportPreferences(): Promise<string | null>

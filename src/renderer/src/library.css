@@ -772,6 +772,33 @@
   color: #fff;
   background: #a9413c;
 }
+.metadata-tools .metadata-menu .metadata-menu-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: rgba(128, 128, 128, .2);
+}
+.metadata-file-path {
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, .1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-all;
+  opacity: .85;
+}
+.metadata-confirm > .metadata-file-path {
+  margin: 0 22px 12px;
+}
+.metadata-file-warn {
+  margin: 0 22px 12px;
+  font-size: 12.5px;
+  color: #b45309;
+}
+.metadata-dialog form > .metadata-file-warn {
+  margin: 0;
+}
 @media (max-width: 660px) {
   .identify-query {
     grid-template-columns: minmax(0, 1fr) minmax(80px, 104px);

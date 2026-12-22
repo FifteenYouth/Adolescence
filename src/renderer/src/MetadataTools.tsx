@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Image, LoaderCircle, MoreHorizontal, Pencil, RefreshCw, RotateCw, ScanSearch, Unlink, Upload, X } from 'lucide-react'
+import { FilePenLine, Image, LoaderCircle, MoreHorizontal, Pencil, RefreshCw, RotateCw, ScanSearch, Trash2, Unlink, Upload, X } from 'lucide-react'
 import type { Identification, Movie, RemoteImage } from '../../shared/types'
 
 const desktop = window.desktop
@@ -47,6 +47,8 @@ type ToolProps = {
   changed: () => Promise<void>
   failed: (message: string) => void
   card?: boolean
+  isLocal?: boolean
+  onDeleted?: () => void
 }
 
 export function MetadataTools(props: ToolProps) {
@@ -72,7 +74,7 @@ export function MetadataTools(props: ToolProps) {
   )
 }
 
-function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: ToolProps & {
+function MetadataMenu({ detail, changed, failed, card, isLocal, onDeleted, id, busy, setBusy }: ToolProps & {
   id: string
   busy: boolean
   setBusy: (busy: boolean) => void
@@ -84,6 +86,8 @@ function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: Tool
   const editDialog = useRef<HTMLDialogElement>(null)
   const removeDialog = useRef<HTMLDialogElement>(null)
   const imageDialog = useRef<HTMLDialogElement>(null)
+  const renameDialog = useRef<HTMLDialogElement>(null)
+  const deleteFileDialog = useRef<HTMLDialogElement>(null)
   const [open, setOpen] = useState<'edit' | 'identify' | null>(null)
   const [name, setName] = useState(detail.title)
   const [original, setOriginal] = useState(detail.originalTitle ?? '')
@@ -94,6 +98,10 @@ function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: Tool
   const [imageTask, setImageTask] = useState<'search' | 'apply' | 'upload' | null>(null)
   const [matching, setMatching] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [deleteFileOpen, setDeleteFileOpen] = useState(false)
+  const [fileInfo, setFileInfo] = useState<{ path: string; name: string; ext: string; isDirectory: boolean; offline: boolean } | null>(null)
+  const [fileName, setFileName] = useState('')
   const [imageType, setImageType] = useState<'Primary' | 'Backdrop' | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -132,6 +140,22 @@ function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: Tool
       if (node?.open) node.close()
     }
   }, [confirmRemove])
+  useEffect(() => {
+    const node = renameDialog.current
+    if (renameOpen && node && !node.open) node.showModal()
+    if (!renameOpen && node?.open) node.close()
+    return () => {
+      if (node?.open) node.close()
+    }
+  }, [renameOpen])
+  useEffect(() => {
+    const node = deleteFileDialog.current
+    if (deleteFileOpen && node && !node.open) node.showModal()
+    if (!deleteFileOpen && node?.open) node.close()
+    return () => {
+      if (node?.open) node.close()
+    }
+  }, [deleteFileOpen])
   useEffect(() => {
     const node = imageDialog.current
     if (imageType && node && !node.open) node.showModal()
@@ -256,6 +280,32 @@ function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: Tool
         <button role="menuitem" className="metadata-danger" onClick={() => { setConfirmRemove(true); closeMenu() }}>
           <Unlink /><span>移除识别</span>
         </button>
+        {isLocal && (
+          <>
+            <div className="metadata-menu-divider" role="separator" />
+            <button role="menuitem" disabled={busy} onClick={() => {
+              closeMenu()
+              void run(async () => {
+                const info = await desktop.localItemPath(detail.id)
+                setFileInfo(info)
+                setFileName(info.name)
+                setRenameOpen(true)
+              })
+            }}>
+              <FilePenLine /><span>重命名文件</span>
+            </button>
+            <button role="menuitem" className="metadata-danger" disabled={busy} onClick={() => {
+              closeMenu()
+              void run(async () => {
+                const info = await desktop.localItemPath(detail.id)
+                setFileInfo(info)
+                setDeleteFileOpen(true)
+              })
+            }}>
+              <Trash2 /><span>删除本地文件</span>
+            </button>
+          </>
+        )}
       </div>
 
       {open && (
@@ -336,6 +386,35 @@ function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: Tool
         <header><div><small>{detail.title}</small><h2>移除识别信息？</h2></div><button disabled={busy} aria-label="关闭" onClick={() => setConfirmRemove(false)}><X /></button></header>
         <p>这会清除当前影片的外部识别信息。刮削器之后可能重新匹配此影片。</p>
         <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button disabled={busy} onClick={() => setConfirmRemove(false)}>取消</button><button className="metadata-danger-button" disabled={busy} onClick={() => void run(async () => { await desktop.removeIdentification(detail.id); await changed(); setConfirmRemove(false) })}>移除识别</button></footer>
+      </dialog>}
+
+      {renameOpen && fileInfo && <dialog ref={renameDialog} className="metadata-dialog" aria-modal="true" aria-label="重命名本地文件" onCancel={e => busy ? e.preventDefault() : setRenameOpen(false)}>
+        <header><div><small>{detail.title}</small><h2>{fileInfo.isDirectory ? "重命名剧集目录" : "重命名本地文件"}</h2></div><button disabled={busy} aria-label="关闭" onClick={() => setRenameOpen(false)}><X /></button></header>
+        <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault()
+          void run(async () => {
+            if (!fileName.trim()) throw new Error("名称不能为空。")
+            await desktop.localRenameItem({ id: detail.id, name: fileName.trim() })
+            await changed()
+            setRenameOpen(false)
+          })
+        }}>
+          <p className="metadata-file-path" title={fileInfo.path}>{fileInfo.path}</p>
+          <label>
+            {fileInfo.isDirectory ? "新目录名" : fileInfo.ext ? `新文件名（将保留 ${fileInfo.ext} 扩展名）` : "新文件名"}
+            <input autoFocus maxLength={180} value={fileName} disabled={busy || fileInfo.offline} onChange={(e) => setFileName(e.target.value)} />
+          </label>
+          {fileInfo.offline && <p className="metadata-file-warn">所在磁盘未接入，暂无法重命名实际文件。</p>}
+          <footer><span role="status" className={error ? "error" : ""}>{error}</span><button type="button" disabled={busy} onClick={() => setRenameOpen(false)}>取消</button><button className="metadata-primary" disabled={busy || fileInfo.offline}>{busy ? <LoaderCircle className="metadata-spinner" /> : null}重命名</button></footer>
+        </form>
+      </dialog>}
+
+      {deleteFileOpen && fileInfo && <dialog ref={deleteFileDialog} className="metadata-dialog metadata-confirm" aria-modal="true" aria-label="删除本地文件" onCancel={e => busy ? e.preventDefault() : setDeleteFileOpen(false)}>
+        <header><div><small>{detail.title}</small><h2>{fileInfo.isDirectory ? "删除剧集目录？" : "删除本地文件？"}</h2></div><button disabled={busy} aria-label="关闭" onClick={() => setDeleteFileOpen(false)}><X /></button></header>
+        <p>将把以下实际{fileInfo.isDirectory ? "目录" : "文件"}移入系统回收站，并从本地媒体库移除记录（可从回收站恢复）：</p>
+        <p className="metadata-file-path" title={fileInfo.path}>{fileInfo.path}</p>
+        {fileInfo.offline && <p className="metadata-file-warn">所在磁盘未接入，暂无法删除实际文件。</p>}
+        <footer><span role="status" className={error ? "error" : ""}>{error}</span><button disabled={busy} onClick={() => setDeleteFileOpen(false)}>取消</button><button className="metadata-danger-button" disabled={busy || fileInfo.offline} onClick={() => void run(async () => { await desktop.localDeleteItem(detail.id); setDeleteFileOpen(false); await changed(); onDeleted?.() })}>移入回收站</button></footer>
       </dialog>}
     </>
   )

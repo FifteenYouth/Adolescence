@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, safeStorage, session, powerSaveBlocker } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, safeStorage, session, shell, powerSaveBlocker } from 'electron'
 import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
@@ -93,6 +93,7 @@ async function start() {
       },
       fetchFn: (url, init) => net.fetch(url, init),
       mpvExe: () => mpvExe,
+      trashItem: (p) => shell.trashItem(p),
     },
   )
   let localActive = false
@@ -419,6 +420,19 @@ async function start() {
     localScrapeCancel: async () => localProvider.cancelScrape(),
     localClearImageCache: async () => localProvider.clearImageCache(),
     localProbeItem: async (itemId) => localProvider.probeItem(id.parse(itemId)),
+    localItemPath: async (value) => {
+      if (!localActive) throw new UserError("仅本地媒体库支持查看文件路径。")
+      return localProvider.itemFileInfo(id.parse(value))
+    },
+    localRenameItem: async (input) => {
+      if (!localActive) throw new UserError("仅本地媒体库支持重命名本地文件。")
+      const d = z.object({ id, name: z.string().trim().min(1).max(180) }).parse(input)
+      return localProvider.renameItemFile(d.id, d.name)
+    },
+    localDeleteItem: async (value) => {
+      if (!localActive) throw new UserError("仅本地媒体库支持删除本地文件。")
+      await localProvider.deleteItemFile(id.parse(value))
+    },
     openPaths: async (paths) => {
       const list = z
         .array(z.string().trim().min(1).max(1024).refine((v) => !/[\r\n\0]/.test(v)))

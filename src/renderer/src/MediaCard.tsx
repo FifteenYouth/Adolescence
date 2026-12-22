@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Film, Heart, Play, ListPlus } from 'lucide-react'
 import { MetadataTools } from './MetadataTools'
-import type { Movie } from '../../shared/types'
+import { LOCAL_SERVER_ID, type Movie } from '../../shared/types'
 
 export type Actions = {
   append?: (item: Movie) => void
@@ -103,6 +103,7 @@ export function Card({ item, actions, poster = false }: { item: Movie; actions: 
         <MetadataTools
           key={item.id}
           card
+          isLocal={actions.server === LOCAL_SERVER_ID}
           detail={item.type === 'Episode' && item.seriesId
             ? { id: item.seriesId, type: 'Series', title: displayTitle }
             : item}

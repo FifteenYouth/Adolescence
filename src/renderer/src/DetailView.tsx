@@ -428,7 +428,7 @@ export function DetailView({
         <ChevronLeft />
         {episode ? '返回剧集' : '返回'}
       </button>
-      <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
+      <MetadataTools detail={detail} isLocal={server === 'local'} changed={refreshMetadata} failed={onError} onDeleted={episode ? () => showEpisode('') : onBack} />
 
       <section className="detail-hero" ref={hero} tabIndex={-1}>
         <div className="detail-scene" aria-hidden="true">

@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import type {
   Browse,
   Catalog,
@@ -48,6 +48,7 @@ export type LocalProviderDeps = {
   secretPath?: string
   fetchFn?: FetchLike
   mpvExe?: () => string | undefined
+  trashItem?: (path: string) => Promise<void>
 }
 
 function dirSizeBytes(dir: string): number {
@@ -80,6 +81,7 @@ export class LocalLibraryProvider implements MediaProvider {
   private readonly savePreferences?: (patch: Partial<Preferences>) => Preferences
   private readonly fetchFn?: FetchLike
   private readonly mpvExe?: () => string | undefined
+  private readonly trashItem?: (path: string) => Promise<void>
   private readonly pendingPersonImages = new Map<string, Promise<string>>()
 
   constructor(
@@ -96,6 +98,7 @@ export class LocalLibraryProvider implements MediaProvider {
     this.secrets = new TmdbSecretStore(deps?.secretPath ?? join(baseDir, 'tmdb.bin'), deps?.cipher)
     this.fetchFn = deps?.fetchFn
     this.mpvExe = deps?.mpvExe
+    this.trashItem = deps?.trashItem
     this.savePreferences = deps?.savePreferences
     this.getPreferences =
       deps?.getPreferences ??
@@ -584,5 +587,177 @@ export class LocalLibraryProvider implements MediaProvider {
     const client = this.createTmdbClient(true)
     const ok = await this.scraper.scrapeOne(client, input.id, undefined, input.mode === 'replace')
     if (!ok) throw new UserError('刷新元数据失败，请检查 TMDB 配置或影片名称。')
+  }
+
+  private assertPathInsideFolder(folderRoot: string, targetPath: string): void {
+    const root = resolve(folderRoot)
+    const target = resolve(targetPath)
+    const rel = relative(root, target)
+    if (!rel || rel.startsWith("..") || /^([a-zA-Z]:|\\|\/)/.test(rel)) {
+      throw new UserError("目标路径超出所属媒体文件夹范围，已阻止操作。")
+    }
+  }
+
+  private validateFileName(raw: string): string {
+    const name = raw.trim()
+    if (!name) throw new UserError("文件名不能为空。")
+    if (name.length > 180) throw new UserError("文件名过长（最多 180 个字符）。")
+    if (name === "." || name === ".." || name.includes("/") || name.includes("\\")) {
+      throw new UserError("文件名不能包含路径分隔符或相对路径。")
+    }
+    if (/[<>:"|?*\x00-\x1f]/.test(name)) {
+      throw new UserError("文件名包含 Windows 非法字符。")
+    }
+    if (/[. ]$/.test(name)) {
+      throw new UserError("文件名不能以空格或句点结尾。")
+    }
+    return name
+  }
+
+  itemFileInfo(itemId: string): { path: string; name: string; ext: string; isDirectory: boolean; offline: boolean } {
+    const row = this.db.getItemRow(itemId)
+    if (!row) throw new UserError("条目不存在。")
+    const absPath = this.db.getAbsoluteItemPath(row)
+    const isDirectory = row.item_type === "Series"
+    const base = basename(absPath)
+    const ext = isDirectory ? "" : extname(base)
+    return {
+      path: absPath,
+      name: ext ? base.slice(0, -ext.length) : base,
+      ext,
+      isDirectory,
+      offline: row.is_online !== 1,
+    }
+  }
+
+  renameItemFile(itemId: string, rawName: string): { name: string; path: string } {
+    const row = this.db.getItemRow(itemId)
+    if (!row) throw new UserError("条目不存在。")
+    if (row.is_online !== 1) throw new UserError("所在磁盘未接入，无法重命名实际文件。")
+    const folder = this.db.getFolder(row.folder_id)
+    if (!folder) throw new UserError("所属文件夹记录不存在。")
+    const folderRoot = resolveAbsolutePath(folder.last_mount_root, folder.rel_path)
+    const oldAbs = this.db.getAbsoluteItemPath(row)
+    this.assertPathInsideFolder(folderRoot, oldAbs)
+    if (!existsSync(oldAbs)) throw new UserError("实际文件或目录不存在，可能已被移动或删除。")
+
+    const isDir = row.item_type === "Series"
+    const cleaned = this.validateFileName(rawName)
+    const oldBase = basename(oldAbs)
+    const oldExt = isDir ? "" : extname(oldBase)
+    let finalBase = cleaned
+    if (!isDir && oldExt) {
+      finalBase = cleaned.toLowerCase().endsWith(oldExt.toLowerCase()) ? cleaned : `${cleaned}${oldExt}`
+    }
+    const parentDir = dirname(oldAbs)
+    const newAbs = join(parentDir, finalBase)
+    this.assertPathInsideFolder(folderRoot, newAbs)
+    if (newAbs === oldAbs) return { name: finalBase, path: oldAbs }
+
+    const caseOnly = newAbs.toLowerCase() === oldAbs.toLowerCase()
+    if (!caseOnly && existsSync(newAbs)) {
+      throw new UserError(`已存在同名${isDir ? "目录" : "文件"}「${finalBase}」，请换一个名称。`)
+    }
+
+    try {
+      renameSync(oldAbs, newAbs)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "未知错误"
+      throw new UserError(`重命名失败：${msg}`)
+    }
+
+    // Also rename matching sidecar NFO / subtitles for single video files.
+    if (!isDir && oldExt) {
+      const oldStem = oldBase.slice(0, -oldExt.length)
+      const newStem = finalBase.slice(0, -oldExt.length)
+      const sidecarRe = /\.(nfo|srt|ass|ssa|vtt|sub|idx)$/i
+      try {
+        for (const entry of readdirSync(parentDir)) {
+          if (entry === oldBase || entry === finalBase) continue
+          if (!sidecarRe.test(entry)) continue
+          if (entry.toLowerCase().startsWith(oldStem.toLowerCase() + ".")) {
+            const suffix = entry.slice(oldStem.length)
+            const targetSidecar = join(parentDir, `${newStem}${suffix}`)
+            if (!existsSync(targetSidecar)) {
+              try { renameSync(join(parentDir, entry), targetSidecar) } catch {}
+            }
+          }
+        }
+      } catch {}
+    }
+
+    const newRel = relative(folderRoot, newAbs)
+    const oldRel = row.rel_path
+    const now = new Date().toISOString()
+    let mtimeMs = row.file_mtime_ms
+    if (!isDir) {
+      try { mtimeMs = statSync(newAbs).mtimeMs } catch {}
+    }
+    this.db.db.exec("BEGIN")
+    try {
+      this.db.db
+        .prepare(`UPDATE items SET rel_path = ?, file_mtime_ms = ?, updated_at = ? WHERE id = ?`)
+        .run(newRel, mtimeMs, now, itemId)
+      if (isDir) {
+        const prefixOld = oldRel.replace(/\\/g, "/").replace(/\/+$/, "") + "/"
+        const eps = this.db.db
+          .prepare(`SELECT id, rel_path FROM items WHERE parent_id = ?`)
+          .all(itemId) as { id: string; rel_path: string }[]
+        const updEp = this.db.db.prepare(`UPDATE items SET rel_path = ?, updated_at = ? WHERE id = ?`)
+        for (const ep of eps) {
+          const normEp = ep.rel_path.replace(/\\/g, "/")
+          if (normEp.startsWith(prefixOld)) {
+            const suffix = ep.rel_path.slice(prefixOld.length)
+            updEp.run(join(newRel, suffix), now, ep.id)
+          }
+        }
+      }
+      this.db.db.exec("COMMIT")
+    } catch (e) {
+      this.db.db.exec("ROLLBACK")
+      throw e
+    }
+    return { name: finalBase, path: newAbs }
+  }
+
+  async deleteItemFile(itemId: string): Promise<void> {
+    const row = this.db.getItemRow(itemId)
+    if (!row) throw new UserError("条目不存在。")
+    if (row.is_online !== 1) throw new UserError("所在磁盘未接入，无法删除实际文件。")
+    const folder = this.db.getFolder(row.folder_id)
+    if (!folder) throw new UserError("所属文件夹记录不存在。")
+    const folderRoot = resolveAbsolutePath(folder.last_mount_root, folder.rel_path)
+    const absPath = this.db.getAbsoluteItemPath(row)
+    this.assertPathInsideFolder(folderRoot, absPath)
+
+    const targetImages: string[] = []
+    if (row.poster_path) targetImages.push(join(this.imagesDir, row.poster_path))
+    if (row.backdrop_path) targetImages.push(join(this.imagesDir, row.backdrop_path))
+    if (row.item_type === "Series") {
+      const epImgs = this.db.db
+        .prepare(`SELECT poster_path, backdrop_path FROM items WHERE parent_id = ?`)
+        .all(itemId) as { poster_path: string | null; backdrop_path: string | null }[]
+      for (const e of epImgs) {
+        if (e.poster_path) targetImages.push(join(this.imagesDir, e.poster_path))
+        if (e.backdrop_path) targetImages.push(join(this.imagesDir, e.backdrop_path))
+      }
+    }
+
+    if (existsSync(absPath)) {
+      if (!this.trashItem) {
+        throw new UserError("当前环境不支持移入系统回收站，已取消删除。")
+      }
+      try {
+        await this.trashItem(absPath)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "未知错误"
+        throw new UserError(`移入回收站失败：${msg}`)
+      }
+    }
+
+    this.db.db.prepare(`DELETE FROM items WHERE id = ?`).run(itemId)
+    for (const img of targetImages) {
+      try { if (existsSync(img)) rmSync(img, { force: true }) } catch {}
+    }
   }
 }
