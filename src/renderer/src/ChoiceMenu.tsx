@@ -9,6 +9,8 @@ export function ChoiceMenu<T extends string>({
   change,
   children,
   title,
+  disabled,
+  renderAction,
 }: {
   name: string
   label: string
@@ -17,6 +19,8 @@ export function ChoiceMenu<T extends string>({
   change: (value: T) => void
   children: ReactNode
   title?: string
+  disabled?: boolean
+  renderAction?: (value: T, close: () => void) => ReactNode
 }) {
   const stableId = 'choice-' + useId().replace(/[^a-z0-9_-]/gi, '-')
   const popoverId = stableId + '-menu'
@@ -26,8 +30,13 @@ export function ChoiceMenu<T extends string>({
   function hidePopup() {
     if (popup.current?.matches(':popover-open')) popup.current.hidePopover()
   }
+  function close() {
+    hidePopup()
+    trigger.current?.focus({ preventScroll: true })
+  }
   function focusItem(index: number) {
-    const options = popup.current!.querySelectorAll('button')
+    const options = popup.current!.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')
+    if (!options.length) return
     const item = options[(index + options.length) % options.length]
     item.focus({ preventScroll: true })
     item.scrollIntoView({ block: 'nearest' })
@@ -36,6 +45,8 @@ export function ChoiceMenu<T extends string>({
     <div className={name + '-tool'}>
       <button
         ref={trigger}
+        type="button"
+        disabled={disabled || !options.length}
         style={{ anchorName }}
         aria-label={label}
         aria-haspopup="menu"
@@ -65,38 +76,52 @@ export function ChoiceMenu<T extends string>({
           if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget))
             hidePopup()
         }}
+        onKeyDown={(e) => {
+          if (e.altKey || e.ctrlKey || e.metaKey) return
+          const row = (e.target as HTMLElement).closest('[data-choice]')
+          if (!row) return
+          const i = Number(row.getAttribute('data-choice'))
+          const target = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: options.length - 1 }
+          if (Object.hasOwn(target, e.key)) {
+            e.preventDefault()
+            focusItem(target[e.key as keyof typeof target])
+          } else if (renderAction && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+            e.preventDefault()
+            row.querySelector<HTMLButtonElement>(e.key === 'ArrowRight' ? '[role=menuitem]' : '[role=menuitemradio]')?.focus()
+          } else if (e.key === 'Escape' || e.key === 'Tab') {
+            close()
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+          }
+        }}
       >
-        {options.map(({ value: option, content }, i) => (
-          <button
-            key={option}
-            role="menuitemradio"
-            tabIndex={-1}
-            aria-checked={value === option}
-            onClick={() => {
-            hidePopup()
-              trigger.current?.focus({ preventScroll: true })
-              change(option)
-            }}
-            onKeyDown={(e) => {
-              if (e.altKey || e.ctrlKey || e.metaKey) return
-              const target = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: options.length - 1 }
-              if (Object.hasOwn(target, e.key)) {
-                e.preventDefault()
-                focusItem(target[e.key as keyof typeof target])
-              } else if (e.key === 'Escape' || e.key === 'Tab') {
-                hidePopup()
-                trigger.current?.focus({ preventScroll: true })
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                }
-              }
-            }}
-          >
-            {content}
-            {value === option && <Check aria-hidden="true" />}
-          </button>
-        ))}
+        {options.map(({ value: option, content }, i) => {
+          const choice = (
+            <button
+              type="button"
+              key={option}
+              data-choice={renderAction ? undefined : i}
+              role="menuitemradio"
+              tabIndex={-1}
+              aria-checked={value === option}
+              onClick={() => {
+                close()
+                change(option)
+              }}
+            >
+              {content}
+              {value === option && <Check aria-hidden="true" />}
+            </button>
+          )
+          return renderAction ? (
+            <div key={option} data-choice={i} className="choice-row" role="none">
+              {choice}
+              {renderAction(option, close)}
+            </div>
+          ) : choice
+        })}
       </div>
     </div>
   )

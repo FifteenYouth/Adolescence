@@ -28,6 +28,7 @@ import type { Movie, Session } from '../../shared/types'
 import { ChoiceMenu } from './ChoiceMenu'
 import { DetailView } from './DetailView'
 import { Home, type Layout } from './Home'
+import { RemovalDialog } from './RemovalDialog'
 import { LibraryAdmin } from './LibraryAdmin'
 import { Wall, type Section } from './Wall'
 import type { Actions } from './MediaCard'
@@ -158,7 +159,8 @@ export function Library({
     const timer = setTimeout(() => setAdded(''), 2200)
     return () => clearTimeout(timer)
   }, [added])
-  const [confirm, ask] = useState(false)
+  const account = session.servers.find(s => s.id === active)!
+  const [removing, ask] = useState<Session['servers'][number] | null>(null)
   const search = useRef<HTMLInputElement>(null)
   const route = routes[index]
   const isHome = route.mode === 'home'
@@ -171,12 +173,12 @@ export function Library({
   const adminQuery = useQuery({
     queryKey: ['admin-status', active],
     staleTime: 60000,
-    queryFn: () => desktop.adminStatus().catch(() => null),
+    queryFn: () => desktop.adminStatus(),
   })
   function reset() {
     select('')
     warn('')
-    ask(false)
+    ask(null)
   }
   function visit(next: Route) {
     reset()
@@ -236,11 +238,15 @@ export function Library({
   }
   const refresh = async () => {
     await Promise.all(
-      ['catalog', 'detail', 'episodes'].map((key) => qc.invalidateQueries({ queryKey: [key, active] })),
+      ['catalog', 'detail', 'episodes', 'admin-status'].map((key) => qc.invalidateQueries({ queryKey: [key, active] })),
     )
   }
   const actions: Actions = {
     server: active,
+    failed: warn,
+    metadataChanged: async () => {
+      await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['image', active] })])
+    },
     open: (item) => {
       warn('')
       select(item.type === 'Episode' && item.seriesId ? item.seriesId : item.id)
@@ -349,29 +355,42 @@ export function Library({
               options={session.servers.map((s) => ({
                 value: s.id,
                 content: (
-                  <>
-                    <span>
-                      {s.name} · {s.username}
-                    </span>
-                    <small>{s.username}</small>
-                  </>
+                  <span className="server-label">
+                    <span className="truncate">{s.name} · {s.username}</span>
+                    <small className="truncate">{s.host}</small>
+                  </span>
                 ),
               }))}
-              change={(next) => perform(() => desktop.select(next).then(change))}
+              disabled={pending}
+              renderAction={(id, close) => {
+                const target = session.servers.find(s => s.id === id)!
+                return (
+                  <button type="button" role="menuitem" tabIndex={-1} className="remove-account"
+                    aria-label={`移除账号 ${target.name} · ${target.username} · ${target.host}`}
+                    title="从本机移除此账号"
+                    onClick={() => { close(); ask(target) }}>
+                    <Trash2 />
+                  </button>
+                )
+              }}
+              change={(next) => { if (next !== active) void perform(() => desktop.select(next).then(change)) }}
             >
-              <span>{session.servers.find((s) => s.id === active)?.name ?? '服务器'}</span>
+              <span>{account.name}<small className="truncate">{account.username}</small></span>
               <ChevronDown />
             </ChoiceMenu>
-            <button aria-label="移除账号" title="移除账号" onClick={() => ask(!confirm)}>
-              <Trash2 />
-            </button>
           </div>
-          {confirm && (
-            <button className="error" onClick={() => perform(() => desktop.remove(active).then(change))}>
-              确认移除此本地账号
-            </button>
-          )}
         </aside>
+      )}
+      {removing && (
+        <RemovalDialog title={`移除服务器「${removing.name}」？`} action="确认移除此本地账号"
+          close={() => ask(null)} remove={async () => {
+            const next = await desktop.remove(removing.id)
+            ask(null)
+            change(next)
+          }}>
+          <p>将从本机移除 {removing.username} 在 {removing.host} 的登录信息，服务器上的账号、媒体库和文件都会保留。</p>
+          {playing && removing.id === active && <p>当前播放也会停止。</p>}
+        </RemovalDialog>
       )}
       <div className="workspace">
         <section className="browse" inert={!!selected} aria-hidden={!!selected}>

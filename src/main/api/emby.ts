@@ -370,6 +370,10 @@ export class Emby {
   private async json(path: string, body?: object, timeout = 12000) {
     return (await request(this.server, this.device, path, body, timeout)).json()
   }
+  async verifySession() {
+    const user = await this.json('/Users/' + this.server.userId, undefined, 6500)
+    if (user?.Id !== this.server.userId) throw new UserError('登录已失效，请重新登录此账号。')
+  }
   async browse({
     library,
     search,
@@ -570,7 +574,12 @@ export class Emby {
       this.server,
       this.device,
       '/Items/RemoteSearch/Apply/' + itemId + '?ReplaceAllImages=false',
-      result,
+      {
+        Name: result.name,
+        ProductionYear: result.year,
+        SearchProviderName: result.searchProviderName,
+        ProviderIds: result.providerIds,
+      },
     )
   }
   async searchImages(itemId: string, type: 'Primary' | 'Backdrop'): Promise<RemoteImage[]> {

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  Clapperboard,
+  SlidersHorizontal,
+  Sparkles,
+  Moon,
   Captions,
   Check,
   ChevronDown,
@@ -647,6 +651,7 @@ export function Settings({
               <h2>场景预设</h2>
               <div className="pref-scene-grid" role="group" aria-label="场景预设">
                 {sceneKeys.map((key) => {
+                  const Icon = { default: SlidersHorizontal, cinema: Clapperboard, anime: Sparkles, night: Moon }[key]
                   const preset = scenePresets[key]
                   const active = p.scenePreset === key
                   return (
@@ -658,7 +663,7 @@ export function Settings({
                       onClick={() => applyScenePreset(key)}
                     >
                       <span className="pref-scene-head">
-                        <strong>{preset.label}</strong>
+                        <Icon aria-hidden /><strong>{preset.label}</strong>
                         {active && <Check aria-hidden="true" />}
                       </span>
                       <small>{preset.detail}</small>

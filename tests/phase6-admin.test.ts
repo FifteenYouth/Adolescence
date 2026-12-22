@@ -36,6 +36,33 @@ afterEach(() => {
 })
 
 describe('EmbyAdmin', () => {
+  it('checks administrator rights and revalidates the folder ID and name before removal', async () => {
+    const target = { serverId: server.id, id: 'vf-5', name: '电影 & 剧集' }
+    let isAdmin = false
+    const removed: URL[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.pathname.endsWith('/Users/user-1')) return jsonResponse({ Policy: { IsAdministrator: isAdmin } })
+      if (url.pathname.endsWith('/System/Info')) return jsonResponse({})
+      if (url.pathname.endsWith('/VirtualFolders/Query'))
+        return jsonResponse({ Items: [{ Id: target.id, ItemId: '5', Name: target.name }] })
+      if (url.pathname.endsWith('/Library/VirtualFolders/Delete') && init?.method === 'POST') {
+        removed.push(url)
+        return emptyResponse()
+      }
+      throw new Error('Unexpected request')
+    })
+    const admin = new EmbyAdmin(server, 'test')
+    await expect(admin.deleteLibrary(target)).rejects.toThrow('无管理员权限')
+    isAdmin = true
+    await expect(admin.deleteLibrary({ ...target, id: '5' })).rejects.toThrow('已变更')
+    await expect(admin.deleteLibrary({ ...target, name: '旧名称' })).rejects.toThrow('已变更')
+    expect(removed).toHaveLength(0)
+    await admin.deleteLibrary(target)
+    expect(removed).toHaveLength(1)
+    expect(Object.fromEntries(removed[0].searchParams)).toEqual({ id: target.id, name: target.name })
+  })
+
   it('returns isAdmin based on Policy.IsAdministrator and falls back to /System/Info/Public on 403', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)

@@ -116,10 +116,12 @@ const sub =
   '[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,18,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:31.00,Default,,0,0,0,,Adolescence ASS\n'
 
 let unreachable = false
+let expiredLogin = false
 let isAdminUser = true
 const adminState = {
   folders: [
     {
+      Id: 'virtual-2',
       ItemId: '2',
       Name: '电影',
       CollectionType: 'movies',
@@ -291,7 +293,7 @@ const ua = 'Adolescence-Test/1',
   ref = 'https://example.invalid/'
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost')
-  const path = url.pathname.replace(/^\/proxy\/emby/, '')
+  const path = url.pathname.replace(/^\/(?:proxy|other)\/emby/, '')
   requests.push(path)
   const json = (data) => {
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -369,7 +371,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(503)
     return res.end()
   }
-  if (path === '/System/Info/Public') return json({ ServerName: '测试片库' })
+  if (path === '/System/Info/Public') return json({ ServerName: url.pathname.startsWith('/other/') ? '备用片库' : '测试片库' })
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null
@@ -383,6 +385,10 @@ const server = createServer(async (req, res) => {
         { Id: '3', Name: '剧集' },
       ],
     })
+  if (path === '/Users/u' && expiredLogin && url.pathname.startsWith('/proxy/')) {
+    res.writeHead(401)
+    return res.end()
+  }
   if (path === '/Users/u')
     return json({ Id: 'u', Name: 'Test', Policy: { IsAdministrator: isAdminUser } })
   if (path === '/System/Info') {
@@ -473,6 +479,7 @@ const server = createServer(async (req, res) => {
     const collectionType = url.searchParams.get('collectionType') || 'movies'
     const paths = (body?.LibraryOptions?.PathInfos ?? []).map((p) => p.Path)
     adminState.folders.push({
+      Id: 'folder-' + (adminState.folders.length + 1),
       ItemId: 'lib-' + (adminState.folders.length + 1),
       Name: name,
       CollectionType: collectionType,
@@ -482,14 +489,24 @@ const server = createServer(async (req, res) => {
     res.writeHead(204)
     return res.end()
   }
+  if (path === '/Library/VirtualFolders/Delete' && req.method === 'POST') {
+    const folder = adminState.folders.find(f => f.Id === url.searchParams.get('id'))
+    if (!isAdminUser || !folder || folder.Name !== url.searchParams.get('name')) {
+      res.writeHead(403)
+      return res.end()
+    }
+    adminState.folders = adminState.folders.filter(f => f !== folder)
+    res.writeHead(204)
+    return res.end()
+  }
   if (path === '/Library/VirtualFolders/Name' && req.method === 'POST') {
-    const f = adminState.folders.find((x) => x.Name === url.searchParams.get('name'))
+    const f = adminState.folders.find((x) => x.Id === url.searchParams.get('Id'))
     if (f) f.Name = url.searchParams.get('newName')
     res.writeHead(204)
     return res.end()
   }
   if (path === '/Library/VirtualFolders/Paths' && req.method === 'POST') {
-    const f = adminState.folders.find((x) => x.Name === body?.Name)
+    const f = adminState.folders.find((x) => x.Id === body?.Id)
     if (f && body?.PathInfo?.Path && !f.Locations.includes(body.PathInfo.Path)) {
       f.Locations.push(body.PathInfo.Path)
       f.LibraryOptions.PathInfos.push({ Path: body.PathInfo.Path })
@@ -497,8 +514,8 @@ const server = createServer(async (req, res) => {
     res.writeHead(204)
     return res.end()
   }
-  if (path === '/Library/VirtualFolders/Paths' && req.method === 'DELETE') {
-    const f = adminState.folders.find((x) => x.Name === url.searchParams.get('name'))
+  if (path === '/Library/VirtualFolders/Paths/Delete' && req.method === 'POST') {
+    const f = adminState.folders.find((x) => x.Id === url.searchParams.get('Id'))
     const targetPath = url.searchParams.get('path')
     if (f) {
       f.Locations = f.Locations.filter((p) => p !== targetPath)
@@ -535,6 +552,11 @@ const server = createServer(async (req, res) => {
   if (path === '/Items/RemoteSearch/Movie')
     return json([{ Name: '识别测试影片', ProductionYear: 2006, SearchProviderName: 'TheMovieDb', ProviderIds: { Imdb: 'tt-test' } }])
   if (path === '/Items/RemoteSearch/Apply/9') {
+    if (body?.ProductionYear !== 2006 || body?.ProviderIds?.Imdb !== 'tt-test') {
+      res.writeHead(400)
+      return res.end()
+    }
+    await sleep(300)
     res.writeHead(204)
     return res.end()
   }
@@ -727,7 +749,7 @@ try {
   await button('登录').click()
   await page.locator('.card img').first().waitFor()
   const account = await page.evaluate(() => window.desktop.session())
-  assert.deepEqual(Object.keys(account.servers[0]).sort(), ['id', 'name', 'username'])
+  assert.deepEqual(Object.keys(account.servers[0]).sort(), ['host', 'id', 'name', 'username'])
   const file = await app.evaluate(({ app }) => app.getPath('userData'))
   const saved = readFileSync(file + '/servers.bin')
   for (const value of ['fixture-token', 'fixture-password']) assert(!saved.includes(value))
@@ -767,6 +789,19 @@ try {
   assert(requests.includes('/Items/9/Images/Primary'))
   await page.locator('.rail').first().locator('.frame').nth(1).locator('img').waitFor()
   assert(requests.includes('/Items/102/Images/Primary') && requests.includes('/Items/102/Images/Backdrop'))
+  await cover.hover()
+  const cardTools = page.locator('.rail .card').first().locator('.detail-tool-trigger')
+  await cardTools.click()
+  await page.getByRole('menu', { name: '影片管理' }).waitFor()
+  await sleep(240)
+  await page.screenshot({ path: '.cache/card-management.png', scale: 'css' })
+  assert.equal(await cardTools.evaluate(el => getComputedStyle(el).color), 'rgb(255, 255, 255)')
+  await page.getByRole('menuitem', { name: '编辑元数据' }).click()
+  await input('原始片名').waitFor()
+  assert.equal(await input('片名').inputValue(), '测试影片')
+  assert.equal(await page.locator('.detail-hero').count(), 0)
+  await page.keyboard.press('Escape')
+  await page.locator('.metadata-dialog').waitFor({ state: 'detached' })
   await choose('片架封面', '横版剧照')
   assert(Math.abs(await ratio(cover) - 16/9) < 0.02)
   assert.equal(await page.evaluate(() => localStorage.getItem('home-artwork')), 'backdrop')
@@ -940,6 +975,7 @@ try {
   await info.getByText('MP4', { exact: true }).waitFor()
   await info.screenshot({ path: '.cache/media-info.png', scale: 'css' })
   console.log('PASS: media path, local added time, episode and version selection')
+  assert.equal(await page.locator('.detail-actions > :last-child .detail-tool-trigger').count(), 1)
   await button('影片管理').click()
   await page.getByRole('menu', { name: '影片管理' }).waitFor()
   await page.getByRole('menuitem', { name: '编辑元数据' }).click()
@@ -954,6 +990,8 @@ try {
   await button('搜索匹配').click()
   await page.getByText('TheMovieDb', { exact: false }).waitFor()
   await page.getByRole('button', { name: /识别测试影片/ }).click()
+  await page.getByText(/正在应用识别结果/).waitFor()
+  await page.locator('.metadata-dialog').waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.querySelector('.detail-hero h1')?.textContent === '测试影片')
   await button('影片管理').click()
   await page.getByRole('menuitem', { name: '编辑海报图像' }).click()
@@ -1093,6 +1131,7 @@ try {
   // Capture real composited desktop pixels (mpv --wid video + transparent glass HUD) and assert non-black video!
   await hudPage.mouse.move(400, 240)
   await hudPage.locator('.hud-dock').waitFor({ state: 'hidden', timeout: 8000 })
+  assert.equal(await hudPage.locator('.hud-dock').evaluate(el => getComputedStyle(el).opacity), '0')
   await hudPage.mouse.move(440, 240)
   await hudPage.locator('.hud-dock').waitFor({ state: 'visible', timeout: 1500 })
   assert(await hudPage.locator('.hud-top').isVisible())
@@ -1245,11 +1284,18 @@ Write-Output ($sums -join ',')
   // Verify Phase 5 right-click glass context menu + tools/bookmark popover
   await hudPage.mouse.click(400, 260, { button: 'right' })
   await hudPage.locator('.hud-context').waitFor()
+  await sleep(250)
   await hudPage.screenshot({ path: '.cache/player-context.png', scale: 'css' })
   await hudPage.keyboard.press('Escape')
   await hudPage.locator('.hud-context').waitFor({ state: 'detached' })
   await hudButton('画面与工具').click()
   await hudPage.locator('.hud-tools-menu').waitFor()
+  await hudPage.locator('.hud-tools-tabs').getByRole('tab', { name: '轨道' }).click()
+  await hudButton('副字幕轨道').click()
+  await hudPage.getByRole('menu', { name: '副字幕轨道' }).waitFor()
+  await sleep(240)
+  await hudPage.screenshot({ path: '.cache/secondary-menu.png', scale: 'css' })
+  await hudPage.keyboard.press('Escape')
   await hudPage.locator('.hud-tools-tabs').getByRole('tab', { name: '工具' }).click()
   await hudPage.locator('.hud-tools-menu input').fill('精彩片段')
   await hudPage.locator('.hud-tools-menu').getByRole('button', { name: '添加书签' }).click()
@@ -1612,7 +1658,7 @@ Write-Output ($sums -join ',')
   // Phase 6: Media Library Management Center (6.1 - 6.4)
   await button('媒体库管理').waitFor()
   await button('媒体库管理').click()
-  await page.getByText('正在管理服务器：测试片库').waitFor()
+  await page.locator('.admin-identity-title').getByText('测试片库').waitFor()
   await page.getByText('D:\\Media\\Movies').waitFor()
   await sleep(200)
   await page.screenshot({ path: '.cache/library-admin-dark.png', scale: 'css' })
@@ -1630,10 +1676,44 @@ Write-Output ($sums -join ',')
   await page.locator('.admin-danger-box').getByText('仅从媒体库移除路径，不会删除服务器物理文件').waitFor()
   await page.getByRole('button', { name: '确认仅移除路径' }).click()
   await page.locator('.admin-list-row').filter({ hasText: 'D:\\Media\\Movies4K' }).waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: '新建媒体库' }).click()
+  await page.locator('#admin-create-name').fill('测试临时库')
+  await page.locator('[placeholder*=输入服务器端路径]').fill('/tmp/test-library')
+  await page.getByRole('button', { name: '内容类型' }).click()
+  await page.getByRole('menuitemradio', { name: '剧集' }).click()
+  await page.getByRole('button', { name: '创建媒体库', exact: true }).click()
+  await page.locator('.admin-grid h2').getByText('测试临时库').waitFor()
+  assert.equal(adminState.folders.at(-1).CollectionType, 'tvshows')
+  assert.deepEqual(adminState.folders.at(-1).Locations, ['/tmp/test-library'])
+  await page.locator('#admin-rename-input').fill('更名后的临时库')
+  await button('重命名').click()
+  await button('确认重命名').click()
+  await page.locator('.admin-grid h2').getByText('更名后的临时库').waitFor()
+  await sleep(300)
+  await page.screenshot({ path: '.cache/admin-config.png', scale: 'css' })
+  await button('删除媒体库').click()
+  await sleep(240)
+  await page.screenshot({ path: '.cache/delete-library.png', scale: 'css' })
+  await page.locator('.removal-dialog').getByText('取消').click()
+  assert.equal(adminState.folders.length, 3)
+  await button('删除媒体库').click()
+  const mismatched = await page.evaluate(async () => {
+    try {
+      await window.desktop.adminDeleteLibrary({ serverId: 'wrong-server', id: 'folder-3', name: '更名后的临时库' })
+      return false
+    } catch { return true }
+  })
+  assert(mismatched)
+  assert.equal(adminState.folders.length, 3)
+  await button('确认删除媒体库').click()
+  await page.locator('.admin-grid h2').getByText('电影').waitFor()
+  assert.equal(adminState.folders.length, 2)
   await page.getByRole('tab', { name: '批量元数据' }).click()
   await page.getByRole('button', { name: '加载条目' }).click()
   await page.locator('.admin-item-row input[type="checkbox"]').first().waitFor()
   await page.getByRole('button', { name: '全选当前页' }).click()
+  await sleep(260)
+  await page.screenshot({ path: '.cache/batch-admin.png', scale: 'css' })
   await page.getByRole('button', { name: '开始批量刷新' }).click()
   await page.getByRole('button', { name: '确认执行' }).click()
   await page.getByText(/批量刷新完成/).waitFor({ timeout: 8000 })
@@ -1674,9 +1754,52 @@ Write-Output ($sums -join ',')
   })
   assert.equal(denied, true)
   isAdminUser = true
-  console.log('PASS: Phase 6 admin center (overview, scan, dir picker, path remove, batch refresh/retry, non-admin guard)')
+  console.log('PASS: Phase 6 admin center (scan, paths, create, rename, cancel, delete, server guard, batch retry, non-admin guard)')
 
-  await button('移除账号').click()
+  await button('添加服务器').click()
+  await button('登录新服务器').click()
+  await input('服务器地址').fill('http://127.0.0.1:' + server.address().port + '/other/emby/')
+  await input('用户名').fill('Test')
+  await input('密码').fill('fixture-password')
+  await page.locator('summary').click()
+  await input('User-Agent').fill(ua)
+  await input('Referer').fill(ref)
+  await button('登录').click()
+  await button('当前服务器').getByText('备用片库').waitFor()
+  await button('添加服务器').click()
+  const savedAccounts = page.locator('.saved-list button')
+  assert.equal(await savedAccounts.count(), 2)
+  await page.screenshot({ path: '.cache/saved-login.png', scale: 'css' })
+  const authCount = () => requests.filter(p => p === '/Users/AuthenticateByName').length
+  const before = authCount()
+  const priorServer = await page.evaluate(() => window.desktop.session())
+  expiredLogin = true
+  await savedAccounts.filter({ hasText: '测试片库' }).click()
+  await page.locator('.saved-login').getByText(/登录已失效/).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.desktop.session()), priorServer)
+  expiredLogin = false
+  await savedAccounts.filter({ hasText: '测试片库' }).click()
+  await button('当前服务器').getByText('测试片库').waitFor()
+  assert.equal(authCount(), before)
+  await button('当前服务器').click()
+  const removeAccount = page.getByRole('menuitem', { name: /移除账号/ })
+  await removeAccount.first().waitFor()
+  await sleep(250)
+  await page.screenshot({ path: '.cache/server-menu.png', scale: 'css' })
+  await page.getByRole('menuitem', { name: /移除账号 备用片库/ }).click()
+  await button('确认移除此本地账号').click()
+  await page.locator('.removal-dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.desktop.session()), account)
+  await button('当前服务器').click()
+  await page.locator('.account-menu [role=menuitemradio]:focus').waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await page.locator('.removal-dialog').waitFor()
+  await page.keyboard.press('Escape')
+  await page.locator('.removal-dialog').waitFor({ state: 'detached' })
+  assert.equal((await page.evaluate(() => window.desktop.session())).servers.length, 1)
+  await button('当前服务器').click()
+  await removeAccount.click()
   await button('确认移除此本地账号').click()
   await button('登录').waitFor()
   assert.equal((await page.evaluate(() => window.desktop.session())).servers.length, 0)

@@ -1,0 +1,128 @@
+/* Only fade the controls. The black loading surface and mpv input layer stay live. */
+.hud-root > :is(.hud-scrim, .hud-top, .hud-dock, .hud-stats) {
+  transition:
+    opacity 170ms ease-out,
+    translate 210ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    visibility 0s;
+}
+.hud-root[data-controls='hidden'] > :is(.hud-scrim, .hud-top, .hud-dock, .hud-stats) {
+  opacity: 0;
+  transition:
+    opacity 210ms ease-in,
+    translate 240ms ease,
+    visibility 0s 240ms;
+}
+.hud-root[data-controls='hidden'] > .hud-dock {
+  translate: 0 8px;
+}
+.hud-root[data-controls='hidden'] > .hud-top {
+  translate: 0 -6px;
+}
+
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    scale: 0.975;
+  }
+}
+@keyframes dissolve {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hud-context,
+.hud-menu,
+.hud-stats,
+.hud-toast,
+.hud-skip,
+.hud-boost,
+.metadata-menu:popover-open {
+  animation: panel-in 150ms cubic-bezier(0.15, 0.75, 0.25, 1);
+}
+.hud-menu {
+  transform-origin: bottom right;
+}
+dialog[open] {
+  animation: panel-in 190ms ease-out;
+}
+dialog[open]::backdrop {
+  animation: dissolve 180ms ease-out;
+}
+.pref-content,
+.admin-inner > .admin-card,
+.admin-config-grid,
+.admin-grid,
+.admin-kpis,
+.admin-banner,
+.admin-confirm-box,
+.admin-danger-box,
+.admin-item-list,
+.hud-tools-body,
+.identify-results,
+.match-progress,
+.detail-hero-body,
+.detail-cast {
+  animation: surface-in 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.browse:not([inert]),
+.home-scroll,
+.wall-scroll,
+.is-detail,
+.detail-title-row h1,
+.detail-meta,
+.detail-overview,
+.admin-picker-list {
+  animation: dissolve 240ms ease-out;
+}
+.detail-scene .scene-incoming {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.detail-scene .scene-incoming.ready {
+  animation: dissolve 360ms ease-out forwards;
+}
+.match-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.choice-menu[popover] {
+  transition:
+    opacity 110ms ease,
+    display 110ms allow-discrete,
+    overlay 110ms allow-discrete;
+}
+.choice-menu[popover]:not(:popover-open) {
+  opacity: 0;
+  pointer-events: none;
+}
+.admin-item-row,
+.admin-sidebar-item,
+.admin-switch,
+.pref-switch {
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-root *,
+  dialog[open],
+  dialog[open]::backdrop,
+  .pref-dialog * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .detail-scene .scene-incoming.ready {
+    opacity: 1;
+  }
+}

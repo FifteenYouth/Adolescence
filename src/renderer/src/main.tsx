@@ -4,6 +4,8 @@ import { create } from 'zustand'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   ArrowRight,
+  Plus,
+  LoaderCircle,
   ChevronLeft,
   ChevronDown,
   FolderOpen,
@@ -27,6 +29,7 @@ import icon from '../../../prototype/assets/adolescence-128.png'
 import './style.css'
 import './library.css'
 import './theme.css'
+import './motion.css'
 
 const desktop = window.desktop
 const isPlayerMode = new URLSearchParams(window.location.search).get('mode') === 'player'
@@ -63,7 +66,14 @@ function WindowBar() {
     </header>
   )
 }
-function Connect({ change, back }: { change: (s: Session) => void; back?: () => void }) {
+function Connect({ session, change, back }: { session: Session; change: (s: Session) => void; back?: () => void }) {
+  const [newLogin, setNewLogin] = useState(!session.servers.length)
+  const choosing = !newLogin && session.servers.length > 0
+  function switchMode(newLogin: boolean) {
+    setNewLogin(newLogin)
+    show({ success: false, text: '' })
+    set(old => ({ ...old, password: '' }))
+  }
   const [form, set] = useState<Login>({
     url: '',
     username: '',
@@ -80,11 +90,13 @@ function Connect({ change, back }: { change: (s: Session) => void; back?: () => 
       show({ success: false, text: '' })
     },
   })
-  async function run(action: 'probe' | 'login' | 'local') {
-    wait(action)
+  async function run(action: 'probe' | 'login' | 'local' | 'saved', id?: string) {
+    if (busy) return
+    wait(id ?? action)
     show({ success: false, text: '' })
     try {
-      if (action === 'probe') {
+      if (action === 'saved' && id) change(await desktop.select(id))
+      else if (action === 'probe') {
         const { url, userAgent, referer } = form
         const name = await desktop.probe({ url, userAgent, referer })
         show({ success: true, text: '已连接到 ' + name })
@@ -103,89 +115,112 @@ function Connect({ change, back }: { change: (s: Session) => void; back?: () => 
         <h2>孤峰黎明</h2>
       </div>
       <section className="glass sheet">
-        {back && (
-          <button className="back" onClick={back} aria-label="返回">
+        {(back || (!choosing && session.servers.length > 0)) && (
+          <button className="back" disabled={!!busy} onClick={!choosing && session.servers.length ? () => switchMode(false) : back} aria-label="返回">
             <ChevronLeft />
           </button>
         )}
         <Brand />
-        <h1>连接 Emby 服务器</h1>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run('login')
-          }}
-        >
-          <label>
-            <Server />
-            <input
-              aria-label="服务器地址"
-              type="url"
-              placeholder="https://emby.example.com"
-              required
-              {...field('url')}
-            />
-          </label>
-          <div className="pair">
-            <label>
-              <UserRound />
-              <input
-                aria-label="用户名"
-                placeholder="用户名"
-                autoComplete="username"
-                required
-                {...field('username')}
-              />
-            </label>
-            <label>
-              <LockKeyhole />
-              <input
-                aria-label="密码"
-                placeholder="密码"
-                autoComplete="current-password"
-                type="password"
-                {...field('password')}
-              />
-            </label>
+        <h1>{choosing ? '选择已登录的服务器' : '连接 Emby 服务器'}</h1>
+        {choosing ? (
+          <div className="saved-login">
+            <div className="saved-list">
+              {session.servers.map(s => (
+                <button key={s.id} disabled={!!busy} onClick={() => run('saved', s.id)}
+                  aria-label={`登录 ${s.name} · ${s.username} · ${s.host}`}>
+                  <Server />
+                  <span className="server-label">
+                    <strong className="truncate">{s.name}</strong>
+                    <small className="truncate">{s.username} · {s.host}</small>
+                  </span>
+                  {busy === s.id ? <LoaderCircle className="metadata-spinner" /> :
+                    s.id === session.activeServerId ? <small>当前</small> : <ArrowRight />}
+                </button>
+              ))}
+            </div>
+            {status.text && <p role="alert" className="error">{status.text}</p>}
+            <button className="pill primary" disabled={!!busy} onClick={() => switchMode(true)}>
+              <Plus />登录新服务器
+            </button>
           </div>
-          <details>
-            <summary>
-              <Settings2 />
-              网络设置
-              <ChevronDown />
-            </summary>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void run('login')
+            }}
+          >
             <label>
-              <input aria-label="User-Agent" placeholder="User-Agent（可选）" {...field('userAgent')} />
-            </label>
-            <label>
+              <Server />
               <input
-                aria-label="Referer"
+                aria-label="服务器地址"
                 type="url"
-                placeholder="Referer（可选）"
-                {...field('referer')}
+                placeholder="https://emby.example.com"
+                required
+                {...field('url')}
               />
             </label>
-          </details>
-          {status.text && (
-            <p role="status" className={status.success ? 'ok' : 'error'}>
-              {status.text}
-            </p>
-          )}
-          <div className="actions flex gap-3">
-            <button
-              className="pill"
-              type="button"
-              disabled={!!busy || !form.url}
-              onClick={() => run('probe')}
-            >
-              {busy === 'probe' ? '正在测试…' : '测试连接'}
-            </button>
-            <button className="pill primary" disabled={!!busy}>
-              {busy === 'login' ? '正在登录…' : '登录'}
-              <ArrowRight />
-            </button>
-          </div>
-        </form>
+            <div className="pair">
+              <label>
+                <UserRound />
+                <input
+                  aria-label="用户名"
+                  placeholder="用户名"
+                  autoComplete="username"
+                  required
+                  {...field('username')}
+                />
+              </label>
+              <label>
+                <LockKeyhole />
+                <input
+                  aria-label="密码"
+                  placeholder="密码"
+                  autoComplete="current-password"
+                  type="password"
+                  {...field('password')}
+                />
+              </label>
+            </div>
+            <details>
+              <summary>
+                <Settings2 />
+                网络设置
+                <ChevronDown />
+              </summary>
+              <label>
+                <input aria-label="User-Agent" placeholder="User-Agent（可选）" {...field('userAgent')} />
+              </label>
+              <label>
+                <input
+                  aria-label="Referer"
+                  type="url"
+                  placeholder="Referer（可选）"
+                  {...field('referer')}
+                />
+              </label>
+            </details>
+            {status.text && (
+              <p role="status" className={status.success ? 'ok' : 'error'}>
+                {status.text}
+              </p>
+            )}
+            <div className="actions flex gap-3">
+              <button
+                className="pill"
+                type="button"
+                disabled={!!busy || !form.url}
+                onClick={() => run('probe')}
+              >
+                {busy === 'probe' ? '正在测试…' : '测试连接'}
+              </button>
+              <button className="pill primary" disabled={!!busy}>
+                {busy === 'login' ? '正在登录…' : '登录'}
+                <ArrowRight />
+              </button>
+            </div>
+          </form>
+        )}
         <button className="local" disabled={!!busy} onClick={() => run('local')}>
           <FolderOpen />
           打开本地视频
@@ -281,7 +316,7 @@ function App() {
     })
   }, [])
   function change(value: Session) {
-    cache.clear()
+    if (value.activeServerId !== session?.activeServerId || adding) cache.clear()
     set(value)
     add(false)
   }
@@ -308,7 +343,7 @@ function App() {
       )}
       {session &&
         (adding || !session.activeServerId ? (
-          <Connect change={change} back={adding ? () => add(false) : undefined} />
+          <Connect session={session} change={change} back={adding ? () => add(false) : undefined} />
         ) : (
           <Library
             openSettings={() => showSettings(true)}

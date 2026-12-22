@@ -6,6 +6,7 @@ import type {
   LibraryCounts,
   LibraryFolder,
   LibraryPathMutation,
+  LibraryTarget,
   RefreshItemInput,
   RenameLibraryInput,
   ScheduledTask,
@@ -97,7 +98,7 @@ function findPrimaryTypeOptionIndex(typeOptions: unknown[], collectionType?: str
 function parseLibraryFolder(raw: unknown): LibraryFolder | null {
   if (!isRecord(raw)) return null
   const name = str(raw.Name) ?? ''
-  const id = str(raw.ItemId) ?? str(raw.Id) ?? name
+  const id = str(raw.Id) ?? str(raw.ItemId) ?? name
   if (!id && !name) return null
   const collectionType = str(raw.CollectionType) ?? 'mixed'
   const options = isRecord(raw.LibraryOptions) ? raw.LibraryOptions : undefined
@@ -119,6 +120,7 @@ function parseLibraryFolder(raw: unknown): LibraryFolder | null {
 
   return {
     id,
+    itemId: str(raw.ItemId),
     name,
     collectionType,
     locations: (locations.length ? locations : pathInfos).map(stripUserinfo),
@@ -353,10 +355,22 @@ export class EmbyAdmin {
     await res.body?.cancel()
   }
 
+  async deleteLibrary(input: LibraryTarget): Promise<void> {
+    await this.requireAdmin()
+    const folders = asArray(await this.json('/Library/VirtualFolders/Query'))
+    const matches = folders.filter((f) => isRecord(f) && (str(f.Id) ?? str(f.ItemId)) === input.id)
+    if (matches.length !== 1 || !isRecord(matches[0]) || matches[0].Name !== input.name)
+      throw new UserError('媒体库已变更，请刷新后重新确认。')
+    const query = new URLSearchParams({ id: input.id, name: input.name })
+    const res = await this.req('/Library/VirtualFolders/Delete?' + query, { method: 'POST' })
+    await res.body?.cancel()
+  }
+
   async renameLibrary(input: RenameLibraryInput): Promise<void> {
     await this.requireAdmin()
     const query = new URLSearchParams({
       name: input.name,
+      Id: input.id,
       newName: input.newName,
       refreshLibrary: 'false',
     })
@@ -368,7 +382,7 @@ export class EmbyAdmin {
     await this.requireAdmin()
     const res = await this.req('/Library/VirtualFolders/Paths?refreshLibrary=false', {
       method: 'POST',
-      body: { Name: input.libraryName, PathInfo: { Path: input.path } },
+      body: { Id: input.id, Name: input.name, PathInfo: { Path: input.path } },
     })
     await res.body?.cancel()
   }
@@ -376,11 +390,12 @@ export class EmbyAdmin {
   async removePath(input: LibraryPathMutation): Promise<void> {
     await this.requireAdmin()
     const query = new URLSearchParams({
-      name: input.libraryName,
+      Id: input.id,
+      name: input.name,
       path: input.path,
       refreshLibrary: 'false',
     })
-    const res = await this.req(`/Library/VirtualFolders/Paths?${query}`, { method: 'DELETE' })
+    const res = await this.req(`/Library/VirtualFolders/Paths/Delete?${query}`, { method: 'POST' })
     await res.body?.cancel()
   }
 
@@ -390,7 +405,7 @@ export class EmbyAdmin {
     const found = asArray(raw).find(
       (entry) =>
         isRecord(entry) &&
-        (str(entry.ItemId) === input.id || str(entry.Id) === input.id || str(entry.Name) === input.id),
+        (str(entry.Id) ?? str(entry.ItemId)) === input.id,
     )
     if (!found || !isRecord(found)) throw new UserError('未找到目标媒体库，请刷新后重试。')
 
@@ -436,7 +451,7 @@ export class EmbyAdmin {
 
     const res = await this.req('/Library/VirtualFolders/LibraryOptions', {
       method: 'POST',
-      body: { Id: input.id, LibraryOptions: merged },
+      body: { Id: str(found.ItemId) ?? input.id, LibraryOptions: merged },
     })
     await res.body?.cancel()
   }

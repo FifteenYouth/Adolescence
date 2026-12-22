@@ -239,6 +239,7 @@ export function DetailView({
   const [seasonId, setSeasonId] = useState<string>('')
   const [episodeId, selectEpisode] = useState('')
   const [selection, pick] = useState<StreamSelection & { id: string }>()
+  const [revision, setRevision] = useState(0)
   const hero = useRef<HTMLElement>(null)
   const [toggling, setToggling] = useState(false)
 
@@ -310,7 +311,8 @@ export function DetailView({
           queryKey: ['detail', server],
           predicate: (q) => q.queryKey[2] === id || q.queryKey[2] === targetId,
         }),
-        qc.invalidateQueries({ queryKey: ['catalog'] }),
+        qc.invalidateQueries({ queryKey: ['catalog', server] }),
+      qc.invalidateQueries({ queryKey: ['episodes', server] }),
         qc.invalidateQueries({ queryKey: ['episodes', server, id] }),
       ])
     } catch (e) {
@@ -407,6 +409,7 @@ export function DetailView({
       qc.invalidateQueries({ queryKey: ['catalog'] }),
       qc.invalidateQueries({ queryKey: ['image', server] }),
     ])
+    setRevision(n => n + 1)
   }
   const hasResume = playTarget.resume > 0 && playTarget.duration > playTarget.resume
   const playLabel = isSeries
@@ -426,17 +429,16 @@ export function DetailView({
 
       <section className="detail-hero" ref={hero} tabIndex={-1}>
         <div className="detail-scene" aria-hidden="true">
-          {image ? <img src={image} alt="" /> : null}
+          {image && <SceneImage src={image} />}
           <div className="detail-scene-fade" />
         </div>
 
         <div className="detail-hero-body" key={detail.id}>
           {original && original !== detail.title && <span className="detail-orig">{original}</span>}
           <div className="detail-title-row">
-            <h1>{detail.title}</h1>
-            <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
+            <h1 key={revision}>{detail.title}</h1>
           </div>
-          <div className="detail-meta">
+          <div key={'meta-' + revision} className="detail-meta">
             {detail.year && <span>{detail.year}</span>}
             <span>
               {isEpisode
@@ -459,7 +461,7 @@ export function DetailView({
               <em key={g}>{g}</em>
             ))}
           </div>
-          {detail.overview && <p className="detail-overview">{detail.overview}</p>}
+          {detail.overview && <p key={'overview-' + revision} className="detail-overview">{detail.overview}</p>}
 
           {media && !!(versions.length > 1 || media.videoLabel || media.audio.length || media.subtitles.length) && (
             <div className="detail-streams">
@@ -536,6 +538,7 @@ export function DetailView({
             >
               <Heart fill={detail.favorite ? 'currentColor' : 'none'} />
             </button>
+            <MetadataTools detail={detail} changed={refreshMetadata} failed={onError} />
           </div>
         </div>
       </section>
@@ -597,7 +600,7 @@ export function DetailView({
       {people.length > 0 && (
         <section className="detail-section">
           <h2>演职人员</h2>
-          <div className="detail-cast">
+          <div className="detail-cast" key={revision}>
             {people.map((person, i) => (
               <CastMember
                 key={[person.id ?? person.name, person.imageTag, i].join('-')}
@@ -610,5 +613,24 @@ export function DetailView({
       )}
       {!isSeries && !isEpisode && <MediaDetails media={media} created={detail.dateCreated} />}
     </div>
+  )
+}
+
+function SceneImage({ src }: { src: string }) {
+  const [current, setCurrent] = useState('')
+  return (
+    <>
+      {current && <img alt="" src={current} />}
+      {current !== src && (
+        <img key={src} alt="" src={src} className="scene-incoming"
+          onLoad={event => {
+            const image = event.currentTarget
+            if (matchMedia('(prefers-reduced-motion: reduce)').matches) setCurrent(src)
+            else image.classList.add('ready')
+          }}
+          onAnimationEnd={() => setCurrent(src)}
+        />
+      )}
+    </>
   )
 }

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Film, Heart, Play, ListPlus } from 'lucide-react'
+import { MetadataTools } from './MetadataTools'
 import type { Movie } from '../../shared/types'
 
 export type Actions = {
   append?: (item: Movie) => void
   server: string
+  metadataChanged: () => Promise<void>
+  failed: (message: string) => void
   open: (item: Movie) => void
   play: (item: Movie) => void
   watched: (item: Movie) => void
@@ -92,6 +95,15 @@ export function Card({ item, actions, poster = false }: { item: Movie; actions: 
             {watching && <progress value={item.resume} max={item.duration} />}
           </span>
         </button>
+        <MetadataTools
+          key={item.id}
+          card
+          detail={item.type === 'Episode' && item.seriesId
+            ? { id: item.seriesId, type: 'Series', title: displayTitle }
+            : item}
+          changed={actions.metadataChanged}
+          failed={actions.failed}
+        />
         <div className="card-hover-actions">
           <button
             type="button"

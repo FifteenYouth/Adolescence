@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowUp,
   CheckCircle2,
+  ChevronDown,
   Clapperboard,
   Database,
   Film,
@@ -35,7 +36,24 @@ import type {
   ScheduledTask,
   ServerDirEntry,
 } from '../../shared/types'
+import { ChoiceMenu } from './ChoiceMenu'
+import { RemovalDialog } from './RemovalDialog'
 import './admin.css'
+
+function AdminChoice<T extends string>({ label, value, options, change, disabled }: {
+  label: string
+  value: T
+  options: { value: T; content: string }[]
+  change: (value: T) => void
+  disabled?: boolean
+}) {
+  return <div className="admin-field">
+    <span className="admin-field-label">{label}</span>
+    <ChoiceMenu name="admin-choice" label={label} value={value} options={options} change={change} disabled={disabled}>
+      <span className="truncate">{options.find(o => o.value === value)?.content}</span><ChevronDown />
+    </ChoiceMenu>
+  </div>
+}
 
 const desktop = window.desktop
 
@@ -203,6 +221,8 @@ export function LibraryAdmin({
   const stopBatchRef = useRef(false)
   const pickerDialogRef = useRef<HTMLDialogElement>(null)
 
+  const shell = useRef<HTMLDivElement>(null)
+  const latestOverview = useRef(0)
   const [tab, setTab] = useState<AdminTab>('overview')
   const [overview, setOverview] = useState<AdminOverview | null>(null)
   const [loading, setLoading] = useState(true)
@@ -210,6 +230,12 @@ export function LibraryAdmin({
   const [banner, setBanner] = useState<{ kind: 'error' | 'warn' | 'ok'; text: string } | null>(null)
 
   // Scan state (6.2)
+  useEffect(() => {
+    if (banner?.kind !== 'ok') return
+    const timeout = window.setTimeout(() => setBanner(null), 4000)
+    return () => window.clearTimeout(timeout)
+  }, [banner])
+
   const [scanTask, setScanTask] = useState<ScheduledTask | undefined>(undefined)
   const [scanPhase, setScanPhase] = useState<ScanPhase>('idle')
   const [scanNotice, setScanNotice] = useState('')
@@ -223,6 +249,7 @@ export function LibraryAdmin({
   const [createRealtime, setCreateRealtime] = useState(true)
   const [createPaths, setCreatePaths] = useState<string[]>([])
   const [createPathInput, setCreatePathInput] = useState('')
+  const [deleting, setDeleting] = useState<LibraryFolder | null>(null)
   const [creating, setCreating] = useState(false)
 
   const [renameDraft, setRenameDraft] = useState('')
@@ -279,6 +306,7 @@ export function LibraryAdmin({
     setConfirmRename(false)
     setPathInput('')
     setPendingRemovePath(null)
+    setDeleting(null)
     setOptionsDraft(null)
     setPickerTarget(null)
     setPickerPath(undefined)
@@ -328,11 +356,13 @@ export function LibraryAdmin({
   }, [])
 
   const loadOverview = useCallback(
-    async (silent = false) => {
+    async (silent = false, createdName?: string) => {
       const targetServer = serverIdRef.current
+      const request = ++latestOverview.current
       if (!silent) setLoading(true)
       try {
         const data = await desktop.adminOverview()
+        if (request !== latestOverview.current || data.status.serverId !== targetServer) return
         if (!mountedRef.current || serverIdRef.current !== targetServer) return
         setOverview(data)
         setPermissionDenied('')
@@ -351,6 +381,8 @@ export function LibraryAdmin({
           }
         }
         setSelectedFolderId((prev) => {
+          const created = data.folders.find(f => f.name === createdName)
+          if (created) return created.id
           if (prev && data.folders.some((f) => f.id === prev)) return prev
           return data.folders[0]?.id ?? ''
         })
@@ -359,10 +391,11 @@ export function LibraryAdmin({
         if (isPermissionError(error)) {
           handlePermissionDenied(error)
         } else {
+          if (request !== latestOverview.current) return
           setBanner({ kind: 'error', text: `加载媒体库概览失败：${errMessage(error)}` })
         }
       } finally {
-        if (mountedRef.current && serverIdRef.current === targetServer) setLoading(false)
+        if (request === latestOverview.current && mountedRef.current && serverIdRef.current === targetServer) setLoading(false)
       }
     },
     [handlePermissionDenied],
@@ -397,7 +430,7 @@ export function LibraryAdmin({
           setScanNotice(
             failed
               ? `全库扫描未完成${found?.lastError ? `：${found.lastError}` : '。'}`
-              : '全库扫描已完成，正在刷新概览与片库列表。',
+              : '全库扫描已完成。',
           )
           await loadOverview(true)
           onCatalogChanged()
@@ -452,6 +485,10 @@ export function LibraryAdmin({
       stopBatchRef.current = true
     }
   }, [serverId, clearSensitiveState, loadOverview, stopPolling])
+
+  useEffect(() => {
+    shell.current?.scrollTo({ top: 0 })
+  }, [tab, selectedFolderId, configMode])
 
   // Start polling if loaded overview already has a Running/Cancelling scan task
   useEffect(() => {
@@ -512,6 +549,7 @@ export function LibraryAdmin({
       setOptionsDraft(null)
       return
     }
+    setPathInput('')
     setRenameDraft(selectedFolder.name)
     setConfirmRename(false)
     setPendingRemovePath(null)
@@ -640,13 +678,18 @@ export function LibraryAdmin({
   async function handleAddPath(pathToAdd: string) {
     const clean = pathToAdd.trim()
     if (!clean || !selectedFolder || addingPath) return
+    if (selectedFolder.locations.includes(clean)) {
+      setBanner({ kind: 'warn', text: '此目录已添加到当前媒体库。' })
+      return
+    }
     const targetServer = serverIdRef.current
     setAddingPath(true)
     setBanner(null)
     try {
       await desktop.adminAddLibraryPath({
         serverId,
-        libraryName: selectedFolder.name,
+        id: selectedFolder.id,
+        name: selectedFolder.name,
         path: clean,
       })
       if (!mountedRef.current || serverIdRef.current !== targetServer) return
@@ -671,7 +714,8 @@ export function LibraryAdmin({
     try {
       await desktop.adminRemoveLibraryPath({
         serverId,
-        libraryName: selectedFolder.name,
+        id: selectedFolder.id,
+        name: selectedFolder.name,
         path: pathToRemove,
       })
       if (!mountedRef.current || serverIdRef.current !== targetServer) return
@@ -695,12 +739,16 @@ export function LibraryAdmin({
     if (!selectedFolder || renaming) return
     const next = renameDraft.trim()
     if (!next || next === selectedFolder.name) return
+    if (overview?.folders.some(f => f.id !== selectedFolder.id && f.name === next)) {
+      setBanner({ kind: 'warn', text: '此服务器已存在同名媒体库，请更换名称。' })
+      return
+    }
     const oldName = selectedFolder.name
     const targetServer = serverIdRef.current
     setRenaming(true)
     setBanner(null)
     try {
-      await desktop.adminRenameLibrary({ serverId, name: oldName, newName: next })
+      await desktop.adminRenameLibrary({ serverId, id: selectedFolder.id, name: oldName, newName: next })
       if (!mountedRef.current || serverIdRef.current !== targetServer) return
       setConfirmRename(false)
       setBanner({ kind: 'ok', text: `已将媒体库「${oldName}」重命名为「${next}」。` })
@@ -715,9 +763,39 @@ export function LibraryAdmin({
     }
   }
 
+  async function deleteFolder(folder: LibraryFolder) {
+    try {
+      await desktop.adminDeleteLibrary({ serverId, id: folder.id, name: folder.name })
+    } catch (error) {
+      if (isPermissionError(error)) handlePermissionDenied(error)
+      throw error
+    }
+    if (!mountedRef.current) return
+    setDeleting(null)
+    setOverview(old => old && { ...old, folders: old.folders.filter(f => f.id !== folder.id) })
+    setBatchLibrary('')
+    clearBatch()
+    setBanner({ kind: 'ok', text: `已删除「${folder.name}」的媒体库配置，原始文件已保留。` })
+    await loadOverview(true)
+    onCatalogChanged()
+  }
+
+  function clearBatch() {
+    setBatchItems([])
+    setBatchSelected(new Set())
+    setBatchErrors({})
+    setBatchStatuses({})
+    setBatchSummary('')
+    setBatchConfirming(false)
+  }
+
   async function handleCreateLibrary() {
     const cleanName = createName.trim()
     if (!cleanName || creating) return
+    if (overview?.folders.some(f => f.name === cleanName)) {
+      setBanner({ kind: 'warn', text: '此服务器已存在同名媒体库，请更换名称。' })
+      return
+    }
     const targetServer = serverIdRef.current
     setCreating(true)
     setBanner(null)
@@ -726,7 +804,7 @@ export function LibraryAdmin({
         serverId,
         name: cleanName,
         collectionType: createType,
-        paths: createPaths,
+        paths: dedupe([...createPaths, createPathInput.trim()]),
         enableRealtimeMonitor: createRealtime,
       })
       if (!mountedRef.current || serverIdRef.current !== targetServer) return
@@ -736,7 +814,7 @@ export function LibraryAdmin({
       setCreateRealtime(true)
       setConfigMode('edit')
       setBanner({ kind: 'ok', text: `已创建媒体库「${cleanName}」。` })
-      await loadOverview(true)
+      await loadOverview(true, cleanName)
       onCatalogChanged()
     } catch (error) {
       if (!mountedRef.current || serverIdRef.current !== targetServer) return
@@ -784,6 +862,7 @@ export function LibraryAdmin({
   async function loadBatchItems() {
     if (batchLoading || batchRunning) return
     const targetServer = serverIdRef.current
+    clearBatch()
     setBatchLoading(true)
     setBatchConfirming(false)
     setBatchSummary('')
@@ -845,6 +924,7 @@ export function LibraryAdmin({
       setBatchStatuses((prev) => ({ ...prev, [id]: 'running' }))
       try {
         await desktop.refreshItem({
+          serverId,
           id,
           mode: batchMode,
           replaceImages: batchReplaceImages,
@@ -894,7 +974,7 @@ export function LibraryAdmin({
   const batchModeLabel = batchMode === 'missing' ? '补全缺失' : '替换全部元数据'
 
   return (
-    <div className="admin-shell">
+    <div className="admin-shell" ref={shell}>
       <div className="admin-inner">
         <div className="admin-header">
           <div className="admin-identity">
@@ -903,10 +983,10 @@ export function LibraryAdmin({
             </div>
             <div className="admin-identity-text">
               <div className="admin-identity-title">
-                正在管理服务器：{displayServerName} · {displayUsername}
+                {displayServerName}
               </div>
               <div className="admin-identity-sub">
-                <span>管理员控制台</span>
+                <span>{displayUsername} · 管理员</span>
                 {displayVersion && <span>Emby {displayVersion}</span>}
                 {overview?.status.operatingSystem && <span>{overview.status.operatingSystem}</span>}
               </div>
@@ -915,7 +995,7 @@ export function LibraryAdmin({
           <div className="admin-header-actions">
             <button
               className="admin-btn"
-              disabled={loading || !!permissionDenied}
+              disabled={loading}
               onClick={() => void loadOverview(false)}
             >
               <RefreshCw className={loading ? 'admin-spin' : ''} />
@@ -985,6 +1065,13 @@ export function LibraryAdmin({
               </div>
             )}
 
+            {deleting && (
+              <RemovalDialog title={`删除媒体库「${deleting.name}」？`} action="确认删除媒体库"
+                close={() => setDeleting(null)} remove={() => deleteFolder(deleting)}>
+                <p>将从 {displayServerName} 删除这个库的配置。所有用户都将失去此库的入口，磁盘上的媒体文件会保留。</p>
+                {deleting.locations.map(path => <code key={path}>{path}</code>)}
+              </RemovalDialog>
+            )}
             {tab === 'overview' && (
               <>
                 {loading && !overview ? (
@@ -1040,10 +1127,10 @@ export function LibraryAdmin({
                     <div className="admin-card">
                       <div className="admin-card-head">
                         <div>
-                          <h2>全库扫描任务</h2>
+                          <h2>媒体扫描</h2>
                           <p>
-                            {scanTask?.name ?? '扫描媒体库'}
-                            {scanTask?.lastEnd ? ` · 上次结束：${formatTime(scanTask.lastEnd)}` : ''}
+                            {!scanTask?.lastEnd && '检查新文件和已更改的媒体'}
+                            {scanTask?.lastEnd ? `上次扫描结束于 ${formatTime(scanTask.lastEnd)}` : ''}
                           </p>
                         </div>
                         <button
@@ -1108,7 +1195,6 @@ export function LibraryAdmin({
                       <div className="admin-card-head">
                         <div>
                           <h2>服务器媒体库</h2>
-                          <p>查看现有虚拟文件夹与服务器挂载目录，点击“配置”调整参数。</p>
                         </div>
                         <button
                           className="admin-btn"
@@ -1132,6 +1218,9 @@ export function LibraryAdmin({
                           {overview.folders.map((folder) => (
                             <article className="admin-folder" key={folder.id}>
                               <div className="admin-folder-head">
+                                <span className="admin-folder-symbol">
+                                  {folder.collectionType === 'movies' ? <Film /> : folder.collectionType === 'tvshows' ? <Tv /> : <Folder />}
+                                </span>
                                 <div className="admin-folder-title">
                                   <strong title={folder.name}>{folder.name}</strong>
                                   <div className="admin-folder-meta">
@@ -1179,6 +1268,8 @@ export function LibraryAdmin({
                                   <SlidersHorizontal />
                                   配置
                                 </button>
+                                <button className="admin-btn ghost icon danger-text" aria-label={'删除媒体库 ' + folder.name}
+                                  title="删除媒体库" disabled={batchRunning || batchLoading} onClick={() => setDeleting(folder)}><Trash2 /></button>
                               </div>
                             </article>
                           ))}
@@ -1247,21 +1338,8 @@ export function LibraryAdmin({
                           onChange={(e) => setCreateName(e.target.value)}
                         />
                       </div>
-                      <div className="admin-field">
-                        <label htmlFor="admin-create-type">内容类型</label>
-                        <select
-                          id="admin-create-type"
-                          className="admin-select"
-                          value={createType}
-                          onChange={(e) => setCreateType(e.target.value as CollectionType)}
-                        >
-                          {COLLECTION_TYPES.map((item) => (
-                            <option key={item.value} value={item.value}>
-                              {item.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <AdminChoice<CollectionType> label="内容类型" value={createType} change={setCreateType}
+                        options={COLLECTION_TYPES.map(t => ({ value: t.value, content: t.label }))} />
                     </div>
 
                     <div className="admin-toggle-row">
@@ -1284,7 +1362,7 @@ export function LibraryAdmin({
 
                     <div className="admin-field">
                       <div className="admin-field-label">
-                        服务器端目录（请勿填写客户端本地路径）
+                        服务器目录
                       </div>
                       <div className="admin-inline-row">
                         <input
@@ -1367,7 +1445,7 @@ export function LibraryAdmin({
                     </div>
                   </div>
                 ) : (
-                  <div className="admin-grid" style={{ display: 'grid', gap: 16 }}>
+                  <div className="admin-grid" key={selectedFolder.id} style={{ display: 'grid', gap: 16 }}>
                     {/* Rename */}
                     <div className="admin-card">
                       <div className="admin-card-head">
@@ -1378,6 +1456,10 @@ export function LibraryAdmin({
                             {selectedFolder.id}
                           </p>
                         </div>
+                        <button className="admin-btn danger-text" onClick={() => setDeleting(selectedFolder)}
+                          disabled={renaming || addingPath || removingPath || savingOptions || batchRunning || batchLoading}>
+                          <Trash2 />删除媒体库
+                        </button>
                       </div>
 
                       <div className="admin-field">
@@ -1441,8 +1523,8 @@ export function LibraryAdmin({
                     <div className="admin-card">
                       <div className="admin-card-head">
                         <div>
-                          <h3>服务器端目录（请勿填写客户端本地路径）</h3>
-                          <p>仅管理 Emby 服务器上的挂载路径，移除路径不会删除服务器物理文件。</p>
+                          <h3>服务器目录</h3>
+                          <p>使用服务器上的路径。移除目录会保留原始文件。</p>
                         </div>
                         <button
                           type="button"
@@ -1817,37 +1899,12 @@ export function LibraryAdmin({
                 </div>
 
                 <div className="admin-batch-filters">
-                  <div className="admin-field">
-                    <label htmlFor="admin-batch-lib">媒体库</label>
-                    <select
-                      id="admin-batch-lib"
-                      className="admin-select"
-                      disabled={batchRunning}
-                      value={batchLibrary}
-                      onChange={(e) => setBatchLibrary(e.target.value)}
-                    >
-                      <option value="">全部媒体库</option>
-                      {(overview?.folders ?? []).map((folder) => (
-                        <option key={folder.id} value={folder.id}>
-                          {folder.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="admin-field">
-                    <label htmlFor="admin-batch-kind">类型筛选</label>
-                    <select
-                      id="admin-batch-kind"
-                      className="admin-select"
-                      disabled={batchRunning}
-                      value={batchKind}
-                      onChange={(e) => setBatchKind(e.target.value as 'ALL' | 'Movie' | 'Series')}
-                    >
-                      <option value="ALL">全部</option>
-                      <option value="Movie">电影</option>
-                      <option value="Series">剧集</option>
-                    </select>
-                  </div>
+                  <AdminChoice<string> label="媒体库" disabled={batchRunning || batchLoading} value={batchLibrary}
+                    change={v => { clearBatch(); setBatchLibrary(v) }}
+                    options={[{ value: '', content: '全部媒体库' }, ...(overview?.folders ?? []).map(f => ({ value: f.itemId ?? f.id, content: f.name }))]} />
+                  <AdminChoice<typeof batchKind> label="类型筛选" disabled={batchRunning || batchLoading} value={batchKind}
+                    change={v => { clearBatch(); setBatchKind(v) }}
+                    options={[{value: 'ALL', content: '全部'}, {value: 'Movie', content: '电影'}, {value: 'Series', content: '剧集'}]} />
                   <button
                     type="button"
                     className="admin-btn"

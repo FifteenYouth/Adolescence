@@ -53,6 +53,7 @@ const desktop: Desktop = {
   adminRefreshLibrary: call('adminRefreshLibrary'),
   adminListDirs: call('adminListDirs'),
   adminCreateLibrary: call('adminCreateLibrary'),
+  adminDeleteLibrary: call('adminDeleteLibrary'),
   adminRenameLibrary: call('adminRenameLibrary'),
   adminAddLibraryPath: call('adminAddLibraryPath'),
   adminRemoveLibraryPath: call('adminRemoveLibraryPath'),

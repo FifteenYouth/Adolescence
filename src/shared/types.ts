@@ -2,7 +2,7 @@ import type { Preferences, Segment } from './preferences'
 export type Endpoint = { url: string; userAgent: string; referer: string }
 export type Login = Endpoint & { username: string; password: string }
 export type Account = { id: string; name: string; username: string }
-export type Session = { servers: Account[]; activeServerId: string | null }
+export type Session = { servers: (Account & { host: string })[]; activeServerId: string | null }
 export type ItemType = 'Movie' | 'Series' | 'Episode' | 'Video'
 export type Movie = {
   id: string
@@ -264,6 +264,7 @@ export type LibraryCounts = {
   total: number
 }
 export type LibraryFolder = {
+  itemId?: string
   id: string
   name: string
   collectionType: string
@@ -313,14 +314,15 @@ export type CreateLibraryInput = {
   paths: string[]
   enableRealtimeMonitor: boolean
 }
-export type RenameLibraryInput = {
+export type LibraryTarget = {
+  id: string
   serverId: string
   name: string
+}
+export type RenameLibraryInput = LibraryTarget & {
   newName: string
 }
-export type LibraryPathMutation = {
-  serverId: string
-  libraryName: string
+export type LibraryPathMutation = LibraryTarget & {
   path: string
 }
 export type UpdateLibraryOptionsInput = {
@@ -334,6 +336,7 @@ export type UpdateLibraryOptionsInput = {
   disabledImageFetchers?: string[]
 }
 export type RefreshItemInput = {
+  serverId?: string
   id: string
   mode: 'missing' | 'replace'
   replaceImages: boolean
@@ -394,6 +397,7 @@ export interface Desktop {
   adminRefreshLibrary(serverId: string): Promise<{ accepted: boolean; alreadyRunning: boolean }>
   adminListDirs(input: { serverId: string; path?: string }): Promise<ServerDirEntry[]>
   adminCreateLibrary(input: CreateLibraryInput): Promise<void>
+  adminDeleteLibrary(input: LibraryTarget): Promise<void>
   adminRenameLibrary(input: RenameLibraryInput): Promise<void>
   adminAddLibraryPath(input: LibraryPathMutation): Promise<void>
   adminRemoveLibraryPath(input: LibraryPathMutation): Promise<void>

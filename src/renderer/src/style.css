@@ -180,7 +180,7 @@ h2 {
   top: 20px;
   left: 19px;
 }
-label,
+:where(.connect, .toolbar) label,
 .pair {
   display: flex;
   align-items: center;
@@ -190,13 +190,13 @@ label,
     inset 0 0 0 0.6px #232b381c,
     0 1px 0 #ffffffad;
 }
-label {
+:where(.connect, .toolbar) label {
   height: 46px;
   gap: 12px;
   padding: 0 15px;
   color: #444957;
 }
-label:focus-within,
+:where(.connect, .toolbar) label:focus-within,
 .pair:focus-within {
   outline: 2px solid #1688ff96;
   background: #ffffffab;
@@ -278,8 +278,8 @@ details svg.lucide,
 .local {
   margin: 24px auto 0;
 }
-.ok,
-.error {
+.connect .ok,
+.error:not(.admin-badge, .admin-banner) {
   font-size: 13px;
   margin: 10px 0;
   overflow-wrap: anywhere;
@@ -1099,8 +1099,8 @@ html.player-hud-mode body {
   top: 74px;
   left: 24px;
   z-index: 3;
-  width: 256px;
-  padding: 14px 16px;
+  width: min(322px, calc(100vw - 48px));
+  padding: 16px 18px;
   border-radius: 16px;
   background: rgb(16 19 26 / var(--hud-alpha, 0.66));
   backdrop-filter: blur(22px) saturate(170%);
@@ -1118,7 +1118,18 @@ html.player-hud-mode body {
   font-variant-numeric: tabular-nums;
   gap: 10px;
 }
+.hud-stats b {
+  font-weight: 550;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.hud-stats div:nth-child(6), .hud-stats div:nth-last-child(2) {
+  padding-top: 9px;
+  margin-top: 2px;
+  border-top: 1px solid #ffffff24;
+}
 .hud-stats span {
+  flex: none;
   color: rgb(255 255 255 / 68%);
 }
 .hud-wait {
@@ -1576,9 +1587,9 @@ html.player-hud-mode body {
   max-height: min(280px, calc(100vh - 180px));
 }
 .hud-menu.hud-tools-menu {
-  width: min(332px, 86vw);
-  max-height: min(410px, calc(100vh - 170px));
-  padding: 10px;
+  width: min(366px, 86vw);
+  max-height: min(480px, calc(100vh - 170px));
+  padding: 14px;
   gap: 10px;
   background: rgb(16 19 26 / calc(var(--hud-alpha, 0.66) + 0.2));
   box-shadow:
@@ -1613,7 +1624,11 @@ html.player-hud-mode body {
 .hud-tools-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+.hud-tools-section + .hud-tools-section {
+  border-top: 1px solid #ffffff17;
+  padding-top: 10px;
 }
 .hud-tools-head-row {
   display: flex;
@@ -1621,7 +1636,7 @@ html.player-hud-mode body {
   justify-content: space-between;
 }
 .hud-tools-label {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: rgb(255 255 255 / 60%);
   padding: 0 2px;
@@ -1701,19 +1716,27 @@ html.player-hud-mode body {
   font-size: 12px;
   background: rgb(255 255 255 / 10%);
 }
-.hud-tools-select {
-  width: 100%;
-  padding: 6px 9px;
-  border-radius: 9px;
-  background: rgb(255 255 255 / 10%);
-  color: #fff;
-  font-size: 12.5px;
-  border: 1px solid rgb(255 255 255 / 16%);
-  outline: none;
+.hud-menu .secondary-track-tool > button {
+  padding: 9px 12px;
+  background: #ffffff16;
+  box-shadow: inset 0 1px 1px #ffffff29;
 }
-.hud-tools-select option {
-  background: #141821;
+.hud-menu .secondary-track-menu[popover] {
+  left: anchor(left);
+  translate: 0;
+  width: anchor-size(width);
+  max-height: min(40vh, 230px);
+  overflow: auto;
+  scrollbar-width: thin;
+  color: white;
+  background: linear-gradient(130deg, #323644ed, #141720ed);
+}
+.hud-menu .secondary-track-menu button {
   color: #fff;
+  white-space: normal;
+}
+.hud-menu .secondary-track-menu button[aria-checked='true'] {
+  background: #ffffff21;
 }
 .hud-menu .hud-tools-action {
   justify-content: flex-start;
@@ -1796,12 +1819,13 @@ html.player-hud-mode body {
 .hud-context {
   position: fixed;
   z-index: 20;
-  width: 260px;
+  width: min(312px, calc(100vw - 16px));
   max-height: calc(100vh - 16px);
   overflow-y: auto;
-  scrollbar-width: none;
-  padding: 6px;
-  border-radius: 15px;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff36 transparent;
+  padding: 10px;
+  border-radius: 20px;
   background: rgb(16 19 26 / calc(var(--hud-alpha, 0.66) + 0.22));
   backdrop-filter: blur(26px) saturate(180%);
   box-shadow:
@@ -1815,6 +1839,7 @@ html.player-hud-mode body {
   -webkit-app-region: no-drag;
 }
 .hud-context-group {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1826,8 +1851,8 @@ html.player-hud-mode body {
   border-bottom: none;
 }
 .hud-context-group header {
-  padding: 0 6px;
-  font-size: 10.5px;
+  padding: 5px 9px 4px;
+  font-size: 12px;
   line-height: 1.2;
   font-weight: 600;
   color: rgb(255 255 255 / 54%);
@@ -1836,9 +1861,9 @@ html.player-hud-mode body {
   width: 100%;
   justify-content: flex-start;
   gap: 6px;
-  padding: 3.5px 7px;
+  padding: 6px 9px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.25;
   color: rgb(255 255 255 / 92%);
 }
@@ -1865,8 +1890,8 @@ html.player-hud-mode body {
   flex: 1 0 auto;
   justify-content: center;
   gap: 4px;
-  padding: 3px 6px;
-  font-size: 11px;
+  padding: 6px;
+  font-size: 12px;
   background: rgb(255 255 255 / 7%);
 }
 .hud-context-inline {
@@ -1889,9 +1914,9 @@ html.player-hud-mode body {
 .hud-context-mini button {
   width: auto;
   justify-content: center;
-  padding: 2px 6px;
+  padding: 5px 8px;
   border-radius: 7px;
-  font-size: 10.5px;
+  font-size: 12px;
   background: rgb(255 255 255 / 8%);
 }
 @media (max-width: 760px) {
@@ -1946,4 +1971,46 @@ html.player-hud-mode body {
   details {
     margin-top: 14px;
   }
+}
+
+.removal-dialog {
+  margin: auto;
+  width: min(400px, 92vw);
+  padding: 24px;
+  color: #1d2026;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #ffffffee, #eff4fadb);
+  box-shadow: inset 0 1px 1px #fff9, 0 22px 80px #03081a42;
+  backdrop-filter: blur(38px) saturate(150%);
+  overflow-wrap: anywhere;
+}
+.removal-dialog::backdrop { background: #0c122340; backdrop-filter: blur(5px); }
+.removal-dialog > svg.lucide { width: 26px; height: 26px; color: #e44a40; }
+.removal-dialog h2 { font-size: 18px; font-weight: 650; margin: 12px 0 6px; }
+#removal-details { opacity: .82; line-height: 1.7; font-size: 13px; max-height: 40vh; overflow: auto; }
+#removal-details code { display: block; font-size: 12px; user-select: text; }
+.removal-dialog footer { margin-top: 22px; display: flex; gap: 10px; justify-content: flex-end; }
+.removal-dialog button { padding: 7px 16px; border-radius: 10px; background: #8994a522; font-weight: 550; }
+.removal-dialog button:last-child { color: white; background: #d63631; }
+.removal-dialog button:last-child:hover:enabled { background: #bd3029; }
+.removal-dialog [role="alert"] { color: #dc473d; margin-top: 8px; }
+:root[data-theme='dark'] .removal-dialog { background: #1c2029ea; color: #fafafa; }
+
+/* Keep related actions together when a short window cannot fit the vertical menu. */
+@media (min-width: 820px) and (max-height: 720px) {
+  .hud-context {
+    width: 592px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+    padding: 12px 14px;
+    background: linear-gradient(120deg, #30333ee6, #11161eee);
+  }
+  .hud-context-group:nth-child(-n+3) { grid-column: 1; }
+  .hud-context-group:nth-child(3) { border: 0; }
+  .hud-context-group:nth-child(4) { grid-area: 1 / 2 / 2 / 3; }
+  .hud-context-group:nth-child(5) { grid-area: 2 / 2 / 4 / 3; }
+  .hud-context-group header { padding: 7px 8px; }
+  .hud-context-group { gap: 4px; padding-bottom: 7px; }
+  .hud-context button { min-height: 29px; }
 }

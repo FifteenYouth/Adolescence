@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Image, LoaderCircle, MoreHorizontal, Pencil, RefreshCw, RotateCw, ScanSearch, Unlink, Upload, X } from 'lucide-react'
-import type { Identification, MediaDetail, RemoteImage } from '../../shared/types'
+import type { Identification, Movie, RemoteImage } from '../../shared/types'
 
 const desktop = window.desktop
 
@@ -42,12 +42,45 @@ function ImageChoice({ image, busy, apply }: {
   )
 }
 
-export function MetadataTools({ detail, changed, failed }: {
-  detail: MediaDetail
+type ToolProps = {
+  detail: Pick<Movie, 'id' | 'title' | 'type' | 'year' | 'overview' | 'originalTitle'>
   changed: () => Promise<void>
   failed: (message: string) => void
+  card?: boolean
+}
+
+export function MetadataTools(props: ToolProps) {
+  const id = 'metadata-' + useId().replace(/[^a-z0-9_-]/gi, '-')
+  const [mounted, mount] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const label = props.card ? '管理 ' + props.detail.title : '影片管理'
+  return (
+    <div className="metadata-tools">
+      <button disabled={busy} className="detail-tool-trigger" aria-label={label} title="影片管理"
+        aria-haspopup="menu" popoverTarget={mounted ? id : undefined}
+        style={{ anchorName: '--' + id } as CSSProperties}
+        onClick={event => {
+          if (!mounted) {
+            event.preventDefault()
+            mount(true)
+          }
+        }}>
+        {busy ? <LoaderCircle className="metadata-spinner" /> : <MoreHorizontal />}
+      </button>
+      {mounted && <MetadataMenu {...props} id={id} busy={busy} setBusy={setBusy} />}
+    </div>
+  )
+}
+
+function MetadataMenu({ detail, changed, failed, card, id, busy, setBusy }: ToolProps & {
+  id: string
+  busy: boolean
+  setBusy: (busy: boolean) => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    menu.current?.showPopover()
+  }, [])
   const editDialog = useRef<HTMLDialogElement>(null)
   const removeDialog = useRef<HTMLDialogElement>(null)
   const imageDialog = useRef<HTMLDialogElement>(null)
@@ -59,13 +92,13 @@ export function MetadataTools({ detail, changed, failed }: {
   const [results, setResults] = useState<Identification[]>([])
   const [imageResults, setImageResults] = useState<RemoteImage[]>([])
   const [imageTask, setImageTask] = useState<'search' | 'apply' | 'upload' | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [matching, setMatching] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [imageType, setImageType] = useState<'Primary' | 'Backdrop' | null>(null)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   function closeMenu() {
-    const popup = menu.current?.querySelector<HTMLElement>('#metadata-tool-menu')
+    const popup = menu.current
     if (popup?.matches(':popover-open')) popup.hidePopover()
   }
 
@@ -83,13 +116,6 @@ export function MetadataTools({ detail, changed, failed }: {
     }
   }, [imageType])
 
-  useEffect(() => {
-    const close = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) closeMenu()
-    }
-    document.addEventListener('pointerdown', close)
-    return () => document.removeEventListener('pointerdown', close)
-  }, [])
   useEffect(() => {
     const node = editDialog.current
     if (open && node && !node.open) node.showModal()
@@ -125,6 +151,7 @@ export function MetadataTools({ detail, changed, failed }: {
       setError(message)
       failed(message)
     } finally {
+      setMatching(false)
       setImageTask(null)
       setBusy(false)
     }
@@ -132,6 +159,7 @@ export function MetadataTools({ detail, changed, failed }: {
 
   async function identify() {
     await run(async () => {
+      setResults([])
       const found = await desktop.identify({
         id: detail.id,
         type: detail.type === 'Series' ? 'Series' : 'Movie',
@@ -174,21 +202,43 @@ export function MetadataTools({ detail, changed, failed }: {
   }
 
   return (
-    <div className="metadata-tools" ref={menu}>
-      <button className="detail-tool-trigger" aria-label="影片管理" title="影片管理" popoverTarget="metadata-tool-menu" style={{ anchorName: '--metadata-tools' } as CSSProperties}>
-        <MoreHorizontal />
-      </button>
+    <>
       <div
-        id="metadata-tool-menu"
+        ref={menu}
+        id={id}
+        onToggle={e => {
+          if (e.newState === 'open') menu.current?.querySelector('button')?.focus({ preventScroll: true })
+        }}
+        onKeyDown={event => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'))
+          const current = buttons.indexOf(event.target as HTMLButtonElement)
+          const positions = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: buttons.length - 1 }
+          if (Object.hasOwn(positions, event.key)) {
+            event.preventDefault()
+            const next = positions[event.key as keyof typeof positions]
+            buttons[(next + buttons.length) % buttons.length]?.focus()
+          }
+        }}
         popover="auto"
         className="choice-menu metadata-menu"
         role="menu"
         aria-label="影片管理"
-        style={{ positionAnchor: '--metadata-tools' } as CSSProperties}
+        style={{ positionAnchor: '--' + id } as CSSProperties}
         onClick={(event) => { if ((event.target as HTMLElement).closest('button')) closeMenu() }}
       >
         <div className="metadata-menu-heading">影片管理</div>
-        <button role="menuitem" onClick={() => { setOpen('edit'); closeMenu() }}>
+        <button role="menuitem" onClick={() => {
+          closeMenu()
+          void run(async () => {
+            // Shelf results may omit the overview or original title.
+            const source = card ? await desktop.detail(detail.id) : detail
+            setName(source.title)
+            setYear(source.year?.toString() ?? '')
+            setOriginal(source.originalTitle ?? '')
+            setOverview(source.overview ?? '')
+            setOpen('edit')
+          })
+        }}>
           <Pencil /><span>编辑元数据</span>
         </button>
         <button role="menuitem" onClick={() => { setImageType('Primary'); closeMenu() }}>
@@ -197,7 +247,7 @@ export function MetadataTools({ detail, changed, failed }: {
         <button role="menuitem" onClick={() => { setImageType('Backdrop'); closeMenu() }}>
           <Upload /><span>编辑背景图像</span>
         </button>
-        <button role="menuitem" onClick={() => { setName(detail.title); setYear(detail.year?.toString() ?? ''); setResults([]); setNotice(''); setOpen('identify'); closeMenu() }}>
+        <button role="menuitem" onClick={() => { setName(detail.title); setYear(detail.year?.toString() ?? ''); setResults([]); setNotice(''); setError(''); setOpen('identify'); closeMenu() }}>
           <ScanSearch /><span>识别影片</span>
         </button>
         <button role="menuitem" disabled={busy} onClick={() => { closeMenu(); void run(async () => { await desktop.refreshItem({ id: detail.id, mode: 'missing', replaceImages: false }); await changed() }) }}>
@@ -209,10 +259,10 @@ export function MetadataTools({ detail, changed, failed }: {
       </div>
 
       {open && (
-        <dialog ref={editDialog} className="metadata-dialog" aria-modal="true" aria-label={open === 'edit' ? '编辑元数据' : '识别影片'} onCancel={() => setOpen(null)}>
+        <dialog ref={editDialog} className="metadata-dialog" aria-modal="true" aria-label={open === 'edit' ? '编辑元数据' : '识别影片'} onCancel={e => busy ? e.preventDefault() : setOpen(null)}>
           <header>
             <div><small>{detail.title}</small><h2>{open === 'edit' ? '编辑元数据' : '识别影片'}</h2></div>
-            <button aria-label="关闭" onClick={() => setOpen(null)}><X /></button>
+            <button disabled={busy} aria-label="关闭" onClick={() => setOpen(null)}><X /></button>
           </header>
           {open === 'edit' ? (
             <form onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -228,7 +278,7 @@ export function MetadataTools({ detail, changed, failed }: {
               <label>原始片名<input maxLength={300} value={original} onChange={(e) => setOriginal(e.target.value)} /></label>
               <label>年份<input type="number" min="1870" max="2200" value={year} onChange={(e) => setYear(e.target.value)} /></label>
               <label>简介<textarea maxLength={12000} rows={6} value={overview} onChange={(e) => setOverview(e.target.value)} /></label>
-              <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button type="button" onClick={() => setOpen(null)}>取消</button><button className="metadata-primary" disabled={busy}>保存</button></footer>
+              <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button type="button" disabled={busy} onClick={() => setOpen(null)}>取消</button><button className="metadata-primary" disabled={busy}>{busy ? <LoaderCircle className="metadata-spinner" /> : null}保存</button></footer>
             </form>
           ) : (
             <div className="metadata-identify">
@@ -237,20 +287,26 @@ export function MetadataTools({ detail, changed, failed }: {
                 <label>年份<input aria-label="识别年份" type="number" min="1870" max="2200" value={year} onChange={(e) => setYear(e.target.value)} /></label>
                 <button className="metadata-primary" disabled={busy} onClick={() => void identify()}><ScanSearch />搜索匹配</button>
               </div>
-              {notice && <p role="status">{notice}</p>}
+              {busy ? (
+                <p role="status" className="match-progress">
+                  <LoaderCircle className="metadata-spinner" />
+                  {matching ? '正在应用识别结果，更新影片资料…' : '正在搜索匹配影片…'}
+                </p>
+              ) : notice && <p role="status">{notice}</p>}
               {results.length > 0 && <div className="identify-results">{results.map((result, i) => <button key={i} disabled={busy} onClick={() => void run(async () => {
+                setMatching(true)
                 await desktop.applyIdentification({ id: detail.id, result })
                 await changed()
                 setOpen(null)
               })}><span>{result.name}</span><small>{result.year ?? '年份未知'}{result.searchProviderName ? ' · ' + result.searchProviderName : ''}{result.providerIds && Object.keys(result.providerIds).length ? ' · ' + Object.entries(result.providerIds).map(([key, value]) => key + ' ' + value).join(' / ') : ''}</small></button>)}</div>}
-              <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button onClick={() => setOpen(null)}>关闭</button></footer>
+              <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button disabled={busy} onClick={() => setOpen(null)}>关闭</button></footer>
             </div>
           )}
         </dialog>
       )}
 
-      {imageType && <dialog ref={imageDialog} className="metadata-dialog metadata-confirm" aria-label={imageType === 'Primary' ? '编辑海报图像' : '编辑背景图像'} onCancel={() => setImageType(null)}>
-        <header><div><small>{detail.title}</small><h2>{imageType === 'Primary' ? '更换海报' : '更换背景图'}</h2></div><button aria-label="关闭" onClick={() => setImageType(null)}><X /></button></header>
+      {imageType && <dialog ref={imageDialog} className="metadata-dialog metadata-confirm" aria-label={imageType === 'Primary' ? '编辑海报图像' : '编辑背景图像'} onCancel={e => busy ? e.preventDefault() : setImageType(null)}>
+        <header><div><small>{detail.title}</small><h2>{imageType === 'Primary' ? '更换海报' : '更换背景图'}</h2></div><button disabled={busy} aria-label="关闭" onClick={() => setImageType(null)}><X /></button></header>
         <div className="remote-image-controls">
           <p>搜索 Emby 图片库，或从本机上传 JPG、PNG、WebP（最大 16 MiB）。</p>
           <button className="metadata-primary" disabled={busy} aria-busy={imageTask === 'search'} onClick={() => void searchImages()}>
@@ -269,18 +325,18 @@ export function MetadataTools({ detail, changed, failed }: {
           <span role="status" className={error ? 'error' : ''}>
             {error || (imageTask === 'apply' && <><LoaderCircle className="metadata-spinner" size={15} /> 正在应用图片…</>)}
           </span>
-          <button onClick={() => setImageType(null)}>取消</button>
+          <button disabled={busy} onClick={() => setImageType(null)}>取消</button>
           <button disabled={busy} onClick={() => void chooseImage(imageType)}>
             上传本地图片… {imageTask === 'upload' ? <LoaderCircle className="metadata-spinner" /> : <Upload size={15} />}
           </button>
         </footer>
       </dialog>}
 
-      {confirmRemove && <dialog ref={removeDialog} className="metadata-dialog metadata-confirm" aria-modal="true" aria-label="移除识别" onCancel={() => setConfirmRemove(false)}>
-        <header><div><small>{detail.title}</small><h2>移除识别信息？</h2></div><button aria-label="关闭" onClick={() => setConfirmRemove(false)}><X /></button></header>
+      {confirmRemove && <dialog ref={removeDialog} className="metadata-dialog metadata-confirm" aria-modal="true" aria-label="移除识别" onCancel={e => busy ? e.preventDefault() : setConfirmRemove(false)}>
+        <header><div><small>{detail.title}</small><h2>移除识别信息？</h2></div><button disabled={busy} aria-label="关闭" onClick={() => setConfirmRemove(false)}><X /></button></header>
         <p>这会清除当前影片的外部识别信息。刮削器之后可能重新匹配此影片。</p>
-        <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button onClick={() => setConfirmRemove(false)}>取消</button><button className="metadata-danger-button" disabled={busy} onClick={() => void run(async () => { await desktop.removeIdentification(detail.id); await changed(); setConfirmRemove(false) })}>移除识别</button></footer>
+        <footer><span role="status" className={error ? 'error' : ''}>{error}</span><button disabled={busy} onClick={() => setConfirmRemove(false)}>取消</button><button className="metadata-danger-button" disabled={busy} onClick={() => void run(async () => { await desktop.removeIdentification(detail.id); await changed(); setConfirmRemove(false) })}>移除识别</button></footer>
       </dialog>}
-    </div>
+    </>
   )
 }

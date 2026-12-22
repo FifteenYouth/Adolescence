@@ -1,5 +1,7 @@
+import { ChoiceMenu } from './ChoiceMenu'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
+  ChevronDown,
   PictureInPicture2,
   Square,
   Info,
@@ -196,6 +198,7 @@ export function PlayerHud() {
     document.documentElement.classList.add('player-hud-mode')
     const unsub = desktop.subscribe((next) => setPlayback(next))
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector(':popover-open')) return
       const target = e.target
       const isTextInput =
         target instanceof HTMLInputElement &&
@@ -247,6 +250,10 @@ export function PlayerHud() {
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
+  const secondaryTracks = [
+    { value: '0', content: '关闭' },
+    ...subTracks.map((t, i) => ({ value: String(t.id), content: trackLabel(t, i) })),
+  ]
   const duration = p.duration || 0
   const volMax = p.volumeMax ?? prefs.volumeMax ?? 100
   const volDisplay = p.mute ? 0 : Math.min(volMax, Math.max(0, p.volume))
@@ -258,8 +265,8 @@ export function PlayerHud() {
     ? '初始化中'
     : !p.decoder || p.decoder === 'no'
       ? '软解'
-      : `${p.decoder} ${p.hwdecCopy ? '回拷' : '零拷贝'}`
-  const codecLine = [p.videoCodec, p.fps ? p.fps.toFixed(2) + ' fps' : undefined]
+      : `硬解 ${p.hwdecCopy ? '回拷' : '零拷贝'}`
+  const codecLine = [p.videoCodec?.split(' / ')[0], p.fps ? p.fps.toFixed(2) + ' fps' : undefined]
     .filter(Boolean)
     .join(' · ')
   const actual = !p.remote
@@ -552,7 +559,7 @@ export function PlayerHud() {
         >
           <div>
             <span>解码方式</span>
-            <b>{decoderDetail}</b>
+            <b title={p.decoder}>{decoderDetail}</b>
           </div>
           <div>
             <span>分辨率</span>
@@ -560,11 +567,11 @@ export function PlayerHud() {
           </div>
           <div>
             <span>视频编码</span>
-            <b>{codecLine || '—'}</b>
+            <b title={p.videoCodec}>{codecLine || '—'}</b>
           </div>
           <div>
             <span>渲染预设</span>
-            <b>{p.renderPreset || '—'}</b>
+            <b>{p.renderPreset === 'balanced' ? '均衡默认' : p.renderPreset === 'fast' ? '省电核显' : p.renderPreset === 'high-quality' ? '高画质影院' : '—'}</b>
           </div>
           <div>
             <span>播放速度</span>
@@ -638,6 +645,7 @@ export function PlayerHud() {
       >
         {menu && (
           <div
+            key={menu}
             className={
               'hud-menu ' +
               (menu === 'queue' ? 'hud-queue' : menu === 'tools' ? 'hud-tools-menu' : '')
@@ -967,24 +975,16 @@ export function PlayerHud() {
                     </div>
                     <div className="hud-tools-section">
                       <span className="hud-tools-label">副字幕轨道</span>
-                      <select
-                        className="hud-tools-select"
-                        aria-label="副字幕轨道"
-                        value={p.secondarySubId ?? 0}
-                        onChange={(e) =>
-                          void desktop.control({
-                            action: 'setSecondarySubtitle',
-                            id: +e.target.value,
-                          })
-                        }
+                      <ChoiceMenu
+                        name="secondary-track"
+                        label="副字幕轨道"
+                        value={String(p.secondarySubId ?? 0)}
+                        options={secondaryTracks}
+                        change={id => void desktop.control({ action: 'setSecondarySubtitle', id: Number(id) })}
                       >
-                        <option value={0}>关闭</option>
-                        {subTracks.map((t, i) => (
-                          <option key={t.id} value={t.id}>
-                            {trackLabel(t, i)}
-                          </option>
-                        ))}
-                      </select>
+                        <span className="truncate">{secondaryTracks.find(t => t.value === String(p.secondarySubId))?.content ?? '关闭'}</span>
+                        <ChevronDown />
+                      </ChoiceMenu>
                     </div>
                     <button className="hud-tools-action" onClick={handleLoadSub}>
                       <Captions size={15} />

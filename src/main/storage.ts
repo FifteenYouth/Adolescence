@@ -45,7 +45,9 @@ export class Accounts {
   }
   session(): Session {
     return {
-      servers: this.data.servers.map(({ id, name, username }) => ({ id, name, username })),
+      servers: this.data.servers.map(({ id, name, username, url }) => ({
+        id, name, username, host: new URL(url).host,
+      })),
       activeServerId: this.data.activeServerId,
     }
   }
@@ -58,8 +60,12 @@ export class Accounts {
       servers: [{ ...server, id }, ...this.data.servers.filter((s) => s.id !== id)],
     })
   }
-  select(id: string) {
-    if (!this.data.servers.some((s) => s.id === id)) throw new UserError('服务器不存在。')
+  async select(id: string, verify: (server: Server) => Promise<void>) {
+    const server = this.data.servers.find(s => s.id === id)
+    if (!server) throw new UserError('服务器不存在。')
+    await verify(server)
+    if (!this.data.servers.includes(server)) throw new UserError('账号已更改，请重新选择。')
+    if (id === this.data.activeServerId) return this.session()
     return this.commit({ ...this.data, activeServerId: id })
   }
   remove(id: string) {

@@ -1,7 +1,7 @@
 .pref-dialog {
   margin: auto;
-  width: min(812px, 94vw);
-  height: min(610px, 93vh);
+  width: min(900px, 94vw);
+  height: min(690px, 91vh);
   max-height: none;
   overflow: hidden;
   border: 1px solid #ffffffb5;
@@ -16,7 +16,7 @@
 }
 .pref-dialog[open] {
   display: grid;
-  grid-template-columns: 195px minmax(0, 1fr);
+  grid-template-columns: 204px minmax(0, 1fr);
 }
 .pref-dialog::backdrop {
   background: #10192738;
@@ -46,7 +46,7 @@
 .pref-nav button {
   justify-content: start;
   gap: 12px;
-  padding: 9px 14px;
+  padding: 9px 12px;
   border-radius: 12px;
   margin-bottom: 3px;
   font-weight: 500;
@@ -75,7 +75,7 @@
   min-height: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #f6f7faf7;
+  background: #f6f7fae8;
 }
 .pref-panel header,
 .pref-panel footer {
@@ -84,7 +84,7 @@
   justify-content: space-between;
 }
 .pref-panel header {
-  padding: 22px 28px 14px;
+  padding: 22px 28px 18px;
 }
 .pref-panel h1 {
   font:
@@ -135,7 +135,7 @@
   padding: 0 16px;
 }
 .pref-row {
-  min-height: 50px;
+  min-height: 54px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -306,7 +306,7 @@
   align-items: stretch;
   justify-content: flex-start;
   gap: 4px;
-  padding: 11px 13px;
+  padding: 14px;
   border-radius: 13px;
   text-align: left;
   background: #ffffffed;
@@ -349,8 +349,8 @@
 }
 .pref-scene-card small {
   font-size: 12px;
-  line-height: 1.4;
-  color: #6c7380;
+  line-height: 1.55;
+  color: #626978;
 }
 .pref-shader-list {
   list-style: none;
@@ -509,4 +509,23 @@
   background: #ffffffbc;
   backdrop-filter: blur(18px);
   box-shadow: var(--edge);
+}
+
+.pref-nav button[aria-current] { background: #fffc; }
+.pref-nav button[aria-current] svg.lucide { color: #ef7b12; }
+.pref-nav button:not(.pref-reset) svg.lucide { width: 19px; height: 19px; stroke-width: 1.7; }
+.pref-scene-head strong { flex: 1; }
+.pref-scene-head > svg.lucide:first-child {
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.7;
+}
+.pref-scene-card:not([aria-pressed='true']) .pref-scene-head > svg.lucide:first-child { color: inherit; opacity: .75; }
+.pref-scene-card small { padding-left: 27px; }
+.pref-content { scrollbar-gutter: stable; scrollbar-color: #69758750 transparent; }
+.pref-content .pref-row > div:first-child { min-width: 0; }
+.pref-content .pref-group { overflow-wrap: anywhere; }
+@media (max-height: 570px) {
+  .pref-nav { overflow-y: auto; padding-block: 10px; }
+  .pref-nav > div { padding-bottom: 10px; }
 }

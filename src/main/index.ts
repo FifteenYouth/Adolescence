@@ -251,12 +251,16 @@ async function start() {
       return accounts.save(server)
     },
     select: async (value) => {
-      stop()
-      return accounts.select(id.parse(value))
+      const previous = accounts.session().activeServerId
+      const next = await accounts.select(id.parse(value), server =>
+        new Emby(server, accounts.deviceId).verifySession())
+      if (next.activeServerId !== previous) stop()
+      return next
     },
     remove: async (value) => {
-      stop()
-      return accounts.remove(id.parse(value))
+      const target = id.parse(value)
+      if (target === accounts.session().activeServerId) stop()
+      return accounts.remove(target)
     },
     browse: (input) => api().browse(browse.parse(input)),
     detail: (value) => api().detail(id.parse(value)),
@@ -478,11 +482,17 @@ async function start() {
       assertActiveServer(d.serverId)
       return adminApi().createLibrary(d)
     },
+    adminDeleteLibrary: async (input) => {
+      const d = z.object({ serverId: id, id, name: z.string().min(1).max(256) }).parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().deleteLibrary(d)
+    },
     adminRenameLibrary: async (input) => {
       const d = z
         .object({
           serverId: id,
           name: z.string().trim().min(1).max(120),
+          id,
           newName: z.string().trim().min(1).max(120),
         })
         .parse(input)
@@ -493,7 +503,8 @@ async function start() {
       const d = z
         .object({
           serverId: id,
-          libraryName: z.string().trim().min(1).max(120),
+          id,
+          name: z.string().trim().min(1).max(120),
           path: z.string().trim().min(1).max(1024),
         })
         .parse(input)
@@ -504,7 +515,8 @@ async function start() {
       const d = z
         .object({
           serverId: id,
-          libraryName: z.string().trim().min(1).max(120),
+          id,
+          name: z.string().trim().min(1).max(120),
           path: z.string().trim().min(1).max(1024),
         })
         .parse(input)
@@ -531,10 +543,12 @@ async function start() {
       const d = z
         .object({
           id,
+          serverId: id.optional(),
           mode: z.enum(['missing', 'replace']),
           replaceImages: z.boolean(),
         })
         .parse(input)
+      if (d.serverId) assertActiveServer(d.serverId)
       return adminApi().refreshItem(d)
     },
   }
