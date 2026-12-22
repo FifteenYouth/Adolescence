@@ -146,18 +146,6 @@ Remove-Item Env:TEST_HDR
 
 ---
 
-## 文档导航
-
-- [开发交接与当前状态 (`docs/handoff.md`)](./docs/handoff.md)
-- [Phase 6：媒体库管理中心与深色模式 (`docs/phase-06.md`)](./docs/phase-06.md)
-- [Phase 5：播放器性能引擎与观影工具 (`docs/phase-05.md`)](./docs/phase-05.md)
-- [Phase 4：设置中心与流选择体验 (`docs/phase-04.md`)](./docs/phase-04.md)
-- [Phase 3：播放队列、故障恢复与验收项 (`docs/phase-03.md`)](./docs/phase-03.md)
-- [Emby API 参考手册 (`docs/emby-api-guide.md`)](./docs/emby-api-guide.md)
-- [视觉原型主稿 (`prototype/index.html`)](./prototype/index.html)
-
----
-
 ## 隐私与安全边界
 
 - 所有本地加密账号凭据（`userdata/servers.bin`）、运行缓存（`.cache/`）、构建产物（`out/`）、`resources/mpv/` 与快捷方式（`/Adolescence.lnk`）均已写入 `.gitignore`，不会进入仓库。
