@@ -136,9 +136,10 @@ export class Player {
     const timer = setTimeout(() => {
       if (!this.held || this.held.timer !== timer || this.state.status !== 'playing') return
       this.held.speed = this.state.speed
-      this.current?.setSpeed(this.preferences.holdSpeed, false)
+      const boostSpeed = this.preferences.holdSpeed
+      this.current?.setSpeed(boostSpeed, false)
       this.current?.watchArrow(key)
-      this.notify((this.state = { ...this.state, boosting: true }))
+      this.notify((this.state = { ...this.state, boostSpeed }))
     }, this.preferences.holdDelayMs)
     this.held = { key, timer }
   }
@@ -150,7 +151,7 @@ export class Player {
     if (held.speed !== undefined) {
       this.current?.watchArrow('')
       this.current?.setSpeed(held.speed, false)
-      this.notify((this.state = { ...this.state, boosting: false }))
+      this.notify((this.state = { ...this.state, boostSpeed: undefined }))
     }
   }
   private current?: {

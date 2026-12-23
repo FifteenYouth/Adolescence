@@ -292,7 +292,7 @@ export const subLineSpacingOptions = [0, 4, 8, 12] as const
 export const subScaleOptions = [0.75, 0.9, 1, 1.15, 1.3] as const
 export const volumeMaxOptions = [100, 130, 150] as const
 export const hudOpacityOptions = [55, 66, 80, 92] as const
-export const speedOptions = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
+export const speedOptions = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4] as const
 
 export const langOptions: { value: SubLang; label: string }[] = [
   { value: '', label: '默认（跟随片源）' },

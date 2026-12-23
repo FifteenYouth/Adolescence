@@ -103,7 +103,6 @@ export function PlayerHud() {
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
   const suppressClick = useRef(false)
   const lastLiftRef = useRef<boolean | null>(null)
-  const lastToastIdRef = useRef<number | null>(null)
 
   const itemKey = p.itemId || p.title || 'local'
 
@@ -170,18 +169,18 @@ export function PlayerHud() {
     setContextMenu(null)
   }, [p.queueIndex, p.itemId])
 
+  // Electron clones the toast object with every playback snapshot. Only a new
+  // toast event should start a timer, not a clock tick carrying the same one.
+  const toastId = p.toast?.id
+  const toastMessage = p.toast?.text
   useEffect(() => {
-    if (!p.toast) return
-    if (p.toast.id === lastToastIdRef.current) return
-    lastToastIdRef.current = p.toast.id
-    setToastText(p.toast.text)
-    const timer = setTimeout(() => {
-      setToastText((curr) => (curr === p.toast?.text ? null : curr))
-    }, 2200)
+    setToastText(toastMessage ?? null)
+    if (toastMessage === undefined) return
+    const timer = setTimeout(() => setToastText(null), 2200)
     return () => clearTimeout(timer)
-  }, [p.toast])
+  }, [toastId, toastMessage])
 
-  const hudActive = !p.controlsHidden && !p.boosting
+  const hudActive = !p.controlsHidden && p.boostSpeed === undefined
   useEffect(() => {
     if (prefs.liftSubtitlesWithHud) {
       if (lastLiftRef.current !== hudActive) {
@@ -422,7 +421,7 @@ export function PlayerHud() {
       data-wait={wait}
       data-state={p.status}
       data-fullscreen={p.fullscreen ? 'true' : 'false'}
-      data-controls={p.controlsHidden || p.boosting ? 'hidden' : 'visible'}
+      data-controls={hudActive ? 'visible' : 'hidden'}
       onPointerDown={startDrag}
       onPointerMove={moveDrag}
       onPointerUp={endDrag}
@@ -460,7 +459,7 @@ export function PlayerHud() {
           {toastText}
         </div>
       )}
-      {p.segment && !wait && !p.boosting && !menu && !showStats && (
+      {p.segment && !wait && p.boostSpeed === undefined && !menu && !showStats && (
         <div className="hud-skip">
           <button onClick={() => desktop.control({ action: 'skipSegment' })}>
             <SkipForward />
@@ -474,10 +473,10 @@ export function PlayerHud() {
           </button>
         </div>
       )}
-      {p.boosting && (
-        <div className="hud-boost" role="status" aria-label="临时二倍速">
+      {p.boostSpeed !== undefined && (
+        <div className="hud-boost" role="status" aria-label={`临时倍速 ${p.boostSpeed}×`}>
           <FastForward size={15} strokeWidth={1.5} fill="currentColor" aria-hidden="true" />
-          2×
+          {p.boostSpeed}×
         </div>
       )}
 

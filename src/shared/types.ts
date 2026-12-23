@@ -229,7 +229,8 @@ export type Playback = {
   remote?: boolean
   retry?: { id: string; resume?: number }
   controlsHidden?: boolean
-  boosting?: boolean
+  /** Temporary rate sent to mpv for the current arrow hold; absent outside a hold. */
+  boostSpeed?: number
   videoReady?: boolean
   buffering?: boolean
   bufferPercent?: number

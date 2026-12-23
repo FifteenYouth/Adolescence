@@ -439,7 +439,6 @@ export class PlayerWindow {
       prev?.queueIndex !== playback.queueIndex ||
       prev?.segment?.kind !== playback.segment?.kind ||
       prev?.segment?.start !== playback.segment?.start ||
-      prev?.boosting !== playback.boosting ||
       prev?.videoReady !== playback.videoReady ||
       prev?.toast?.id !== playback.toast?.id ||
       prev?.fullscreen !== playback.fullscreen ||
@@ -452,7 +451,14 @@ export class PlayerWindow {
       this.sendPlayback()
       return
     }
-    if (!this.controlsHidden || this.shouldStayVisible()) {
+    // A hold has its own small badge. Deliver both edges even to a hidden HUD,
+    // without treating key release as input that should bring back the dock.
+    const boostChanged = prev?.boostSpeed !== playback.boostSpeed
+    if (boostChanged && !this.shouldStayVisible()) {
+      this.clearHideTimer()
+      this.setControlsHidden(true)
+    }
+    if (boostChanged || !this.controlsHidden || this.shouldStayVisible()) {
       this.sendPlayback()
     }
   }

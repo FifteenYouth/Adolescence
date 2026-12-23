@@ -155,7 +155,7 @@ export function SeekBar({
   useEffect(() => {
     cacheRef.current.clear()
   }, [timelineId])
-  const disabled = !!slider.disabled || menuOpen || p.controlsHidden || p.boosting
+  const disabled = !!slider.disabled || menuOpen || p.controlsHidden || p.boostSpeed !== undefined
   useEffect(() => {
     hover(undefined)
   }, [timelineId, disabled])
