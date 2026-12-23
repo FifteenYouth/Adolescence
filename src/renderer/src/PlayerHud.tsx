@@ -286,8 +286,8 @@ export function PlayerHud() {
   }, [menu, contextMenu, p.fullscreen])
 
   useEffect(() => {
-    if (p.controlsHidden || p.boostSpeed !== undefined) setHovered(false)
-  }, [p.controlsHidden, p.boostSpeed, p.timelineId])
+    if (p.controlsHidden || p.boostSpeed !== undefined || p.status === 'playing') setHovered(false)
+  }, [p.controlsHidden, p.boostSpeed, p.timelineId, p.status])
 
   useEffect(() => {
     const pinned =
@@ -1228,7 +1228,10 @@ export function PlayerHud() {
               className="hud-play-btn"
               aria-label={paused ? '继续' : '暂停'}
               title={paused ? '继续 (Space)' : '暂停 (Space)'}
-              onClick={() => void desktop.control({ action: 'pause' })}
+              onClick={() => {
+                if (paused) setHovered(false)
+                void desktop.control({ action: 'pause' })
+              }}
             >
               {paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
             </button>
