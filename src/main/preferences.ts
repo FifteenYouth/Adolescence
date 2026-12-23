@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { z } from 'zod'
+import { defaultMetadataLanguages, isMetadataLanguage, normalizeMetadataLanguage } from '../shared/metadataLanguages'
 import {
   cacheMBOptions,
   cachePauseWaitOptions,
@@ -33,6 +34,23 @@ const shaderPath = z
   .min(1)
   .max(1024)
   .refine((v) => !/[\r\n\0]/.test(v) && /\.(glsl|hook)$/i.test(v))
+
+const metadataLanguage = z.preprocess(
+  (value) => typeof value === 'string' ? normalizeMetadataLanguage(value) ?? value : value,
+  z.string().refine(isMetadataLanguage),
+)
+const metadataOverride = z.strictObject({ title: metadataLanguage.optional(), overview: metadataLanguage.optional() })
+export const metadataLanguagesSchema = z.strictObject({
+  title: metadataLanguage, overview: metadataLanguage,
+  movie: metadataOverride.optional(), series: metadataOverride.optional(),
+  season: metadataOverride.optional(), episode: metadataOverride.optional(),
+})
+function migrateMetadataLanguages(input: unknown): unknown {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input
+  const value = input as Record<string, unknown>
+  if (typeof value.tmdbLanguage !== 'string' || 'tmdbMetadataLanguages' in value) return value
+  return { ...value, tmdbMetadataLanguages: defaultMetadataLanguages(value.tmdbLanguage) }
+}
 
 const schema = z.strictObject({
   autoplay: z.boolean(),
@@ -119,6 +137,7 @@ const schema = z.strictObject({
   tmdbBaseUrl: z.string().trim().max(512).refine((v) => v === '' || /^https?:\/\//i.test(v)),
   tmdbImageBaseUrl: z.string().trim().max(512).refine((v) => v === '' || /^https?:\/\//i.test(v)),
   tmdbLanguage: z.string().trim().min(2).max(16),
+  tmdbMetadataLanguages: metadataLanguagesSchema,
   tmdbReadNfo: z.boolean(),
   tmdbWriteNfo: z.boolean(),
 
@@ -176,7 +195,7 @@ export class PreferenceStore {
       const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
       const cleaned: Record<string, unknown> = { ...raw }
       for (const k of legacyKeys) delete cleaned[k]
-      this.value = schema.parse({ ...defaults, ...cleaned })
+      this.value = schema.parse({ ...defaults, ...(migrateMetadataLanguages(cleaned) as Record<string, unknown>) })
     } catch {
       /* First launch or an unreadable preferences file. Never touch accounts here. */
     }
@@ -188,7 +207,7 @@ export class PreferenceStore {
     return this.save({ ...this.value, ...parsed.data })
   }
   save(input: unknown) {
-    const parsed = schema.safeParse(input)
+    const parsed = schema.safeParse(migrateMetadataLanguages(input))
     if (!parsed.success) throw new UserError('请检查设置范围，部分选项超出允许值。')
     try {
       writeFileSync(this.path + '.tmp', JSON.stringify(parsed.data, null, 2))

@@ -17,7 +17,7 @@ import {
   Server,
   Settings2,
 } from 'lucide-react'
-import { LOCAL_SERVER_ID, idle, type Playback, type Session, type Login } from '../../shared/types'
+import { LOCAL_SERVER_ID, idle, type Playback, type Session, type Login, type VideoSettingsSection, type PlayerAppDialogRequest } from '../../shared/types'
 import { defaults, type Preferences } from '../../shared/preferences'
 import { Library } from './Library'
 import { Settings } from './Settings'
@@ -266,14 +266,33 @@ function App() {
   const playing = usePlayer((s) => s.playback.status === 'playing' || s.playback.status === 'paused')
   const [session, set] = useState<Session>()
   const [adding, add] = useState(false)
-  const [settings, showSettings] = useState<false | 'appearance' | 'folders'>(false)
+  const [settings, showSettings] = useState<false | 'appearance' | 'folders' | 'video'>(false)
+  const [settingsJump, jumpToSettings] = useState<{ section: VideoSettingsSection; id: number }>()
   const [urlDialog, showUrlDialog] = useState(false)
+  const requestedDialog = useRef<PlayerAppDialogRequest | null>(null)
   const appearanceRef = useRef<Preferences>(defaults)
   const server = session?.servers.find((s) => s.id === session.activeServerId)
   const isLocal = session?.activeServerId === LOCAL_SERVER_ID
   const settingsMode: 'emby' | 'local' | 'connect' =
     adding || !session?.activeServerId ? 'connect' : isLocal ? 'local' : 'emby'
   const failed = usePlayer((s) => !!s.playback.retry || !!s.playback.syncFailed)
+  useEffect(() => desktop.onPlayerAppDialog?.((request) => {
+    requestedDialog.current = request
+    // Reuse the normal main-window dialogs; the HUD gets no configuration or URL permissions.
+    showUrlDialog(request.kind === 'openUrl')
+    const section = request.kind === 'settings' ? request.section : undefined
+    jumpToSettings(request.kind === 'settings' && section ? { section, id: request.id } : undefined)
+    showSettings(request.kind === 'settings' ? (section ? 'video' : 'appearance') : false)
+  }), [])
+  function finishDialog(kind: 'openUrl' | 'settings') {
+    if (kind === 'openUrl') showUrlDialog(false)
+    else { showSettings(false); jumpToSettings(undefined) }
+    const request = requestedDialog.current
+    if (request?.kind === kind) {
+      requestedDialog.current = null
+      void desktop.finishPlayerAppDialog(request.id).catch(() => {})
+    }
+  }
   useEffect(() => {
     let active = true
     void desktop
@@ -361,10 +380,11 @@ function App() {
       )}
       {settings && (
         <Settings
-          close={() => showSettings(false)}
+          close={() => finishDialog('settings')}
           server={server?.name}
           mode={settingsMode}
-          initialTab={settings === 'folders' ? 'folders' : 'appearance'}
+          initialTab={settings}
+          jump={settingsJump}
           onAppearanceChanged={(current) => { appearanceRef.current = current }}
         />
       )}
@@ -383,7 +403,7 @@ function App() {
           />
         ))}
       <PlaybackError />
-      {urlDialog && <OpenUrlDialog close={() => showUrlDialog(false)} />}
+      {urlDialog && <OpenUrlDialog close={() => finishDialog('openUrl')} />}
     </>
   )
 }

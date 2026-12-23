@@ -16,6 +16,7 @@ import {
   id,
   login,
   playInput,
+  playerMenuRequest,
   playerWindowCommand,
   setPlayedInput,
   UserError,
@@ -31,7 +32,8 @@ import { PlaybackMemoryStore } from './player/memory'
 import { Player, type Diagnostic } from './player/mpv'
 import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
-import { PreferenceStore } from './preferences'
+import { PreferenceStore, metadataLanguagesSchema } from './preferences'
+import { defaultMetadataLanguages } from '../shared/metadataLanguages'
 import { sanitizePreferencesForExport } from './player/expert-args'
 import { spawn } from 'node:child_process'
 import { appId, version as pkgVersion } from '../../package.json'
@@ -180,6 +182,7 @@ async function start() {
   let closing = false
   let switching = false
   let playRequest = 0
+  let nextDialogId = 0, activeDialogId = 0
   let playerWin: PlayerWindow | undefined
 
   const stop = () => {
@@ -248,6 +251,7 @@ async function start() {
         onClientMessage: (args) => {
           if (args[0] === 'toggle-fullscreen') playerWin?.handleCommand({ action: 'fullscreen' })
           else if (args[0] === 'exit-fullscreen') playerWin?.setFullScreen(false)
+          else if (args[0] === 'player-context-menu') playerWin?.showNativeContextMenu()
         },
       })
     } finally {
@@ -331,6 +335,16 @@ async function start() {
     playerWin?.configure(saved)
     if (!win.isDestroyed()) win.webContents.send('preferences-changed', saved)
     return saved
+  }
+
+  async function chooseLocalSource(parent: BrowserWindow, folder = false) {
+    const { canceled, filePaths } = await dialog.showOpenDialog(parent, folder
+      ? { properties: ['openDirectory'] }
+      : { properties: ['openFile', 'multiSelections'], filters: [{
+        name: '视频',
+        extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg', 'rmvb', 'ogv'],
+      }] })
+    if (!closing && !canceled && filePaths.length) await openLocalPaths(filePaths)
   }
 
   const handlers: Operations = {
@@ -447,6 +461,7 @@ async function start() {
           baseUrl: z.string().trim().max(512).optional(),
           imageBaseUrl: z.string().trim().max(512).optional(),
           language: z.string().trim().min(2).max(16).optional(),
+          metadataLanguages: metadataLanguagesSchema.optional(),
           readNfo: z.boolean().optional(),
           writeNfo: z.boolean().optional(),
         })
@@ -522,6 +537,9 @@ async function start() {
       const fs = await import('node:fs')
       const raw = JSON.parse(fs.readFileSync(chosen.filePaths[0], 'utf8')) as Record<string, unknown>
       const cleaned = sanitizePreferencesForExport(raw)
+      if (typeof cleaned.tmdbLanguage === 'string' && !('tmdbMetadataLanguages' in cleaned)) {
+        cleaned.tmdbMetadataLanguages = defaultMetadataLanguages(cleaned.tmdbLanguage)
+      }
       return applyPreferences(preferences.patch(cleaned))
     },
     registerFileAssoc: async (action) => {
@@ -654,7 +672,7 @@ async function start() {
       return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
     },
     selectSubtitleFile: async () => {
-      const chosen = await dialog.showOpenDialog({
+      const chosen = await dialog.showOpenDialog(playerWin?.dialogParent ?? win, {
         properties: ['openFile'],
         filters: [{ name: '字幕文件', extensions: [...subtitleExtensions] }],
       })
@@ -695,17 +713,33 @@ async function start() {
         : `${accounts.active.id}:${accounts.active.userId}:${source.itemId || targetId}`
       await openEmbeddedPlayer(request, { ...source, contextKey })
     },
-    local: async () => {
-      const { filePaths } = await dialog.showOpenDialog(win, {
-        properties: ['openFile', 'multiSelections'],
-        filters: [
-          {
-            name: '视频',
-            extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg', 'rmvb', 'ogv'],
-          },
-        ],
+    local: () => chooseLocalSource(win),
+    playerMenuAction: async (input) => {
+      const request = playerMenuRequest.parse(input)
+      const { action } = request
+      const parent = playerWin?.dialogParent
+      if (!parent || closing || win.isDestroyed()) throw new UserError('播放器已关闭。')
+      if (action === 'openFile' || action === 'openFolder') {
+        // Never let HUD renderers supply an arbitrary path or URL through this port.
+        await chooseLocalSource(parent, action === 'openFolder')
+        return
+      }
+      activeDialogId = ++nextDialogId
+      playerWin?.yieldForAppDialog()
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+      win.webContents.send('player-app-dialog', {
+        kind: action,
+        id: activeDialogId,
+        ...(request.action === 'settings' && request.section ? { section: request.section } : {}),
       })
-      if (!closing && filePaths[0]) await openLocalPaths(filePaths)
+    },
+    finishPlayerAppDialog: async (value) => {
+      const id = z.int().positive().parse(value)
+      if (id !== activeDialogId) return
+      activeDialogId = 0
+      playerWin?.returnFromAppDialog()
     },
     control: async (input) => {
       const value = control.parse(input)
@@ -812,12 +846,13 @@ async function start() {
         .object({
           id,
           serverId: id.optional(),
-          mode: z.enum(['missing', 'replace']),
+          mode: z.enum(['missing', 'replace', 'language']),
           replaceImages: z.boolean(),
         })
         .parse(input)
       if (d.serverId) assertActiveServer(d.serverId)
       if (localActive) return localProvider.refreshItem(d)
+      if (d.mode === 'language') throw new UserError('按语言刷新仅适用于本地媒体库。')
       return adminApi().refreshItem(d)
     },
     updateState: async () => updater.getState(),
@@ -839,6 +874,7 @@ async function start() {
     'selectSubtitleFile',
     'control',
     'playerWindow',
+    'playerMenuAction',
     'queue',
     'checkConnection',
     'preview',
@@ -846,7 +882,7 @@ async function start() {
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }
-      const fromMain = key !== 'preview' && event.senderFrame === win.webContents.mainFrame
+      const fromMain = key !== 'preview' && key !== 'playerMenuAction' && event.senderFrame === win.webContents.mainFrame
       const fromHud = hudAllowed.has(key) && event.senderFrame === playerWin?.hudFrame
       if (!fromMain && !fromHud) return { ok: false, error: '无效窗口。' }
       try {
@@ -862,6 +898,15 @@ async function start() {
       }
     })
   }
+  // If the library renderer reloads before dismissing its dialog, do not leave
+  // the native player hidden. Finishing a stale dialog cannot focus a new video.
+  const releaseAppDialog = () => {
+    if (!activeDialogId) return
+    activeDialogId = 0
+    playerWin?.returnFromAppDialog()
+  }
+  win.webContents.on('did-start-loading', releaseAppDialog)
+  win.webContents.on('render-process-gone', releaseAppDialog)
   win.webContents.on('did-finish-load', () => {
     win.webContents.send('playback', player.state)
     win.webContents.send('updater', updater.getState())

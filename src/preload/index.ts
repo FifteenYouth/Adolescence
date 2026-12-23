@@ -77,6 +77,18 @@ const desktop: Desktop = {
   local: call('local'),
   control: call('control'),
   playerWindow: call('playerWindow'),
+  playerMenuAction: call('playerMenuAction'),
+  finishPlayerAppDialog: call('finishPlayerAppDialog'),
+  onPlayerContextMenu(fn) {
+    const listener = (_: unknown, point: Parameters<typeof fn>[0]) => fn(point)
+    ipcRenderer.on('player-context-menu', listener)
+    return () => { ipcRenderer.removeListener('player-context-menu', listener) }
+  },
+  onPlayerAppDialog(fn) {
+    const listener = (_: unknown, request: Parameters<typeof fn>[0]) => fn(request)
+    ipcRenderer.on('player-app-dialog', listener)
+    return () => { ipcRenderer.removeListener('player-app-dialog', listener) }
+  },
   window: call('window'),
   adminStatus: call('adminStatus'),
   adminOverview: call('adminOverview'),

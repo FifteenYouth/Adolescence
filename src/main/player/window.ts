@@ -30,6 +30,7 @@ export class PlayerWindow {
   private miniRestore?: { bounds: Electron.Rectangle; maximized: boolean }
   private lastPlayback?: Playback
   private hudReady = false
+  private yieldedForDialog = false
 
   constructor(
     private root: string,
@@ -176,6 +177,39 @@ export class PlayerWindow {
   get hudFrame(): WebFrameMain | undefined {
     if (!this.hud || this.hud.isDestroyed()) return undefined
     return this.hud.webContents.mainFrame
+  }
+
+  get dialogParent() {
+    return this.isOpen ? this.host : undefined
+  }
+
+  // The transparent DOM normally receives right-click. Windows can deliver it to
+  // the embedded video HWND instead: route that edge into the very same menu.
+  // Screen points and getContentBounds are both in DIPs, including for a monitor
+  // left of the primary one; no physical-pixel conversion should be applied.
+  showNativeContextMenu() {
+    const host = this.host
+    if (!host || !this.showHudSurface() || !this.hud) return
+    const point = screen.getCursorScreenPoint()
+    const bounds = host.getContentBounds()
+    const x = point.x - bounds.x, y = point.y - bounds.y
+    if (x < 0 || y < 0 || x >= bounds.width || y >= bounds.height) return
+    this.hud.focus()
+    this.hud.webContents.send('player-context-menu', { x, y })
+  }
+
+  // A fullscreen or topmost mini-player must not cover the main window's
+  // settings / URL dialog. Hiding does not minimize, stop, or change playback.
+  yieldForAppDialog() {
+    if (!this.isOpen || !this.host || !this.host.isVisible()) return
+    this.yieldedForDialog = true
+    this.hud?.hide()
+    this.host.hide()
+  }
+  returnFromAppDialog() {
+    if (!this.yieldedForDialog) return
+    this.yieldedForDialog = false
+    if (this.isOpen) this.focus()
   }
 
   get isFullScreen() {
@@ -460,6 +494,7 @@ export class PlayerWindow {
   }
 
   focus() {
+    this.yieldedForDialog = false
     if (!this.host || this.host.isDestroyed()) return
     if (this.host.isMinimized()) this.host.restore()
     this.host.show()
@@ -572,6 +607,7 @@ export class PlayerWindow {
   }
 
   close() {
+    this.yieldedForDialog = false
     if (this.closed) return
     this.clearSaveTimer()
     this.clearDragState()

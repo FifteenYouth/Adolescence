@@ -1,3 +1,4 @@
+import type { VideoSettingsSection } from '../../shared/types'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -87,6 +88,8 @@ import { accentPalette, applyAppearance, resolveTheme } from './theme'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
 
+type SettingsJump = { section: VideoSettingsSection; id: number }
+
 export type SettingsTab =
   | 'appearance'
   | 'folders'
@@ -136,9 +139,11 @@ function basename(path: string) {
   return path.split(/[\\/]/).pop() || path
 }
 
-function Row({ title, detail, children }: { title: string; detail?: string; children?: ReactNode }) {
+function Row({ title, detail, children, jumpTarget }: { title: string; detail?: string; children?: ReactNode; jumpTarget?: VideoSettingsSection }) {
   return (
-    <div className="pref-row">
+    <div className="pref-row" data-settings-section={jumpTarget}
+      role={jumpTarget ? 'group' : undefined} aria-label={jumpTarget ? title : undefined}
+      tabIndex={jumpTarget ? -1 : undefined}>
       <div>
         <strong>{title}</strong>
         {detail && <small>{detail}</small>}
@@ -263,12 +268,14 @@ export function Settings({
   server,
   mode = 'emby',
   initialTab = 'appearance',
+  jump,
   onAppearanceChanged,
 }: {
   close: () => void
   server?: string
   mode?: 'emby' | 'local' | 'connect'
   initialTab?: SettingsTab
+  jump?: SettingsJump
   onAppearanceChanged?: (current: Preferences) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -277,7 +284,7 @@ export function Settings({
   const cache = useQueryClient()
   const sections = buildSections(mode)
   const [tab, select] = useState<SettingsTab>(
-    sections.some(([id]) => id === initialTab) ? initialTab : 'appearance',
+    jump ? 'video' : sections.some(([id]) => id === initialTab) ? initialTab : 'appearance',
   )
   const [p, render] = useState<Preferences>(defaults)
   const [ready, loaded] = useState(false)
@@ -286,6 +293,27 @@ export function Settings({
   const [notice, notify] = useState('')
   const [error, warn] = useState('')
   const [systemDark, setSystemDark] = useState(() => resolveTheme('system') === 'dark')
+
+
+  // Each player-origin request is consumed once. Keep the existing modal and
+  // pending autosaves, then navigate after the selected fieldset has mounted
+  // and preferences are available (including a quick reopen).
+  const pendingJump = useRef<SettingsJump | undefined>(undefined)
+  useEffect(() => {
+    pendingJump.current = jump
+    if (jump) select('video')
+  }, [jump])
+  useEffect(() => {
+    const target = pendingJump.current
+    if (!target || tab !== 'video' || !ready || busy) return
+    const row = dialog.current?.querySelector<HTMLElement>(`[data-settings-section="${target.section}"]`)
+    if (!row) return
+    pendingJump.current = undefined
+    const control = row.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled)')
+    row.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const focusTarget = control ?? row
+    focusTarget.focus({ preventScroll: true })
+  }, [jump, tab, ready, busy])
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -492,6 +520,7 @@ export function Settings({
             type="button"
             aria-current={tab === id ? 'page' : undefined}
             onClick={() => {
+              pendingJump.current = undefined
               select(id)
               notify('')
             }}
@@ -1075,11 +1104,12 @@ export function Settings({
               </div>
 
               <h2>解码与渲染</h2>
-              <p>解码、GPU 后端、画质、HDR 和着色器会立即保存，下次打开视频时加载，不会中断当前播放。</p>
+              <p>解码、GPU 后端、画质、HDR 和着色器会立即保存，重新打开影片后生效（同一播放器进程内切集不会重新加载），不会中断当前播放。</p>
               <div className="pref-group">
                 <Row
                   title="硬件解码"
-                  detail="下次起播生效。遇到花屏或兼容问题时可切换回拷或软解"
+                  jumpTarget="decoder"
+                  detail="重新打开影片后生效。遇到花屏或兼容问题时可切换回拷或软解"
                 >
                   <Choice<HwdecMode>
                     title="硬件解码"
@@ -1178,7 +1208,7 @@ export function Settings({
                     change={() => change('hdrPassthrough')(!p.hdrPassthrough)}
                   />
                 </Row>
-                <Row title="色调映射算法" detail="HDR 转 SDR 时的亮度压缩曲线">
+                <Row title="色调映射算法" jumpTarget="hdr" detail="HDR 转 SDR 时的亮度压缩曲线；重新打开影片后生效">
                   <Choice<ToneMapping>
                     title="色调映射算法"
                     items={['auto', 'bt.2446a', 'spline', 'st2094-40', 'hable']}
@@ -1200,7 +1230,8 @@ export function Settings({
               <div className="pref-group">
                 <Row
                   title={`着色器列表（${p.glslShaders.length}/${maxShaders}）`}
-                  detail="支持 .glsl 与 .hook 文件，按顺序加载，下次起播生效"
+                  jumpTarget="shaders"
+                  detail="支持 .glsl 与 .hook 文件，按顺序加载，重新打开影片后生效"
                 >
                   <button
                     type="button"
@@ -1246,7 +1277,7 @@ export function Settings({
                     change={change('scaleAlg')}
                   />
                 </Row>
-                <Row title="反交错（Deinterlace）" detail="适配老剧、DVD 与隔行录制视频">
+                <Row title="反交错（Deinterlace）" jumpTarget="deinterlace" detail="适配老剧、DVD 与隔行录制视频；重新打开影片后生效">
                   <Choice<DeinterlaceMode>
                     title="反交错"
                     items={['no', 'auto', 'yes']}

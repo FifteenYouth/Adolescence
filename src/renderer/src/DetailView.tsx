@@ -407,12 +407,16 @@ export function DetailView({
         : {}),
     })
   }
-  async function refreshMetadata() {
-    await Promise.all([
+  async function refreshMetadata(textOnly = false) {
+    const updates = [
       qc.invalidateQueries({ queryKey: ['detail', server] }),
       qc.invalidateQueries({ queryKey: ['catalog'] }),
-      qc.invalidateQueries({ queryKey: ['image', server] }),
-    ])
+      // The current season is a separate query from the series detail. Refresh it
+      // in place so the newly selected language appears without leaving the page.
+      qc.invalidateQueries({ queryKey: ['episodes', server, id] }),
+    ]
+    if (!textOnly) updates.push(qc.invalidateQueries({ queryKey: ['image', server] }))
+    await Promise.all(updates)
     setRevision(n => n + 1)
   }
   const elapsed = resumeElapsed(playTarget.resume, playTarget.duration)
@@ -647,6 +651,7 @@ export function DetailView({
               <ChevronDown />
             </ChoiceMenu>
           </div>
+          {season.overview && <p className="season-overview" aria-label="本季简介">{season.overview}</p>}
           {episodesQuery.isLoading && <p className="detail-loading">正在读取分集…</p>}
           {episodesQuery.error && (
             <p className="error">

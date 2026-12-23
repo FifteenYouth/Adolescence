@@ -3,6 +3,7 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { CheckCircle2, ChevronDown, Pause, Play, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
 import { LOCAL_SERVER_ID, type LocalScrapeConfig, type LocalScrapeConfigUpdate } from '../../shared/types'
 import { ChoiceMenu } from './ChoiceMenu'
+import { defaultMetadataLanguages, metadataKinds, metadataLanguageOptions, normalizeMetadataLanguage, type MetadataKind, type MetadataField } from '../../shared/metadataLanguages'
 
 const languageOptions = [
   { value: 'zh-CN', label: '简体中文（优先）' },
@@ -81,6 +82,7 @@ export function LocalScrapeSettings({
   const qc = useQueryClient()
   const [busy, setBusy] = useState('')
   const [apiKeyInput, setApiKeyInput] = useState('')
+  const [editingLocale, setEditingLocale] = useState<string | null>(null)
 
   const cfgQuery = useQuery({
     queryKey: configKey,
@@ -102,6 +104,7 @@ export function LocalScrapeSettings({
   }, [cfg?.status.done, qc])
 
   const language = cfg?.language ?? 'zh-CN'
+  const languages = cfg?.metadataLanguages ?? defaultMetadataLanguages(language)
   const readNfo = cfg?.readNfo ?? true
   const writeNfo = cfg?.writeNfo ?? false
 
@@ -110,6 +113,75 @@ export function LocalScrapeSettings({
     warn('')
     notify('')
     void persistConfig(qc, patch).catch(() => warn('刮削设置未保存，请重试。'))
+  }
+
+  function changeField(kind: MetadataKind | 'default', field: MetadataField, value: string) {
+    const current = qc.getQueryData<LocalScrapeConfig>(configKey)
+    if (!current) return
+    const latest = current.metadataLanguages ?? defaultMetadataLanguages(current.language)
+    const next = { ...latest }
+    if (kind === 'default') {
+      next[field] = value
+    } else {
+      const override = { ...latest[kind] }
+      if (value === 'inherit') delete override[field]
+      else override[field] = value
+      if (Object.keys(override).length) next[kind] = override
+      else delete next[kind]
+    }
+    changeConfig({ metadataLanguages: next })
+  }
+
+  const scopeLabels = { default: '全局默认', movie: '电影', series: '剧集', season: '季', episode: '单集' }
+  function languageField(kind: MetadataKind | 'default', field: MetadataField) {
+    const label = scopeLabels[kind] + (field === 'title' ? '标题语言' : '剧情简介语言')
+    const current = kind === 'default' ? languages[field] : languages[kind]?.[field] ?? 'inherit'
+    const options = [
+      ...(kind === 'default' ? [] : [{ value: 'inherit', label: '跟随全局默认' }]),
+      ...metadataLanguageOptions,
+      ...(!metadataLanguageOptions.some((o) => o.value === current) && current !== 'inherit' ? [{ value: current, label: current }] : []),
+      { value: 'custom', label: '自定义语言代码…' },
+    ]
+    return (
+      <div className={'pref-row' + (editingLocale === label ? ' pref-row-stack' : '')} key={kind + '-' + field}>
+        <div><strong>{label}</strong></div>
+        <div className="pref-choice pref-glass-choice">
+          <ChoiceMenu
+            name={'tmdb-text-language-' + kind + '-' + field}
+            label={label}
+            value={current}
+            options={options.map((o) => ({ value: o.value, content: <span>{o.label}</span> }))}
+            change={(value) => {
+              if (value === 'custom') setEditingLocale(label)
+              else { setEditingLocale(null); changeField(kind, field, value) }
+            }}
+            disabled={!cfg}
+          >
+            <span>{options.find((o) => o.value === current)?.label ?? current}</span>
+          </ChoiceMenu>
+          <ChevronDown />
+        </div>
+        {editingLocale === label && (
+            <input
+              className="scrape-input"
+              aria-label={label + '自定义代码'}
+              placeholder="如 nl-NL、ar"
+              defaultValue={current === 'original' || current === 'inherit' ? '' : current}
+              autoFocus
+              onBlur={(e) => {
+                setEditingLocale(null)
+                const value = normalizeMetadataLanguage(e.currentTarget.value)
+                if (value && value !== 'original') changeField(kind, field, value)
+                else if (e.currentTarget.value.trim()) warn('语言代码格式应为两位字母，或语言-地区（如 nl-NL、ar）。')
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); e.currentTarget.value = ''; e.currentTarget.blur() }
+              }}
+            />
+        )}
+      </div>
+    )
   }
 
   function commitUrl(key: 'baseUrl' | 'imageBaseUrl', field: HTMLInputElement) {
@@ -317,8 +389,8 @@ export function LocalScrapeSettings({
 
         <div className="pref-row">
           <div>
-            <strong>首选元数据语言</strong>
-            <small>若对应语言字段为空，自动回退英文 en-US</small>
+            <strong>检索及其他元数据首选语言</strong>
+            <small>影响检索结果、类型与图片筛选等；不改变下方的标题和剧情简介语言</small>
           </div>
           <div className="pref-choice pref-glass-choice">
             <ChoiceMenu
@@ -333,6 +405,19 @@ export function LocalScrapeSettings({
             <ChevronDown />
           </div>
         </div>
+      </div>
+
+      <h2>标题与剧情简介语言</h2>
+      <div className="pref-group">
+        <div className="pref-row pref-row-stack">
+          <div>
+            <strong>分别选择内容语言</strong>
+            <small>每项独立继承全局默认；可自定义 ISO 语言或语言-地区代码（不保证 TMDB 有该语言译文）。首选文字不存在时尝试英文及原始语言；TMDB 可能自行返回其他语言。不会将缺译文字机器翻译，也不会更改原始标题字段。新设置用于下次刮削，已识别的电影或整剧可从详情页的元数据菜单选择仅刷新文本；不会自动刷新全部片库。</small>
+          </div>
+        </div>
+        {languageField('default', 'title')}
+        {languageField('default', 'overview')}
+        {metadataKinds.flatMap((kind) => [languageField(kind, 'title'), languageField(kind, 'overview')])}
       </div>
 
       <h2>本地 .nfo 与海报策略</h2>

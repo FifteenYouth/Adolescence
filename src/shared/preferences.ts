@@ -1,3 +1,4 @@
+import type { MetadataLanguages } from './metadataLanguages'
 export type SkipMode = 'off' | 'ask' | 'auto'
 export type HwdecMode = 'auto-safe' | 'd3d11va' | 'd3d11va-copy' | 'no'
 export type GpuApi = 'auto' | 'd3d11' | 'vulkan'
@@ -132,6 +133,7 @@ export type Preferences = {
   tmdbBaseUrl: string
   tmdbImageBaseUrl: string
   tmdbLanguage: string
+  tmdbMetadataLanguages: MetadataLanguages
   tmdbReadNfo: boolean
   tmdbWriteNfo: boolean
   hudStyle: HudStyle
@@ -231,6 +233,7 @@ export const defaults: Preferences = {
   tmdbBaseUrl: 'https://api.themoviedb.org/3',
   tmdbImageBaseUrl: 'https://image.tmdb.org/t/p',
   tmdbLanguage: 'zh-CN',
+  tmdbMetadataLanguages: { title: 'zh-CN', overview: 'zh-CN' },
   tmdbReadNfo: true,
   tmdbWriteNfo: false,
   hudStyle: 'standard',

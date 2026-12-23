@@ -1,3 +1,4 @@
+import type { MetadataLanguages } from './metadataLanguages'
 import type { Preferences, Segment } from './preferences'
 import type { PlayerShortcut } from './playerShortcuts'
 export type Endpoint = { url: string; userAgent: string; referer: string }
@@ -50,6 +51,7 @@ export type LocalScrapeConfig = {
   baseUrl: string
   imageBaseUrl: string
   language: string
+  metadataLanguages: MetadataLanguages
   readNfo: boolean
   writeNfo: boolean
   cacheBytes: number
@@ -61,6 +63,7 @@ export type LocalScrapeConfigUpdate = {
   baseUrl?: string
   imageBaseUrl?: string
   language?: string
+  metadataLanguages?: MetadataLanguages
   readNfo?: boolean
   writeNfo?: boolean
 }
@@ -115,6 +118,7 @@ export type Movie = {
 export type Season = {
   id: string
   name: string
+  overview?: string
   indexNumber: number
   unplayedCount: number
 }
@@ -341,6 +345,15 @@ export type Controls =
   | { action: 'frameStep' | 'frameBackStep' | 'toggleHflip' | 'toggleVflip' }
   | { action: 'setZoom'; value: number }
   | { action: 'setAudioDevice'; name: string }
+export type PlayerMenuAction = 'openFile' | 'openFolder' | 'openUrl' | 'settings'
+export const videoSettingsSections = ['shaders', 'hdr', 'decoder', 'deinterlace'] as const
+export type VideoSettingsSection = (typeof videoSettingsSections)[number]
+export type PlayerMenuRequest =
+  | { action: Exclude<PlayerMenuAction, 'settings'> }
+  | { action: 'settings'; section?: VideoSettingsSection }
+export type PlayerAppDialogRequest =
+  | { kind: 'openUrl'; id: number }
+  | { kind: 'settings'; id: number; section?: VideoSettingsSection }
 export type PlayerWindowCommand =
   | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' | 'sync' }
   | { action: 'arrow'; key: 'ArrowLeft' | 'ArrowRight'; phase: 'down' | 'up' }
@@ -438,7 +451,7 @@ export type UpdateLibraryOptionsInput = {
 export type RefreshItemInput = {
   serverId?: string
   id: string
-  mode: 'missing' | 'replace'
+  mode: 'missing' | 'replace' | 'language'
   replaceImages: boolean
 }
 export type UpdatePhase =
@@ -554,6 +567,10 @@ export interface Desktop {
   local(): Promise<void>
   control(input: Controls): Promise<void>
   playerWindow(input: PlayerWindowCommand): Promise<void>
+  playerMenuAction(input: PlayerMenuRequest): Promise<void>
+  onPlayerContextMenu(fn: (point: { x: number; y: number }) => void): () => void
+  onPlayerAppDialog(fn: (request: PlayerAppDialogRequest) => void): () => void
+  finishPlayerAppDialog(id: number): Promise<void>
   window(action: 'minimize' | 'maximize' | 'close'): Promise<void>
   adminStatus(): Promise<AdminStatus>
   adminOverview(): Promise<AdminOverview>
@@ -576,7 +593,7 @@ export interface Desktop {
   subscribe(fn: (p: Playback) => void): () => void
   subscribeUpdate(fn: (state: UpdateState) => void): () => void
 }
-export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'onPreferencesChanged' | 'pathForFile'>
+export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'onPreferencesChanged' | 'onPlayerContextMenu' | 'onPlayerAppDialog' | 'pathForFile'>
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 declare global {
   interface Window {

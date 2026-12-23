@@ -20,13 +20,14 @@ try {
   })
   await ctx.addInitScript((defaults) => {
     let prefs = { ...defaults }
-    let stored = { hasKey: false, baseUrl: defaults.tmdbBaseUrl, imageBaseUrl: defaults.tmdbImageBaseUrl, language: defaults.tmdbLanguage, readNfo: defaults.tmdbReadNfo, writeNfo: defaults.tmdbWriteNfo, cacheBytes: 0, status: { active: false, paused: false, queued: 0, running: 0, done: 0, failed: 0 } }
-    const subs = new Set(), events = []
+    let stored = { hasKey: false, baseUrl: defaults.tmdbBaseUrl, imageBaseUrl: defaults.tmdbImageBaseUrl, language: defaults.tmdbLanguage, metadataLanguages: structuredClone(defaults.tmdbMetadataLanguages), readNfo: defaults.tmdbReadNfo, writeNfo: defaults.tmdbWriteNfo, cacheBytes: 0, status: { active: false, paused: false, queued: 0, running: 0, done: 0, failed: 0 } }
+    const subs = new Set(), events = [], dialogRequests = new Set(), returned = []
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     let failure = false, generalFailure = false
     const publish = () => subs.forEach((fn) => fn(structuredClone(prefs)))
     window.fixture = {
-      events, prefs: () => prefs, stored: () => stored,
+      events, prefs: () => prefs, stored: () => stored, returned,
+      requestDialog: (kind, id, section) => dialogRequests.forEach((fn) => fn({ kind, id, section })),
       fail: () => { failure = true }, failGeneral: () => { generalFailure = true },
     }
     const mode = new URLSearchParams(location.search).get('test') || 'local'
@@ -36,6 +37,8 @@ try {
       preferences: async () => structuredClone(prefs),
       savePreferences: async (patch) => { const fail = generalFailure; generalFailure = false; events.push(['general', structuredClone(patch)]); await delay(150); if (fail) throw Error('fixture general save failure'); Object.assign(prefs,patch); publish(); return structuredClone(prefs) },
       onPreferencesChanged: (fn) => { subs.add(fn); return () => subs.delete(fn) },
+      onPlayerAppDialog: (fn) => { dialogRequests.add(fn); return () => dialogRequests.delete(fn) },
+      finishPlayerAppDialog: async (id) => { returned.push(id) },
       browse: async () => ({ items: [], resume: [], views: [], total: 0 }),
       adminStatus: async () => ({ isAdmin: false }), image: async () => '', subscribe: () => () => {}, theme: async () => {},
       localScrapeConfig: async () => structuredClone(stored),
@@ -125,6 +128,32 @@ try {
   await url.fill('https://fixture.invalid/3'); await url.press('Enter')
   await page.waitForFunction(() => fixture.stored().baseUrl === 'https://fixture.invalid/3')
   assert(!(await records()).some(([, p]) => p.hasKeyInput))
+  const chooseLocale = async (label, locale) => {
+    await dialog.getByRole('button', { name: label, exact: true }).click()
+    await page.getByRole('menuitemradio', { name: locale, exact: true }).click()
+  }
+  await chooseLocale('全局默认标题语言', '原始语言')
+  await chooseLocale('全局默认剧情简介语言', '繁體中文')
+  await chooseLocale('单集标题语言', '日本語')
+  await chooseLocale('单集剧情简介语言', 'English (US)')
+  await page.waitForFunction(() => {
+    const m = fixture.stored().metadataLanguages
+    return m.title === 'original' && m.overview === 'zh-TW' && m.episode?.title === 'ja-JP' && m.episode?.overview === 'en-US'
+  })
+  await chooseLocale('单集标题语言', '跟随全局默认')
+  await page.waitForFunction(() => !fixture.stored().metadataLanguages.episode?.title)
+  await chooseLocale('电影标题语言', '自定义语言代码…')
+  const custom = dialog.getByRole('textbox', { name: '电影标题语言自定义代码' })
+  await custom.fill(' NL-nl '); await custom.press('Enter')
+  await page.waitForFunction(() => fixture.stored().metadataLanguages.movie?.title === 'nl-NL')
+  await chooseLocale('电影标题语言', '自定义语言代码…')
+  await custom.fill('invalid-locale'); await custom.press('Enter')
+  await dialog.getByText('语言代码格式应为两位字母，或语言-地区（如 nl-NL、ar）。').waitFor()
+  assert.equal(await page.evaluate(() => fixture.stored().metadataLanguages.movie.title), 'nl-NL')
+  await chooseLocale('电影剧情简介语言', 'العربية')
+  await page.waitForFunction(() => fixture.stored().metadataLanguages.movie?.overview === 'ar')
+  assert.equal(await password.inputValue(), 'fixture-secret-not-a-real-key')
+  assert(!(await records()).some(([, p]) => p.hasKeyInput), 'language autosave must not persist key draft')
   await tab('播放与操作').click(); await tab('元数据刮削').click()
   assert.equal(await password.inputValue(), '')
   await password.fill('fixture-secret-not-a-real-key')
@@ -145,6 +174,50 @@ try {
     await page.goto('http://app.test/?test=' + mode); await page.waitForTimeout(350); await open()
     assert.equal(await tab('元数据刮削').count(), 0)
   }
+  await tab('关闭设置').click()
+  await page.evaluate(() => fixture.requestDialog('settings', 105))
+  await dialog.waitFor()
+  await tab('关闭设置').click()
+  await dialog.waitFor({ state: 'detached' })
+  await page.evaluate(() => fixture.requestDialog('openUrl', 107))
+  const urlDialog = page.getByRole('dialog', { name: '打开网络直链' })
+  await urlDialog.waitFor()
+  await urlDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await urlDialog.waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => fixture.returned), [105, 107])
+  // Menu settings targets share the existing modal and focus the exact row.
+  const targets = [
+    ['shaders', '添加着色器'], ['hdr', '色调映射算法'],
+    ['decoder', '硬件解码'], ['deinterlace', '反交错'],
+  ]
+  const jump = async (section, label, id) => {
+    await page.evaluate(({ section, id }) => fixture.requestDialog('settings', id, section), { section, id })
+    await dialog.waitFor()
+    await page.waitForFunction(({section,label}) => {
+      const row = document.querySelector('[data-settings-section="' + section + '"]')
+      const active = document.activeElement
+      return row?.contains(active) && (active.getAttribute('aria-label') || active.textContent.trim()) === label
+    }, {section,label})
+    assert.equal(await dialog.locator('.pref-panel header h1').innerText(), '视频与性能')
+    assert(await dialog.locator('[data-settings-section="' + section + '"]').evaluate((row) => {
+      const a = row.getBoundingClientRect(), b = row.closest('.pref-content').getBoundingClientRect()
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1
+    }), 'setting must be in the visible scroll region')
+  }
+  await jump(...targets[0], 110)
+  const originalModal = await dialog.elementHandle()
+  for (let i = 1; i < targets.length; i++) await jump(...targets[i], 110+i)
+  assert(await originalModal.evaluate((el) => el === document.querySelector('.pref-dialog')), 'navigation must reuse the open modal')
+  await tab('外观').click()
+  assert(await dialog.locator('.pref-panel header h1').innerText() === '外观', 'a consumed jump must not force the old tab')
+  await jump(...targets[3], 114)
+  await tab('关闭设置').click()
+  await dialog.waitFor({ state:'detached' })
+  assert.deepEqual(await page.evaluate(() => fixture.returned), [105,107,114])
+  await jump(...targets[1], 115)
+  await tab('关闭设置').click()
+  await dialog.waitFor({ state:'detached' })
+  assert.deepEqual(await page.evaluate(() => fixture.returned), [105,107,114,115])
   assert.deepEqual(errors, [])
   console.log('PASS production settings auto-save, sparse changes and persistence, no modal dismissal, isolated TMDB key, rollback, local-only scrape tab')
 } finally { await browser.close() }

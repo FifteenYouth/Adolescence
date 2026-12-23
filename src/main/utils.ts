@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { shortcutKeys } from '../shared/playerShortcuts'
+import { videoSettingsSections } from '../shared/types'
 import { isAbsolute, win32 } from 'node:path'
 import { isSubtitleFile } from '../shared/subtitles'
 
@@ -81,6 +82,12 @@ export const bookmarkInput = z.object({
   time: z.number().finite().min(0).max(1e7),
   note: z.string().trim().max(240),
 })
+// This HUD-to-library port accepts semantic actions, never arbitrary settings,
+// paths, URLs or DOM selectors.
+export const playerMenuRequest = z.union([
+  z.strictObject({ action: z.enum(['openFile', 'openFolder', 'openUrl']) }),
+  z.strictObject({ action: z.literal('settings'), section: z.enum(videoSettingsSections).optional() }),
+])
 export const control = z.union([
   z.object({ action: z.literal('shortcut'), key: z.enum(shortcutKeys) }),
   z.object({ action: z.enum(['skipSegment', 'dismissSegment']) }),

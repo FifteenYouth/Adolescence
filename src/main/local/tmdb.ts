@@ -3,12 +3,14 @@ import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Identification, RemoteImage } from '../../shared/types'
 import { UserError } from '../utils'
+import { defaultMetadataLanguages, fieldLanguage, originalRequestLocale, type MetadataLanguages, type MetadataKind } from '../../shared/metadataLanguages'
 
 export type TmdbConfig = {
   apiKey: string
   baseUrl?: string
   imageBaseUrl?: string
   language?: string
+  metadataLanguages?: MetadataLanguages
 }
 
 export type TmdbPerson = {
@@ -25,6 +27,9 @@ export type TmdbMovieMeta = {
   title: string
   originalTitle: string
   overview: string
+  titleLocale?: string
+  overviewLocale?: string
+  originalLanguage?: string
   year?: number
   rating?: number
   genres: string[]
@@ -39,6 +44,8 @@ export type TmdbEpisodeMeta = {
   episodeNumber: number
   title: string
   overview: string
+  titleLocale?: string
+  overviewLocale?: string
   runtimeSec?: number
   stillPath?: string
 }
@@ -49,13 +56,63 @@ export type TmdbTvMeta = {
   title: string
   originalTitle: string
   overview: string
+  titleLocale?: string
+  overviewLocale?: string
+  originalLanguage?: string
   year?: number
   rating?: number
   genres: string[]
   posterPath?: string
   backdropPath?: string
-  seasons: { seasonNumber: number; name: string; overview: string; posterPath?: string }[]
+  seasons: { seasonNumber: number; name: string; overview: string; posterPath?: string; titleLocale?: string; overviewLocale?: string }[]
   people: TmdbPerson[]
+}
+
+type TextData = { title?: string; name?: string; overview?: string }
+type Translation = { iso_639_1?: string; iso_3166_1?: string; data?: TextData }
+type Translatable = { original_language?: string; translations?: { translations?: Translation[] } }
+type LocalizedText = { value: string; locale?: string }
+
+function nonblank(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+function translated(rows: Translation[], locale: string, field: keyof TextData): LocalizedText | undefined {
+  // Never confuse similar variants such as zh-CN and zh-TW. A language-only
+  // request may match a region; return that actual locale, not an invented one.
+  const [language, country] = locale.split('-')
+  const matches = rows.filter((row) => row.iso_639_1 === language && (!country || row.iso_3166_1 === country))
+  const row = matches.find((row) => nonblank(row.data?.[field]))
+  return row
+    ? { value: nonblank(row.data?.[field]), locale: [row.iso_639_1, row.iso_3166_1].filter(Boolean).join('-') }
+    : undefined
+}
+async function selectText(
+  preferred: string,
+  originalLanguage: string | undefined,
+  field: keyof TextData,
+  lookup: (locale: string) => Promise<TextData | undefined>,
+  translations?: Translation[],
+  originalTitle?: string,
+): Promise<LocalizedText> {
+  const original = originalRequestLocale(originalLanguage)
+  if (preferred === 'original' && field !== 'overview' && nonblank(originalTitle)) {
+    return { value: nonblank(originalTitle), locale: originalLanguage }
+  }
+  const candidates = [...new Set([preferred === 'original' ? original : preferred, 'en-US', original].filter((v): v is string => !!v))]
+  for (const locale of candidates) {
+    if (translations?.length) {
+      const match = translated(translations, locale, field)
+      if (match) return match
+      // A known translation inventory lacks this value. The detail endpoint
+      // may silently return another locale; do not misattribute that fallback.
+      continue
+    }
+    const value = nonblank((await lookup(locale))?.[field])
+    // Locale-specific details can implicitly fall back on TMDB's server.
+    // No provenance asserted unless a translation row or original name proves it.
+    if (value) return { value }
+  }
+  return { value: field === 'overview' ? '' : nonblank(originalTitle), ...(field !== 'overview' && nonblank(originalTitle) ? { locale: originalLanguage } : {}) }
 }
 
 export type SecretCipher = {
@@ -160,6 +217,7 @@ export class TmdbClient {
   private readonly baseUrl: string
   private readonly imageBaseUrl: string
   private readonly language: string
+  private readonly metadataLanguages: MetadataLanguages
   private readonly apiKey: string
   private readonly fetchFn: FetchLike
 
@@ -169,6 +227,7 @@ export class TmdbClient {
     this.baseUrl = normalizeBase(config.baseUrl, 'https://api.themoviedb.org/3')
     this.imageBaseUrl = normalizeBase(config.imageBaseUrl, 'https://image.tmdb.org/t/p')
     this.language = (config.language || 'zh-CN').trim()
+    this.metadataLanguages = config.metadataLanguages ?? defaultMetadataLanguages(this.language)
     this.fetchFn = fetchFn
   }
 
@@ -248,8 +307,43 @@ export class TmdbClient {
     }))
   }
 
+  private async detailWithTranslations<T>(path: string, append: string): Promise<T> {
+    try {
+      return await this.getJson<T>(path, { language: this.language, append_to_response: append + ',translations' })
+    } catch (error) {
+      // Older compatible proxies may reject the appended translations namespace.
+      // Do not mask auth, rate-limit, network or server failures.
+      if (!(error instanceof UserError) || !/HTTP (400|404)\b/.test(error.message)) throw error
+      return this.getJson<T>(path, { language: this.language, append_to_response: append })
+    }
+  }
+
+  private localeLookup<T>(path: string, primary: T) {
+    const responses = new Map<string, Promise<T | undefined>>([[this.language, Promise.resolve(primary)]])
+    return (locale: string) => {
+      if (!responses.has(locale)) {
+        responses.set(locale, this.getJson<T>(path, { language: locale }).catch((error: unknown) => {
+          // Missing locale data may fall back. Connectivity/auth/rate-limit
+          // failures are not missing translations: reject the refresh instead
+          // of silently overwriting an existing requested-language field.
+          if (error instanceof UserError && /HTTP 404\b/.test(error.message)) return undefined
+          throw error
+        }))
+      }
+      return responses.get(locale)!
+    }
+  }
+
+  private async localizedFields(kind: MetadataKind, originalLanguage: string | undefined, nameField: 'title' | 'name', lookup: (locale: string) => Promise<TextData | undefined>, translations?: Translation[], originalTitle?: string) {
+    const [title, overview] = await Promise.all([
+      selectText(fieldLanguage(this.metadataLanguages, kind, 'title'), originalLanguage, nameField, lookup, translations, originalTitle),
+      selectText(fieldLanguage(this.metadataLanguages, kind, 'overview'), originalLanguage, 'overview', lookup, translations),
+    ])
+    return { title: title.value, overview: overview.value, titleLocale: title.locale, overviewLocale: overview.locale }
+  }
+
   async movieDetail(tmdbId: string): Promise<TmdbMovieMeta> {
-    type Raw = {
+    type Raw = Translatable & {
       id: number
       imdb_id?: string | null
       title?: string
@@ -263,27 +357,15 @@ export class TmdbClient {
       backdrop_path?: string | null
       credits?: { cast?: { id: number; name?: string; character?: string; profile_path?: string | null }[]; crew?: { id: number; name?: string; job?: string; profile_path?: string | null }[] }
     }
-    const primary = await this.getJson<Raw>(`/movie/${encodeURIComponent(tmdbId)}`, {
-      language: this.language,
-      append_to_response: 'credits',
-    })
-    let overview = primary.overview?.trim() || ''
-    let title = primary.title?.trim() || primary.original_title?.trim() || ''
-    if ((!overview || !title) && this.language.toLowerCase() !== 'en-us') {
-      const en = await this.getJson<Raw>(`/movie/${encodeURIComponent(tmdbId)}`, {
-        language: 'en-US',
-      }).catch(() => null)
-      if (en) {
-        if (!overview) overview = en.overview?.trim() || ''
-        if (!title) title = en.title?.trim() || ''
-      }
-    }
+    const path = `/movie/${encodeURIComponent(tmdbId)}`
+    const primary = await this.detailWithTranslations<Raw>(path, 'credits')
+    const fields = await this.localizedFields('movie', primary.original_language, 'title', this.localeLookup(path, primary), primary.translations?.translations, primary.original_title)
     return {
       tmdbId: String(primary.id),
       imdbId: primary.imdb_id ?? undefined,
-      title: title || '未命名影片',
+      ...fields,
+      originalLanguage: primary.original_language,
       originalTitle: primary.original_title || '',
-      overview,
       year: yearFromDate(primary.release_date),
       rating: primary.vote_average ? Math.round(primary.vote_average * 10) / 10 : undefined,
       genres: (primary.genres ?? []).map((g) => g.name).filter(Boolean),
@@ -295,7 +377,7 @@ export class TmdbClient {
   }
 
   async tvDetail(tmdbId: string): Promise<TmdbTvMeta> {
-    type Raw = {
+    type Raw = Translatable & {
       id: number
       external_ids?: { imdb_id?: string | null }
       name?: string
@@ -309,57 +391,47 @@ export class TmdbClient {
       seasons?: { season_number: number; name?: string; overview?: string; poster_path?: string | null }[]
       credits?: { cast?: { id: number; name?: string; character?: string; profile_path?: string | null }[]; crew?: { id: number; name?: string; job?: string; profile_path?: string | null }[] }
     }
-    const primary = await this.getJson<Raw>(`/tv/${encodeURIComponent(tmdbId)}`, {
-      language: this.language,
-      append_to_response: 'credits,external_ids',
-    })
-    let overview = primary.overview?.trim() || ''
-    let title = primary.name?.trim() || primary.original_name?.trim() || ''
-    if ((!overview || !title) && this.language.toLowerCase() !== 'en-us') {
-      const en = await this.getJson<Raw>(`/tv/${encodeURIComponent(tmdbId)}`, {
-        language: 'en-US',
-      }).catch(() => null)
-      if (en) {
-        if (!overview) overview = en.overview?.trim() || ''
-        if (!title) title = en.name?.trim() || ''
-      }
-    }
+    const path = `/tv/${encodeURIComponent(tmdbId)}`
+    const primary = await this.detailWithTranslations<Raw>(path, 'credits,external_ids')
+    const lookup = this.localeLookup(path, primary)
+    const fields = await this.localizedFields('series', primary.original_language, 'name', lookup, primary.translations?.translations, primary.original_name)
+    const seasons = await Promise.all((primary.seasons ?? []).map(async (season) => {
+      const fields = await this.localizedFields('season', primary.original_language, 'name',
+        async (locale) => (await lookup(locale))?.seasons?.find((s) => s.season_number === season.season_number))
+      return { seasonNumber: season.season_number, name: fields.title, overview: fields.overview,
+        titleLocale: fields.titleLocale, overviewLocale: fields.overviewLocale, posterPath: season.poster_path ?? undefined }
+    }))
     return {
       tmdbId: String(primary.id),
       imdbId: primary.external_ids?.imdb_id ?? undefined,
-      title: title || '未命名剧集',
+      ...fields,
+      originalLanguage: primary.original_language,
       originalTitle: primary.original_name || '',
-      overview,
       year: yearFromDate(primary.first_air_date),
       rating: primary.vote_average ? Math.round(primary.vote_average * 10) / 10 : undefined,
       genres: (primary.genres ?? []).map((g) => g.name).filter(Boolean),
       posterPath: primary.poster_path ?? undefined,
       backdropPath: primary.backdrop_path ?? undefined,
-      seasons: (primary.seasons ?? []).map((s) => ({
-        seasonNumber: s.season_number,
-        name: s.name || (s.season_number === 0 ? '特别篇' : `第 ${s.season_number} 季`),
-        overview: s.overview || '',
-        posterPath: s.poster_path ?? undefined,
-      })),
+      seasons,
       people: mapCredits(primary.credits),
     }
   }
 
-  async seasonDetail(tmdbId: string, seasonNumber: number): Promise<TmdbEpisodeMeta[]> {
+  async seasonDetail(tmdbId: string, seasonNumber: number, originalLanguage?: string): Promise<TmdbEpisodeMeta[]> {
     type Raw = {
       episodes?: { episode_number: number; name?: string; overview?: string; runtime?: number; still_path?: string | null }[]
     }
-    const data = await this.getJson<Raw>(`/tv/${encodeURIComponent(tmdbId)}/season/${seasonNumber}`, {
-      language: this.language,
-    })
-    return (data.episodes ?? []).map((ep) => ({
+    const path = `/tv/${encodeURIComponent(tmdbId)}/season/${seasonNumber}`
+    const primary = await this.getJson<Raw>(path, { language: this.language })
+    const lookup = this.localeLookup(path, primary)
+    return Promise.all((primary.episodes ?? []).map(async (ep) => ({
       seasonNumber,
       episodeNumber: ep.episode_number,
-      title: ep.name?.trim() || `第 ${ep.episode_number} 集`,
-      overview: ep.overview?.trim() || '',
+      ...(await this.localizedFields('episode', originalLanguage, 'name',
+        async (locale) => (await lookup(locale))?.episodes?.find((e) => e.episode_number === ep.episode_number))),
       runtimeSec: ep.runtime ? ep.runtime * 60 : undefined,
       stillPath: ep.still_path ?? undefined,
-    }))
+    })))
   }
 
   async images(kind: 'Movie' | 'Series', tmdbId: string, type: 'Primary' | 'Backdrop'): Promise<RemoteImage[]> {

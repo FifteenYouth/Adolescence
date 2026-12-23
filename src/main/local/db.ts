@@ -622,19 +622,26 @@ export class LocalLibraryDb {
       .get(folderId, relPath) as ItemRow | undefined
   }
 
-  listFolderItemPaths(folderId: string): { id: string; rel_path: string; item_type: string; file_size: number | null; file_mtime_ms: number | null }[] {
+  listFolderItemPaths(folderId: string): { id: string; rel_path: string; item_type: string; file_size: number | null; file_mtime_ms: number | null; scrape_status: string; parent_id: string | null }[] {
     return this.db
-      .prepare(`SELECT id, rel_path, item_type, file_size, file_mtime_ms FROM items WHERE folder_id = ?`)
-      .all(folderId) as { id: string; rel_path: string; item_type: string; file_size: number | null; file_mtime_ms: number | null }[]
+      .prepare(`SELECT id, rel_path, item_type, file_size, file_mtime_ms, scrape_status, parent_id FROM items WHERE folder_id = ?`)
+      .all(folderId) as { id: string; rel_path: string; item_type: string; file_size: number | null; file_mtime_ms: number | null; scrape_status: string; parent_id: string | null }[]
   }
 
   upsertItem(input: UpsertItemInput): { id: string; inserted: boolean } {
     const now = new Date().toISOString()
     const existing = this.getItemByFolderRel(input.folderId, input.relPath)
     if (existing) {
+      // Scanning must not replace localized or manually maintained catalog data
+      // with parsed filenames or an older sidecar. Only media descriptors change.
+      if (['matched', 'manual'].includes(existing.scrape_status) || (existing.scrape_status === 'local-only' && input.scrapeStatus !== 'local-only')) {
+        this.db.prepare(`UPDATE items SET parent_id = ?, item_type = ?, file_size = ?, file_mtime_ms = ?, version_group_id = ?, season_number = ?, episode_number = ?, updated_at = ? WHERE id = ?`)
+          .run(input.parentId ?? existing.parent_id, input.itemType, input.fileSize ?? null, input.fileMtimeMs ?? null, input.versionGroupId ?? null, input.seasonNumber ?? null, input.episodeNumber ?? null, now, existing.id)
+        return { id: existing.id, inserted: false }
+      }
       this.db
         .prepare(
-          `UPDATE items SET parent_id = ?, item_type = ?, file_size = ?, file_mtime_ms = ?, version_group_id = ?, title = ?, sort_title = ?, original_title = COALESCE(NULLIF(?, ''), original_title), overview = COALESCE(NULLIF(?, ''), overview), year = COALESCE(?, year), rating = COALESCE(?, rating), genres_json = CASE WHEN ? != '[]' THEN ? ELSE genres_json END, tmdb_id = COALESCE(?, tmdb_id), imdb_id = COALESCE(?, imdb_id), poster_path = COALESCE(?, poster_path), backdrop_path = COALESCE(?, backdrop_path), season_number = ?, episode_number = ?, updated_at = ? WHERE id = ?`,
+          `UPDATE items SET parent_id = ?, item_type = ?, file_size = ?, file_mtime_ms = ?, version_group_id = ?, title = ?, sort_title = ?, original_title = COALESCE(NULLIF(?, ''), original_title), overview = COALESCE(NULLIF(?, ''), overview), year = COALESCE(?, year), rating = COALESCE(?, rating), genres_json = CASE WHEN ? != '[]' THEN ? ELSE genres_json END, tmdb_id = COALESCE(?, tmdb_id), imdb_id = COALESCE(?, imdb_id), poster_path = COALESCE(?, poster_path), backdrop_path = COALESCE(?, backdrop_path), season_number = ?, episode_number = ?, scrape_status = CASE WHEN ? = 'local-only' THEN 'local-only' ELSE scrape_status END, updated_at = ? WHERE id = ?`,
         )
         .run(
           input.parentId ?? existing.parent_id,
@@ -656,6 +663,7 @@ export class LocalLibraryDb {
           input.backdropPath ?? null,
           input.seasonNumber ?? null,
           input.episodeNumber ?? null,
+          input.scrapeStatus ?? null,
           now,
           existing.id,
         )
@@ -914,7 +922,7 @@ export class LocalLibraryDb {
   listSeasons(seriesId: string): Season[] {
     const rows = this.db
       .prepare(`SELECT * FROM seasons WHERE series_id = ? ORDER BY season_number ASC`)
-      .all(seriesId) as { id: string; season_number: number; name: string }[]
+      .all(seriesId) as { id: string; season_number: number; name: string; overview: string }[]
     const countStmt = this.db.prepare(
       `SELECT COUNT(*) AS c FROM items ep LEFT JOIN playback_state p ON p.item_id = ep.id
        WHERE ep.parent_id = ? AND ep.season_number = ? AND COALESCE(p.played, 0) = 0`,
@@ -922,6 +930,7 @@ export class LocalLibraryDb {
     return rows.map((s) => ({
       id: s.id,
       name: s.name,
+      overview: s.overview || undefined,
       indexNumber: s.season_number,
       unplayedCount: (countStmt.get(seriesId, s.season_number) as { c: number }).c,
     }))
@@ -1166,11 +1175,11 @@ export class LocalLibraryDb {
       .run(
         title,
         sortTitle,
-        meta.originalTitle ?? null,
-        meta.overview ?? null,
+        meta.originalTitle?.trim() || null,
+        meta.overview?.trim() || null,
         meta.year ?? null,
         meta.rating ?? null,
-        meta.genres ? JSON.stringify(meta.genres) : null,
+        meta.genres?.length ? JSON.stringify(meta.genres) : null,
         meta.tmdbId ?? null,
         meta.imdbId ?? null,
         meta.durationSec ?? 0,
@@ -1189,14 +1198,27 @@ export class LocalLibraryDb {
       .run(new Date().toISOString(), itemId)
   }
 
-  replacePeople(itemId: string, people: { id: string; name: string; role?: string; type?: string; profilePath?: string }[]) {
-    this.transaction(() => {
+  replacePeople(itemId: string, people: { id: string; name: string; role?: string; type?: string; profilePath?: string }[], inTransaction = false) {
+    const replace = () => {
       this.db.prepare(`DELETE FROM people WHERE item_id = ?`).run(itemId)
       const ins = this.db.prepare(`INSERT INTO people (item_id, person_id, name, role, kind, image_path, ord) VALUES (?, ?, ?, ?, ?, ?, ?)`)
       people.forEach((p, idx) => {
         ins.run(itemId, p.id, p.name, p.role ?? '', p.type ?? 'Actor', p.profilePath ?? null, idx)
       })
-    })
+    }
+    if (inTransaction) replace()
+    else this.transaction(replace)
+  }
+
+  // Explicit language refresh changes only title and synopsis. Missing translated
+  // data never clears useful text or rewrites credits, genres, IDs or artwork.
+  applyLocalizedText(itemId: string, text: { title?: string; overview?: string }) {
+    const row = this.getItemRow(itemId)
+    if (!row || ['manual', 'local-only'].includes(row.scrape_status)) return
+    const title = text.title?.trim()
+    const sortTitle = title?.replace(/^(?:the|a|an)\s+/i, '').trim().toLowerCase() || title?.toLowerCase()
+    this.db.prepare(`UPDATE items SET title = COALESCE(?, title), sort_title = COALESCE(?, sort_title), overview = COALESCE(?, overview), scrape_status = CASE WHEN item_type = 'Episode' THEN 'matched' ELSE scrape_status END, updated_at = ? WHERE id = ?`)
+      .run(title || null, sortTitle || null, text.overview?.trim() || null, new Date().toISOString(), itemId)
   }
 
   upsertSeasonMeta(seriesId: string, seasonNumber: number, name: string, overview: string) {
@@ -1204,9 +1226,9 @@ export class LocalLibraryDb {
     this.db
       .prepare(
         `INSERT INTO seasons (id, series_id, season_number, name, overview) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(series_id, season_number) DO UPDATE SET name = excluded.name, overview = excluded.overview`,
+         ON CONFLICT(series_id, season_number) DO UPDATE SET name = COALESCE(NULLIF(excluded.name, ''), seasons.name), overview = COALESCE(NULLIF(excluded.overview, ''), seasons.overview)`,
       )
-      .run(id, seriesId, seasonNumber, name, overview)
+      .run(id, seriesId, seasonNumber, name.trim() || this.listSeasons(seriesId).find((s) => s.indexNumber === seasonNumber)?.name || (seasonNumber === 0 ? '特别篇' : `第 ${seasonNumber} 季`), overview.trim())
   }
 
   updateMediaInfo(itemId: string, info: MediaInfo, durationSec?: number) {
@@ -1219,7 +1241,7 @@ export class LocalLibraryDb {
     this.db
       .prepare(
         `INSERT INTO scrape_jobs (item_id, state, attempts, last_error, updated_at) VALUES (?, 'queued', 0, NULL, ?)
-         ON CONFLICT(item_id) DO UPDATE SET state = 'queued', last_error = NULL, updated_at = excluded.updated_at`,
+         ON CONFLICT(item_id) DO UPDATE SET state = 'queued', last_error = NULL, updated_at = excluded.updated_at WHERE scrape_jobs.state NOT IN ('queued', 'running')`,
       )
       .run(itemId, new Date().toISOString())
   }

@@ -1023,6 +1023,7 @@ export class Player {
         send(['keybind', 'ESC', 'script-message exit-fullscreen'])
         send(['keybind', 'MBTN_LEFT_DBL', 'script-message toggle-fullscreen'])
         send(['keybind', 'MBTN_LEFT', 'cycle pause'])
+        send(['keybind', 'MBTN_RIGHT', 'nonrepeatable script-message player-context-menu'])
         send(['keybind', 'Ctrl+RIGHT', 'script-message next'])
         send(['keybind', 'Ctrl+LEFT', 'script-message previous'])
         load()

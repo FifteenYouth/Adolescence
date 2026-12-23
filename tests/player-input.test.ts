@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Player } from '../src/main/player/mpv'
 import { PlayerWindow } from '../src/main/player/window'
 import { defaults, holdSpeedOptions, speedOptions } from '../src/shared/preferences'
-import { control } from '../src/main/utils'
+import { control, playerMenuRequest } from '../src/main/utils'
 import { idle, type Playback } from '../src/shared/types'
 import {
   matchPlayerShortcut,
@@ -33,6 +33,8 @@ vi.mock('electron', async () => {
     showInactive() {
       this.visible = true
     }
+    hide() { this.visible = false }
+    focus() { this.emit('focus') }
     isVisible() {
       return this.visible
     }
@@ -207,6 +209,49 @@ it('accepts every menu preset in the playback IPC, through 4×', () => {
     expect(control.safeParse({ action: 'speed', value }).success).toBe(true)
   }
   expect(control.safeParse({ action: 'speed', value: 4.5 }).success).toBe(false)
+})
+
+it('allows only named video preference destinations from the player settings menu', () => {
+  for (const section of ['shaders', 'hdr', 'decoder', 'deinterlace']) {
+    const input = { action: 'settings', section }
+    expect(playerMenuRequest.parse(input)).toEqual(input)
+  }
+  expect(playerMenuRequest.parse({ action: 'settings' })).toEqual({ action: 'settings' })
+  expect(playerMenuRequest.safeParse({ action: 'openUrl', section: 'shaders' }).success).toBe(false)
+  expect(playerMenuRequest.safeParse({ action: 'settings', section: 'arbitrary' }).success).toBe(false)
+  expect(playerMenuRequest.safeParse({ action: 'settings', path: 'anything' }).success).toBe(false)
+})
+
+it('routes an embedded right-click to the HUD in monitor-relative DIPs and returns from the library modal without stopping the video', async () => {
+  vi.useFakeTimers()
+  const close = vi.fn(), pause = vi.fn()
+  const player = new PlayerWindow('', { onClose: close, onArrow: vi.fn(), onFullscreenChange: vi.fn(), onPauseForMinimize: pause })
+  await player.open()
+  const host = player.dialogParent!
+  const overlay = (player as unknown as { hud: import('electron').BrowserWindow }).hud
+  vi.spyOn(host, 'getContentBounds').mockReturnValue({ x: -1200, y: 90, width: 800, height: 600 })
+  cursor.x = -850; cursor.y = 305
+  player.showNativeContextMenu()
+  expect(overlay.webContents.send).toHaveBeenCalledWith('player-context-menu', { x: 350, y: 215 })
+  vi.mocked(overlay.webContents.send).mockClear()
+  cursor.x = -300
+  player.showNativeContextMenu()
+  expect(overlay.webContents.send).not.toHaveBeenCalledWith('player-context-menu', expect.anything())
+  player.yieldForAppDialog()
+  expect(host.isVisible()).toBe(false)
+  expect(overlay.isVisible()).toBe(false)
+  player.broadcast({ ...idle, status: 'playing', videoReady: true })
+  expect(overlay.isVisible()).toBe(false)
+  player.returnFromAppDialog()
+  expect(host.isVisible()).toBe(true)
+  expect(overlay.isVisible()).toBe(true)
+  expect(close).not.toHaveBeenCalled()
+  expect(pause).not.toHaveBeenCalled()
+  player.close()
+  player.returnFromAppDialog()
+  expect(player.isOpen).toBe(false)
+  const { bindings } = playing()
+  expect(bindings).toContainEqual(['keybind', 'MBTN_RIGHT', 'nonrepeatable script-message player-context-menu'])
 })
 
 it('opens the real window lifecycle with hidden controls and routes native host keys only once', async () => {

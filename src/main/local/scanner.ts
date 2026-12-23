@@ -124,9 +124,11 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
   if (hadError) result.errors = 1
 
   const existing = db.listFolderItemPaths(folder.id)
+  const existingById = new Map(existing.map((e) => [e.id, e]))
   const existingByPath = new Map(existing.map((e) => [e.rel_path.toLowerCase(), e]))
   const seenPaths = new Set<string>()
   const seriesCache = new Map<string, string>()
+  const canReadNfo = (status?: string) => status !== 'manual' && status !== 'matched'
   const allowSidecar = folder.storage_kind !== 'cloud-mount' && folder.read_nfo === 1 && options?.readNfo !== false
 
   db.transaction(() => {
@@ -134,7 +136,8 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
       const lowerRel = file.relPath.toLowerCase()
       seenPaths.add(lowerRel)
       const prev = existingByPath.get(lowerRel)
-      if (prev && prev.file_size === file.size && prev.file_mtime_ms === file.mtimeMs) {
+      const nfoOwned = allowSidecar && (prev?.scrape_status === 'local-only' || (prev?.parent_id && existingById.get(prev.parent_id)?.scrape_status === 'local-only'))
+      if (prev && prev.file_size === file.size && prev.file_mtime_ms === file.mtimeMs && !nfoOwned) {
         continue
       }
       const parsed = parseMediaPath(file.relPath, folder.content_kind)
@@ -144,33 +147,35 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
         parentId = seriesCache.get(seriesKey) ?? null
         if (!parentId) {
           const seriesId = deterministicId('ser', `${folder.id}:${seriesKey}`)
-          const seriesAbs = resolveAbsolutePath(absRoot, parsed.seriesRelDir)
-          const seriesNfo = allowSidecar ? findSidecarNfo(seriesAbs, true) : null
-          const seriesPoster = allowSidecar ? copySidecarImage(seriesAbs, posterNames, seriesId, 'posters', options?.imagesDir) : undefined
-          const seriesBackdrop = allowSidecar ? copySidecarImage(seriesAbs, backdropNames, seriesId, 'backdrops', options?.imagesDir) : undefined
+          const seriesAbs = join(absRoot, parsed.seriesRelDir)
+          const seriesPrevious = db.getItemRow(seriesId)
+          const seriesProtected = !canReadNfo(seriesPrevious?.scrape_status)
+          const seriesNfo = allowSidecar && !seriesProtected ? findSidecarNfo(seriesAbs, true) : null
+          const seriesPoster = allowSidecar && !seriesProtected && !seriesPrevious?.poster_path ? copySidecarImage(seriesAbs, posterNames, seriesId, 'posters', options?.imagesDir) : undefined
+          const seriesBackdrop = allowSidecar && !seriesProtected && !seriesPrevious?.backdrop_path ? copySidecarImage(seriesAbs, backdropNames, seriesId, 'backdrops', options?.imagesDir) : undefined
           const seriesRes = db.upsertItem({
             id: seriesId,
             folderId: folder.id,
             itemType: 'Series',
             volumeId: folder.volume_id,
             relPath: parsed.seriesRelDir,
-            title: seriesNfo?.title ?? parsed.seriesTitle,
-            sortTitle: (seriesNfo?.title ?? parsed.seriesTitle).toLowerCase(),
+            title: seriesNfo?.title ?? seriesPrevious?.title ?? parsed.seriesTitle,
+            sortTitle: seriesNfo?.title?.toLowerCase() ?? seriesPrevious?.sort_title ?? parsed.seriesTitle.toLowerCase(),
             originalTitle: seriesNfo?.originalTitle,
             overview: seriesNfo?.plot,
-            year: seriesNfo?.year ?? parsed.year ?? null,
+            year: seriesNfo?.year ?? seriesPrevious?.year ?? parsed.year ?? null,
             rating: seriesNfo?.rating ?? null,
             genres: seriesNfo?.genres,
             tmdbId: seriesNfo?.tmdbId ?? null,
             imdbId: seriesNfo?.imdbId ?? null,
             posterPath: seriesPoster ?? null,
             backdropPath: seriesBackdrop ?? null,
-            scrapeStatus: seriesNfo?.tmdbId ? 'local-only' : 'pending',
+            scrapeStatus: seriesNfo ? 'local-only' : 'pending',
           })
           parentId = seriesRes.id
           seriesCache.set(seriesKey, parentId)
           if (seriesNfo?.actors.length) {
-            db.replacePeople(parentId, seriesNfo.actors.map((a, idx) => ({ id: `nfo_${idx}`, name: a.name, role: a.role, type: a.type })))
+            db.replacePeople(parentId, seriesNfo.actors.map((a, idx) => ({ id: `nfo_${idx}`, name: a.name, role: a.role, type: a.type })), true)
           }
         }
         if (parsed.seasonNumber !== undefined) {
@@ -180,12 +185,14 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
       const versionGroupId = parsed.versionGroupKey
         ? deterministicId('grp', parsed.versionGroupKey)
         : null
-      const absFile = resolveAbsolutePath(absRoot, file.relPath)
+      const absFile = join(absRoot, file.relPath)
       const fileId = deterministicId('itm', `${folder.id}:${file.relPath.toLowerCase()}`)
-      const fileNfo = allowSidecar ? findSidecarNfo(absFile, false) : null
+      const filePrevious = db.getItemRow(fileId)
+      const fileProtected = !canReadNfo(filePrevious?.scrape_status)
+      const fileNfo = allowSidecar && !fileProtected ? findSidecarNfo(absFile, false) : null
       const isMovieLike = parsed.itemType !== 'Episode'
-      const filePoster = allowSidecar && isMovieLike ? copySidecarImage(dirname(absFile), posterNames, fileId, 'posters', options?.imagesDir) : undefined
-      const fileBackdrop = allowSidecar && isMovieLike ? copySidecarImage(dirname(absFile), backdropNames, fileId, 'backdrops', options?.imagesDir) : undefined
+      const filePoster = allowSidecar && !fileProtected && isMovieLike && !filePrevious?.poster_path ? copySidecarImage(dirname(absFile), posterNames, fileId, 'posters', options?.imagesDir) : undefined
+      const fileBackdrop = allowSidecar && !fileProtected && isMovieLike && !filePrevious?.backdrop_path ? copySidecarImage(dirname(absFile), backdropNames, fileId, 'backdrops', options?.imagesDir) : undefined
       const saved = db.upsertItem({
         id: fileId,
         folderId: folder.id,
@@ -196,23 +203,23 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
         fileSize: file.size,
         fileMtimeMs: file.mtimeMs,
         versionGroupId,
-        title: fileNfo?.title ?? parsed.title,
-        sortTitle: (fileNfo?.title ?? parsed.title).toLowerCase(),
+        title: fileNfo?.title ?? filePrevious?.title ?? parsed.title,
+        sortTitle: fileNfo?.title?.toLowerCase() ?? filePrevious?.sort_title ?? parsed.title.toLowerCase(),
         originalTitle: fileNfo?.originalTitle,
         overview: fileNfo?.plot,
-        year: fileNfo?.year ?? parsed.year ?? null,
+        year: fileNfo?.year ?? filePrevious?.year ?? parsed.year ?? null,
         rating: fileNfo?.rating ?? null,
         genres: fileNfo?.genres,
         tmdbId: fileNfo?.tmdbId ?? null,
         imdbId: fileNfo?.imdbId ?? null,
         posterPath: filePoster ?? null,
         backdropPath: fileBackdrop ?? null,
-        scrapeStatus: fileNfo?.tmdbId ? 'local-only' : 'pending',
+        scrapeStatus: fileNfo ? 'local-only' : 'pending',
         seasonNumber: parsed.seasonNumber ?? null,
         episodeNumber: parsed.episodeNumber ?? null,
       })
       if (fileNfo?.actors.length && isMovieLike) {
-        db.replacePeople(saved.id, fileNfo.actors.map((a, idx) => ({ id: `nfo_${idx}`, name: a.name, role: a.role, type: a.type })))
+        db.replacePeople(saved.id, fileNfo.actors.map((a, idx) => ({ id: `nfo_${idx}`, name: a.name, role: a.role, type: a.type })), true)
       }
       if (saved.inserted) result.added++
       else result.updated++

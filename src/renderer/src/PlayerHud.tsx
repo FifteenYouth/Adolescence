@@ -97,11 +97,26 @@ export function PlayerHud() {
     null,
   )
   const [toolsTab, setToolsTab] = useState<'video' | 'tracks' | 'tools'>('video')
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; serial: number } | null>(null)
+  const menuSerial = useRef(0)
+  const lastContextRequest = useRef<{x:number;y:number;at:number}|undefined>(undefined)
+  const openContextMenu = useCallback(({x,y}:{x:number;y:number}) => {
+    const last=lastContextRequest.current
+    const at=performance.now()
+    if(last && at-last.at<120 && Math.hypot(last.x-x,last.y-y)<3) return
+    lastContextRequest.current={x,y,at}
+    setMenu(null)
+    setHovered(false)
+    setContextMenu({x,y,serial:++menuSerial.current})
+  }, [])
+  useEffect(() => desktop.onPlayerContextMenu?.(openContextMenu), [openContextMenu])
+  const heldArrowKeys = useRef(new Set<string>())
   const [entries, setEntries] = useState<string[]>([])
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [toastText, setToastText] = useState<string | null>(null)
+  const menuErrorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(menuErrorTimer.current), [])
   const [showStats, setShowStats] = useState(false)
   const [hovered, setHovered] = useState(false)
   const lastPointer = useRef<{ x: number; y: number } | undefined>(undefined)
@@ -169,7 +184,7 @@ export function PlayerHud() {
   }, [menu, loadBookmarks])
 
   useEffect(() => {
-    if (menu !== 'queue') return
+    if (menu !== 'queue' && !contextMenu) return
     let disposed = false
     void desktop
       .queue()
@@ -182,7 +197,7 @@ export function PlayerHud() {
     return () => {
       disposed = true
     }
-  }, [menu, p.queueRevision, p.queueSize])
+  }, [menu, !!contextMenu, p.queueRevision, p.queueSize])
 
   useEffect(() => {
     if (menu === 'queue') nowPlaying.current?.scrollIntoView({ block: 'nearest' })
@@ -230,7 +245,7 @@ export function PlayerHud() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || document.querySelector(':popover-open')) return
+      if (contextMenu || e.defaultPrevented || e.isComposing || document.querySelector(':popover-open')) return
       const target = e.target
       if (target instanceof HTMLElement && (
         target.isContentEditable || target.closest('textarea,select,[role="textbox"]') ||
@@ -246,7 +261,10 @@ export function PlayerHud() {
       if (e.key === 'Tab') void desktop.playerWindow({ action: 'wake' })
       if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault()
-        if (!e.repeat) void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'down' })
+        if (!e.repeat) {
+          heldArrowKeys.current.add(e.key)
+          void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'down' })
+        }
         return
       }
       if (target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
@@ -275,7 +293,8 @@ export function PlayerHud() {
       }
     }
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'up' })
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && heldArrowKeys.current.delete(e.key))
+        void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'up' })
     }
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('keydown', onKey)
@@ -404,7 +423,7 @@ export function PlayerHud() {
     if (e.deltaY === 0) return
     if (
       (e.target as Element).closest(
-        '.hud-menu,.hud-context,.hud-stats,.network-notice,.hud-skip',
+        '.hud-menu,.hud-context,.hud-context-layer,.hud-stats,.network-notice,.hud-skip',
       )
     )
       return
@@ -437,8 +456,7 @@ export function PlayerHud() {
   const handleContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLInputElement && e.target.type === 'text') return
     e.preventDefault()
-    setMenu(null)
-    setContextMenu({ x: e.clientX, y: e.clientY })
+    openContextMenu({x:e.clientX,y:e.clientY})
   }
 
   const hudAlpha = Math.max(0.15, Math.min(0.95, (prefs.hudOpacity ?? defaults.hudOpacity) / 100))
@@ -1311,10 +1329,19 @@ export function PlayerHud() {
 
       {contextMenu && (
         <PlayerContextMenu
+          key={contextMenu.serial}
           x={contextMenu.x}
           y={contextMenu.y}
           p={p}
-          onClose={() => setContextMenu(null)}
+          prefs={prefs}
+          entries={entries}
+          bookmarks={bookmarks}
+          onClose={() => { setContextMenu(null); setHovered(false); lastContextRequest.current=undefined }}
+          onError={message => {
+            clearTimeout(menuErrorTimer.current)
+            setToastText(message)
+            menuErrorTimer.current=setTimeout(() => setToastText(null),2200)
+          }}
           onAddBookmark={() => handleAddBookmark('')}
           onLoadSub={handleLoadSub}
           onToggleStats={() => setShowStats((v) => !v)}

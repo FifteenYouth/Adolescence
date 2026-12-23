@@ -44,7 +44,7 @@ function ImageChoice({ image, busy, apply }: {
 
 type ToolProps = {
   detail: Pick<Movie, 'id' | 'title' | 'type' | 'year' | 'overview' | 'originalTitle'>
-  changed: () => Promise<void>
+  changed: (textOnly?: boolean) => Promise<void>
   failed: (message: string) => void
   card?: boolean
   isLocal?: boolean
@@ -277,6 +277,11 @@ function MetadataMenu({ detail, changed, failed, card, isLocal, onDeleted, id, b
         <button role="menuitem" disabled={busy} onClick={() => { closeMenu(); void run(async () => { await desktop.refreshItem({ id: detail.id, mode: 'missing', replaceImages: false }); await changed() }) }}>
           <RefreshCw /><span>刷新元数据</span>
         </button>
+        {isLocal && (detail.type === 'Movie' || detail.type === 'Series' || detail.type === 'Video') && (
+          <button role="menuitem" disabled={busy} onClick={() => { closeMenu(); void run(async () => { await desktop.refreshItem({ id: detail.id, mode: 'language', replaceImages: false }); await changed(true) }) }}>
+            <RefreshCw /><span>按刮削语言刷新文字</span>
+          </button>
+        )}
         <button role="menuitem" className="metadata-danger" onClick={() => { setConfirmRemove(true); closeMenu() }}>
           <Unlink /><span>移除识别</span>
         </button>

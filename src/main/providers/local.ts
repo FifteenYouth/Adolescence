@@ -1,3 +1,4 @@
+import { defaultMetadataLanguages } from '../../shared/metadataLanguages'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, join, relative, resolve } from 'node:path'
 import type {
@@ -107,6 +108,7 @@ export class LocalLibraryProvider implements MediaProvider {
           tmdbBaseUrl: 'https://api.themoviedb.org/3',
           tmdbImageBaseUrl: 'https://image.tmdb.org/t/p',
           tmdbLanguage: 'zh-CN',
+          tmdbMetadataLanguages: defaultMetadataLanguages(),
           tmdbReadNfo: true,
           tmdbWriteNfo: false,
         }) as Preferences)
@@ -133,6 +135,7 @@ export class LocalLibraryProvider implements MediaProvider {
         baseUrl: p.tmdbBaseUrl,
         imageBaseUrl: p.tmdbImageBaseUrl,
         language: p.tmdbLanguage,
+        metadataLanguages: p.tmdbMetadataLanguages,
       },
       this.fetchFn,
     )
@@ -145,6 +148,7 @@ export class LocalLibraryProvider implements MediaProvider {
       baseUrl: p.tmdbBaseUrl || 'https://api.themoviedb.org/3',
       imageBaseUrl: p.tmdbImageBaseUrl || 'https://image.tmdb.org/t/p',
       language: p.tmdbLanguage || 'zh-CN',
+      metadataLanguages: p.tmdbMetadataLanguages ?? defaultMetadataLanguages(p.tmdbLanguage),
       readNfo: p.tmdbReadNfo,
       writeNfo: p.tmdbWriteNfo,
       cacheBytes: dirSizeBytes(this.imagesDir),
@@ -159,6 +163,7 @@ export class LocalLibraryProvider implements MediaProvider {
     if (input.baseUrl !== undefined) patch.tmdbBaseUrl = input.baseUrl.trim()
     if (input.imageBaseUrl !== undefined) patch.tmdbImageBaseUrl = input.imageBaseUrl.trim()
     if (input.language !== undefined) patch.tmdbLanguage = input.language.trim()
+    if (input.metadataLanguages !== undefined) patch.tmdbMetadataLanguages = input.metadataLanguages
     if (input.readNfo !== undefined) patch.tmdbReadNfo = input.readNfo
     if (input.writeNfo !== undefined) patch.tmdbWriteNfo = input.writeNfo
     if (Object.keys(patch).length > 0 && this.savePreferences) {
@@ -585,6 +590,7 @@ export class LocalLibraryProvider implements MediaProvider {
   async refreshItem(input?: RefreshItemInput): Promise<void> {
     if (!input) return
     const client = this.createTmdbClient(true)
+    if (input.mode === 'language') return this.scraper.refreshLocalized(client, input.id)
     const ok = await this.scraper.scrapeOne(client, input.id, undefined, input.mode === 'replace')
     if (!ok) throw new UserError('刷新元数据失败，请检查 TMDB 配置或影片名称。')
   }

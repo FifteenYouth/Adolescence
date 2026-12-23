@@ -3,7 +3,8 @@ import { dirname, join, parse } from 'node:path'
 import type { LocalScrapeStatus } from '../../shared/types'
 import type { FolderRow, ItemRow, LocalLibraryDb } from './db'
 import { writeNfoFileAtomic, type NfoData } from './nfo'
-import type { TmdbClient } from './tmdb'
+import type { TmdbClient, TmdbEpisodeMeta } from './tmdb'
+import { UserError } from '../utils'
 import { resolveAbsolutePath } from './volumes'
 
 export function itemNfoPath(folder: FolderRow, item: ItemRow): string {
@@ -25,6 +26,8 @@ export class LocalScraper {
   private cancelled = false
   private activeTitle: string | undefined
   private loopPromise: Promise<void> | null = null
+  private localizedActive = false
+  private activeItems = new Set<string>()
 
   constructor(
     private readonly db: LocalLibraryDb,
@@ -60,6 +63,7 @@ export class LocalScraper {
   }
 
   enqueueFolder(folderId?: string): number {
+    if (this.localizedActive) throw new UserError('正在按语言刷新，请等待当前条目完成。')
     const count = this.db.enqueuePendingScrapeItems(folderId)
     this.emit()
     this.ensureRunning()
@@ -67,6 +71,7 @@ export class LocalScraper {
   }
 
   retryFailed(): number {
+    if (this.localizedActive) throw new UserError('正在按语言刷新，请等待当前条目完成。')
     const count = this.db.retryFailedScrapeJobs()
     this.emit()
     this.ensureRunning()
@@ -108,7 +113,67 @@ export class LocalScraper {
     }
   }
 
+  async refreshLocalized(client: TmdbClient, itemId: string): Promise<void> {
+    if (this.running || this.paused || this.activeItems.size > 0) throw new UserError('刮削任务运行中，请先停止或等待完成。')
+    const item = this.db.getItemRow(itemId)
+    if (!item?.tmdb_id || item.scrape_status !== 'matched' || !['Movie', 'Video', 'Series'].includes(item.item_type)) {
+      throw new UserError('仅已有 TMDB 匹配的影片或剧集支持语言刷新；手工和 NFO 元数据不会被覆盖。')
+    }
+    this.running = true
+    this.localizedActive = true
+    this.cancelled = false
+    this.activeTitle = item.title
+    this.emit()
+    const stillActive = () => {
+      if (this.cancelled || this.paused) throw new UserError('已停止语言刷新，原有元数据未改变。')
+    }
+    try {
+      // Fetch everything before mutating the database. An inaccessible season
+      // must not produce a partly translated series marked as a success.
+      if (item.item_type === 'Series') {
+        const meta = await client.tvDetail(item.tmdb_id)
+        stillActive()
+        if (meta.tmdbId !== item.tmdb_id) throw new UserError('TMDB 识别号不一致，未修改元数据。')
+        const episodes = this.db.listEpisodes(item.id)
+        const wanted = episodes.filter((ep) => !['manual', 'local-only'].includes(ep.scrape_status))
+        const seasons = new Map<number, Map<number, TmdbEpisodeMeta>>()
+        for (const n of new Set(wanted.map((ep) => ep.season_number).filter((n): n is number => n !== null))) {
+          const tracks = await client.seasonDetail(item.tmdb_id, n, meta.originalLanguage)
+          stillActive()
+          seasons.set(n, new Map(tracks.map((ep) => [ep.episodeNumber, ep])))
+        }
+        for (const ep of wanted) if (ep.season_number !== null && ep.episode_number !== null && !seasons.get(ep.season_number)?.has(ep.episode_number)) {
+          throw new UserError('TMDB 未返回本地分集，未修改元数据；请检查分集编号。')
+        }
+        this.db.transaction(() => {
+          const live = this.db.getItemRow(item.id)
+          if (live?.tmdb_id !== item.tmdb_id || live?.scrape_status !== 'matched') throw new UserError('条目识别状态已改变，未刷新。')
+          this.db.applyLocalizedText(item.id, meta)
+          const localSeasons = new Set(this.db.listSeasons(item.id).map(s => s.indexNumber))
+          for (const season of meta.seasons) if (localSeasons.has(season.seasonNumber)) this.db.upsertSeasonMeta(item.id, season.seasonNumber, season.name, season.overview)
+          for (const ep of wanted) {
+            const hit = ep.season_number !== null && ep.episode_number !== null && seasons.get(ep.season_number)?.get(ep.episode_number)
+            if (hit) this.db.applyLocalizedText(ep.id, hit)
+          }
+        })
+      } else {
+        const meta = await client.movieDetail(item.tmdb_id)
+        stillActive()
+        const live = this.db.getItemRow(item.id)
+        if (meta.tmdbId !== item.tmdb_id || live?.tmdb_id !== item.tmdb_id || live?.scrape_status !== 'matched') throw new UserError('条目识别状态已改变，未刷新。')
+        this.db.applyLocalizedText(item.id, meta)
+      }
+    } finally {
+      this.running = false
+      this.localizedActive = false
+      this.paused = false
+      this.activeTitle = undefined
+      this.emit()
+    }
+  }
+
   async scrapeOne(client: TmdbClient, itemId: string, forceTmdbId?: string, overwriteNfo = false): Promise<boolean> {
+    if (this.localizedActive || this.activeItems.has(itemId)) return false
     const item = this.db.getItemRow(itemId)
     if (!item) {
       this.db.deleteScrapeJob(itemId)
@@ -119,6 +184,11 @@ export class LocalScraper {
       this.db.deleteScrapeJob(itemId)
       return false
     }
+    if (!forceTmdbId && ['manual', 'local-only'].includes(item.scrape_status)) {
+      this.db.deleteScrapeJob(itemId)
+      return false
+    }
+    this.activeItems.add(itemId)
     this.activeTitle = item.title
     this.db.setScrapeJobState(itemId, 'running')
     this.emit()
@@ -155,19 +225,19 @@ export class LocalScraper {
           backdropPath: backdropRel,
           scrapeStatus: 'matched',
         })
-        this.db.replacePeople(item.id, await this.cachePeoplePortraits(client, meta.people))
+        if (meta.people.length) this.db.replacePeople(item.id, await this.cachePeoplePortraits(client, meta.people))
         for (const s of meta.seasons) {
-          this.db.upsertSeasonMeta(item.id, s.seasonNumber, s.name, s.overview)
+          if (this.db.listSeasons(item.id).some(season => season.indexNumber === s.seasonNumber)) this.db.upsertSeasonMeta(item.id, s.seasonNumber, s.name, s.overview)
         }
         const eps = this.db.listEpisodes(item.id)
         const neededSeasons = new Set<number>(
           eps.map((e) => e.season_number).filter((n): n is number => typeof n === 'number'),
         )
         for (const sn of neededSeasons) {
-          const seasonEps = await client.seasonDetail(meta.tmdbId, sn).catch(() => [])
+          const seasonEps = await client.seasonDetail(meta.tmdbId, sn, meta.originalLanguage)
           const byNum = new Map(seasonEps.map((e) => [e.episodeNumber, e]))
           for (const ep of eps) {
-            if (ep.season_number !== sn || ep.episode_number === null) continue
+            if (ep.season_number !== sn || ep.episode_number === null || ['manual', 'local-only'].includes(ep.scrape_status)) continue
             const hit = byNum.get(ep.episode_number)
             if (!hit) continue
             let epPoster: string | undefined
@@ -243,7 +313,7 @@ export class LocalScraper {
           backdropPath: backdropRel,
           scrapeStatus: 'matched',
         })
-        this.db.replacePeople(item.id, await this.cachePeoplePortraits(client, meta.people))
+        if (meta.people.length) this.db.replacePeople(item.id, await this.cachePeoplePortraits(client, meta.people))
         if (canWriteSidecar) {
           const nfo: NfoData = {
             kind: 'movie',
@@ -278,6 +348,8 @@ export class LocalScraper {
       const msg = e instanceof Error ? e.message.replace(/api_key=[^&\s]+/gi, 'api_key=***') : '刮削失败'
       this.db.setScrapeJobState(itemId, 'failed', msg)
       return false
+    } finally {
+      this.activeItems.delete(itemId)
     }
   }
 
