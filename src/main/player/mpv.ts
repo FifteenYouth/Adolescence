@@ -151,7 +151,7 @@ export class Player {
     if (held.speed !== undefined) {
       this.current?.watchArrow('')
       this.current?.setSpeed(held.speed, false)
-      this.notify((this.state = { ...this.state, boostSpeed: undefined }))
+      this.notify((this.state = { ...this.state, speed: held.speed, boostSpeed: undefined }))
     }
   }
   private current?: {
@@ -1128,6 +1128,7 @@ export class Player {
           else if (command.action === 'resetEq') toast('画面调色已还原')
           else if (command.action === 'rotate') toast(`旋转 ${command.angle}°`)
           else if (command.action === 'volume') toast(`音量 ${command.value}%`)
+          else if (command.action === 'mute') toast(this.state.mute ? '已取消静音' : '已静音')
         } else if (input.action === 'skipSegment' || input.action === 'dismissSegment') {
           const span = this.state.segment
           if (!span || awaitingSeek) return

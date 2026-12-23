@@ -99,6 +99,7 @@ export function PlayerHud() {
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [toastText, setToastText] = useState<string | null>(null)
   const [showStats, setShowStats] = useState(false)
+  const [hovered, setHovered] = useState(false)
   const lastPointer = useRef<{ x: number; y: number } | undefined>(undefined)
   const [manualPin, setManualPin] = useState(false)
   const nowPlaying = useRef<HTMLDivElement>(null)
@@ -264,9 +265,19 @@ export function PlayerHud() {
   }, [menu, contextMenu, p.fullscreen])
 
   useEffect(() => {
-    const pinned = menu !== null || contextMenu !== null || showStats || dragging || manualPin
+    if (p.controlsHidden || p.boostSpeed !== undefined) setHovered(false)
+  }, [p.controlsHidden, p.boostSpeed, p.timelineId])
+
+  useEffect(() => {
+    const pinned =
+      (!p.controlsHidden && hovered) ||
+      menu !== null ||
+      contextMenu !== null ||
+      showStats ||
+      dragging ||
+      manualPin
     void desktop.playerWindow({ action: 'pin', pinned })
-  }, [menu, contextMenu, showStats, dragging, manualPin])
+  }, [p.controlsHidden, hovered, menu, contextMenu, showStats, dragging, manualPin])
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
@@ -501,7 +512,11 @@ export function PlayerHud() {
         </div>
       )}
 
-      <div className="hud-top">
+      <div
+        className="hud-top"
+        onMouseEnter={() => { if (!p.controlsHidden) setHovered(true) }}
+        onMouseLeave={() => setHovered(false)}
+      >
         <div className="lights flex">
           <button
             aria-label="关闭播放器"
@@ -574,7 +589,11 @@ export function PlayerHud() {
       </div>
 
       {showStats && (
-        <aside className="hud-stats">
+        <aside
+          className="hud-stats"
+          onMouseEnter={() => { if (!p.controlsHidden) setHovered(true) }}
+          onMouseLeave={() => setHovered(false)}
+        >
           <div>
             <span>解码方式</span>
             <b title={p.decoder}>{decoderDetail}</b>
@@ -656,7 +675,11 @@ export function PlayerHud() {
         </div>
       )}
 
-      <div className="hud-dock">
+      <div
+        className="hud-dock"
+        onMouseEnter={() => { if (!p.controlsHidden) setHovered(true) }}
+        onMouseLeave={() => setHovered(false)}
+      >
         {menu && (
           <div
             key={menu}

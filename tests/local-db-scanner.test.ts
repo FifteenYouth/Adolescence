@@ -149,6 +149,18 @@ describe('local db and scanner', () => {
     writeFileSync(join(clipDir, 'clip2.mp4'), 'x')
     writeFileSync(join(emptyDir, 'readme.txt'), 'not a video')
 
+    setVolumeDetectorForTest(async () => [
+      {
+        drive: mediaRoot.slice(0, 3),
+        label: 'TestDisk',
+        fs: 'NTFS',
+        driveType: 3,
+        busType: 'NVMe',
+        serial: 'AAAA',
+        guid: '',
+      },
+    ])
+
     const provider = new LocalLibraryProvider(dataRoot, () => true)
     try {
       const { folder } = await provider.addFolder({ path: mediaRoot, contentKind: 'Mixed' })
