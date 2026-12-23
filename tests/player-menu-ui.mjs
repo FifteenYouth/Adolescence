@@ -270,6 +270,10 @@ try {
   assert.deepEqual(await computed(panel('画面调色')), await computed(panel('播放器菜单')), 'deep levels follow independent panel opacity')
   assert.equal(await level(1, 'eq').locator('svg').last().evaluate((el) => getComputedStyle(el).filter), 'none')
   await page.setViewportSize({ width: 640, height: 380 })
+  await page.waitForFunction(() => {
+    const boxes = [...document.querySelectorAll('.hud-context')].map((el) => el.getBoundingClientRect())
+    return boxes.length > 0 && boxes.every((b) => b.left >= 0 && b.top >= 0 && b.right <= 640 && b.bottom <= 380)
+  }, undefined, { timeout: 2000 })
   for (const box of await page
     .locator('.hud-context')
     .evaluateAll((nodes) => nodes.map((el) => el.getBoundingClientRect().toJSON()))) {
@@ -278,6 +282,13 @@ try {
       'narrow/short window remains in viewport',
     )
   }
+  // Escape dismisses one cascade level at a time (depth 2 -> 1 -> 0).
+  await page.keyboard.press('Escape')
+  await panel('画面调色').waitFor({ state: 'detached' })
+  assert(await panel('视频').isVisible())
+  await page.keyboard.press('Escape')
+  await panel('视频').waitFor({ state: 'detached' })
+  assert(await panel('播放器菜单').isVisible())
   await page.keyboard.press('Escape')
   await closed()
   const pins = await page.evaluate(() => fixture.windows.filter((c) => c.action === 'pin'))

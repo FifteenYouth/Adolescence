@@ -620,7 +620,13 @@ export function PlayerContextMenu(props: Props) {
       const entry = items[i]
       cancelHover()
       if (e.key === 'Escape') {
-        onClose()
+        if (path.length > 0) {
+          const parentDepth = path.length - 1
+          focusTarget.current = { depth: parentDepth, id: path[parentDepth] }
+          setPath((old) => old.slice(0, parentDepth))
+        } else {
+          onClose()
+        }
         return
       }
       if (e.key === 'ArrowLeft' && depth > 0) {

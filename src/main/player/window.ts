@@ -209,7 +209,10 @@ export class PlayerWindow {
   returnFromAppDialog() {
     if (!this.yieldedForDialog) return
     this.yieldedForDialog = false
-    if (this.isOpen) this.focus()
+    if (this.isOpen) {
+      this.focus()
+      if (this.miniRestore) this.host?.setAlwaysOnTop(true)
+    }
   }
 
   get isFullScreen() {
@@ -512,14 +515,15 @@ export class PlayerWindow {
       if (this.miniRestore.maximized) host.unmaximize()
       const work = screen.getDisplayMatching(host.getBounds()).workArea
       host.setBounds({ x: work.x + work.width - 660, y: work.y + work.height - 400, width: 640, height: 380 })
+      this.syncBounds()
       host.setAlwaysOnTop(true)
     } else if (this.miniRestore) {
       host.setAlwaysOnTop(false)
       host.setBounds(this.miniRestore.bounds)
       if (this.miniRestore.maximized) host.maximize()
       this.miniRestore = undefined
+      this.syncBounds()
     }
-    this.syncBounds()
     this.sendPlayback()
     this.showHudSurface()
   }
