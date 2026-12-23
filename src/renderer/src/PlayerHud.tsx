@@ -39,6 +39,7 @@ import {
   type RotateAngle,
   type Track,
   type VideoEq,
+  type VideoSettingsSection,
 } from '../../shared/types'
 import { defaults, speedOptions, type Preferences } from '../../shared/preferences'
 
@@ -48,7 +49,8 @@ import { clock } from '../../shared/playbackTime'
 import { matchPlayerShortcut, playerShortcuts, stepPlaybackSpeed } from '../../shared/playerShortcuts'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerContextMenu } from './PlayerContextMenu'
-import { resolveTheme } from './theme'
+import { Settings } from './Settings'
+import { applyAppearance, resolveTheme } from './theme'
 import './player-glass.css'
 
 const desktop = window.desktop
@@ -98,6 +100,14 @@ export function PlayerHud() {
   )
   const [toolsTab, setToolsTab] = useState<'video' | 'tracks' | 'tools'>('video')
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; serial: number } | null>(null)
+  const [settingsModal, setSettingsModal] = useState<{ section?: VideoSettingsSection; id: number } | null>(null)
+  const settingsSerial = useRef(0)
+  const openSettings = useCallback((section?: VideoSettingsSection) => {
+    setMenu(null)
+    setContextMenu(null)
+    setHovered(false)
+    setSettingsModal({ section, id: ++settingsSerial.current })
+  }, [])
   const menuSerial = useRef(0)
   const lastContextRequest = useRef<{x:number;y:number;at:number}|undefined>(undefined)
   const openContextMenu = useCallback(({x,y}:{x:number;y:number}) => {
@@ -162,6 +172,18 @@ export function PlayerHud() {
       window.removeEventListener('focus', loadPrefs)
     }
   }, [loadPrefs])
+
+  useEffect(() => {
+    applyAppearance(prefs)
+  }, [
+    prefs.theme,
+    prefs.glassClarity,
+    prefs.reduceTransparency,
+    prefs.accentColor,
+    prefs.ambientStrength,
+    prefs.cardRadius,
+    prefs.reduceMotion,
+  ])
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -245,7 +267,12 @@ export function PlayerHud() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (contextMenu || e.defaultPrevented || e.isComposing || document.querySelector(':popover-open')) return
+      if (contextMenu || settingsModal || e.defaultPrevented || e.isComposing || document.querySelector(':popover-open')) return
+      if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key === ',') {
+        e.preventDefault()
+        if (!e.repeat) openSettings()
+        return
+      }
       const target = e.target
       if (target instanceof HTMLElement && (
         target.isContentEditable || target.closest('textarea,select,[role="textbox"]') ||
@@ -302,7 +329,7 @@ export function PlayerHud() {
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, contextMenu, p.fullscreen])
+  }, [menu, contextMenu, settingsModal, p.fullscreen, openSettings])
 
   useEffect(() => {
     if (p.controlsHidden || p.boostSpeed !== undefined || p.status === 'playing') setHovered(false)
@@ -313,11 +340,12 @@ export function PlayerHud() {
       (!p.controlsHidden && hovered) ||
       menu !== null ||
       contextMenu !== null ||
+      settingsModal !== null ||
       showStats ||
       dragging ||
       manualPin
     void desktop.playerWindow({ action: 'pin', pinned })
-  }, [p.controlsHidden, hovered, menu, contextMenu, showStats, dragging, manualPin])
+  }, [p.controlsHidden, hovered, menu, contextMenu, settingsModal, showStats, dragging, manualPin])
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
@@ -476,6 +504,7 @@ export function PlayerHud() {
         : '未设置（点击设定 A）'
 
   return (
+    <>
     <div
       className={
         'hud-root' +
@@ -1345,8 +1374,18 @@ export function PlayerHud() {
           onAddBookmark={() => handleAddBookmark('')}
           onLoadSub={handleLoadSub}
           onToggleStats={() => setShowStats((v) => !v)}
+          onOpenSettings={openSettings}
         />
       )}
     </div>
+    {settingsModal && (
+      <Settings
+        mode="player"
+        initialTab={settingsModal.section ? 'video' : 'appearance'}
+        jump={settingsModal.section ? { section: settingsModal.section, id: settingsModal.id } : undefined}
+        close={() => setSettingsModal(null)}
+      />
+    )}
+    </>
   )
 }

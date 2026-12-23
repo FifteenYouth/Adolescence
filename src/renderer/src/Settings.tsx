@@ -103,7 +103,7 @@ export type SettingsTab =
   | 'profiles'
   | 'about'
 
-function buildSections(mode: 'emby' | 'local' | 'connect') {
+function buildSections(mode: 'emby' | 'local' | 'connect' | 'player') {
   const showFolders = mode === 'local' || mode === 'connect'
   const list: readonly [SettingsTab, string, typeof Palette][] = [
     ['appearance', '外观', Palette],
@@ -273,7 +273,7 @@ export function Settings({
 }: {
   close: () => void
   server?: string
-  mode?: 'emby' | 'local' | 'connect'
+  mode?: 'emby' | 'local' | 'connect' | 'player'
   initialTab?: SettingsTab
   jump?: SettingsJump
   onAppearanceChanged?: (current: Preferences) => void
@@ -1664,7 +1664,7 @@ export function Settings({
                     清理缓存
                   </button>
                 </Row>
-                {mode !== 'local' && (
+                {mode !== 'local' && mode !== 'player' && (
                   <Row title="Emby 连接" detail={server || '尚未连接服务器'}>
                     <button
                       type="button"

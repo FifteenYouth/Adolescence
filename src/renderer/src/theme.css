@@ -1521,3 +1521,13 @@
 :root[data-theme='dark'] .update-notes pre {
   color: #c2ccdd;
 }
+
+/* Never paint an opaque canvas on the transparent player HUD host. */
+:root.player-hud-mode,
+:root.player-hud-mode body,
+:root[data-theme='dark'].player-hud-mode,
+:root[data-theme='dark'].player-hud-mode body,
+:root[data-glass='solid'].player-hud-mode,
+:root[data-glass='solid'].player-hud-mode body {
+  background: transparent !important;
+}

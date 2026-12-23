@@ -282,6 +282,7 @@ async function start() {
     fetchFn: (url, init) => net.fetch(url, init),
     onChange: (state) => {
       if (!win.isDestroyed()) win.webContents.send('updater', state)
+      playerWin?.sendUpdater(state)
     },
     canInstallNow: () => player.state.status !== 'playing',
     onBeforeInstall: async () => {
@@ -346,6 +347,10 @@ async function start() {
       }] })
     if (!closing && !canceled && filePaths.length) await openLocalPaths(filePaths)
   }
+
+  let activeDialogParent: BrowserWindow = win
+  const dialogParent = () =>
+    activeDialogParent && !activeDialogParent.isDestroyed() ? activeDialogParent : win
 
   const handlers: Operations = {
     preferences: async () => preferences.value,
@@ -519,7 +524,7 @@ async function start() {
       })
     },
     exportPreferences: async () => {
-      const chosen = await dialog.showSaveDialog(win, {
+      const chosen = await dialog.showSaveDialog(dialogParent(), {
         defaultPath: 'adolescence-preferences.json',
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
@@ -529,7 +534,7 @@ async function start() {
       return chosen.filePath
     },
     importPreferences: async () => {
-      const chosen = await dialog.showOpenDialog(win, {
+      const chosen = await dialog.showOpenDialog(dialogParent(), {
         properties: ['openFile'],
         filters: [{ name: 'JSON', extensions: ['json'] }],
       })
@@ -665,7 +670,7 @@ async function start() {
       bookmarks.remove(z.uuid().parse(value))
     },
     selectShader: async () => {
-      const chosen = await dialog.showOpenDialog(win, {
+      const chosen = await dialog.showOpenDialog(dialogParent(), {
         properties: ['openFile'],
         filters: [{ name: 'GLSL 着色器', extensions: ['glsl', 'hook'] }],
       })
@@ -868,9 +873,21 @@ async function start() {
 
   const hudAllowed = new Set<keyof Operations>([
     'preferences',
+    'savePreferences',
+    'clearCache',
+    'exportPreferences',
+    'importPreferences',
+    'registerFileAssoc',
+    'updateState',
+    'checkForUpdates',
+    'downloadUpdate',
+    'cancelUpdateDownload',
+    'installUpdate',
+    'openReleasePage',
     'bookmarks',
     'addBookmark',
     'deleteBookmark',
+    'selectShader',
     'selectSubtitleFile',
     'control',
     'playerWindow',
@@ -885,6 +902,7 @@ async function start() {
       const fromMain = key !== 'preview' && key !== 'playerMenuAction' && event.senderFrame === win.webContents.mainFrame
       const fromHud = hudAllowed.has(key) && event.senderFrame === playerWin?.hudFrame
       if (!fromMain && !fromHud) return { ok: false, error: '无效窗口。' }
+      activeDialogParent = fromHud ? (playerWin?.dialogParent ?? win) : win
       try {
         return { ok: true, value: await handlers[key](input as never) }
       } catch (e) {

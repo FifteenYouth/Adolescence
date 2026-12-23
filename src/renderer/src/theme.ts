@@ -61,14 +61,12 @@ export function resolveTheme(mode: ThemeMode): 'light' | 'dark' {
 
 export function applyDocumentTheme(mode: ThemeMode): void {
   const root = document.documentElement
-  if (root.classList.contains('player-hud-mode')) return
   root.dataset.theme = resolveTheme(mode)
   root.dataset.themeMode = mode
 }
 
 export function applyAppearance(prefs: AppearancePrefs): void {
   const root = document.documentElement
-  if (root.classList.contains('player-hud-mode')) return
   applyDocumentTheme(prefs.theme)
   root.dataset.glass = prefs.reduceTransparency ? 'solid' : 'liquid'
   root.dataset.accent = prefs.accentColor

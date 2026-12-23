@@ -1376,17 +1376,31 @@ Write-Output ($sums -join ',')
   await hudPage.getByRole('menu', { name: '视频', exact: true }).waitFor()
   await hudPage.screenshot({ path: '.cache/player-context.png', scale: 'css' })
   await hudPage.locator('.hud-context [data-entry="hdr-tone-mapping"]').click()
-  await page.locator('.pref-dialog[open] [data-settings-section="hdr"] :focus').waitFor()
-  await page.getByRole('button', { name: '关闭设置' }).click()
-  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  await hudPage.locator('.pref-dialog[open] [data-settings-section="hdr"] :focus').waitFor()
+  assert.equal(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find((w) => w.getURL().startsWith('data:text/html'))?.isVisible(),
+    ),
+    true,
+    'player host must stay visible when opening settings from context menu',
+  )
+  await hudPage.getByRole('button', { name: '关闭设置' }).click()
+  await hudPage.locator('.pref-dialog').waitFor({ state: 'detached' })
   await hudPage.mouse.click(400, 260, { button: 'right' })
   await hudPage.getByRole('menuitem', { name: '视频', exact: true }).hover()
   await hudPage.getByRole('menu', { name: '视频', exact: true }).waitFor()
   await hudPage.keyboard.press('Escape')  // close child, not the fullscreen player
   await hudPage.getByRole('menuitem', { name: '选项 / 设置…', exact: true }).click()
-  await page.locator('.pref-dialog[open]').waitFor()
-  await page.getByRole('button', { name: '关闭设置' }).click()
-  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  await hudPage.locator('.pref-dialog[open]').waitFor()
+  assert.equal(
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows().find((w) => w.getURL().startsWith('data:text/html'))?.isVisible(),
+    ),
+    true,
+    'player host must stay visible when opening settings modal',
+  )
+  await hudPage.getByRole('button', { name: '关闭设置' }).click()
+  await hudPage.locator('.pref-dialog').waitFor({ state: 'detached' })
   await hudPage.locator('.hud-context').waitFor({ state: 'detached' })
   await hudButton('画面与工具').click()
   await hudPage.locator('.hud-tools-menu').waitFor()

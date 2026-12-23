@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { defaults, type Preferences } from '../../shared/preferences'
 import { matchPlayerShortcut, playerShortcuts, type PlayerShortcut } from '../../shared/playerShortcuts'
-import type { Playback, PlayerWindowCommand } from '../../shared/types'
+import type { Playback, PlayerWindowCommand, UpdateState } from '../../shared/types'
 
 type WindowState = { bounds?: Electron.Rectangle; maximized?: boolean }
 
@@ -54,6 +54,12 @@ export class PlayerWindow {
     if (!this.isOpen) return
     if (this.shouldStayVisible()) this.wakeHud()
     else if (!this.controlsHidden) this.scheduleHide()
+  }
+
+  sendUpdater(state: UpdateState) {
+    if (this.hudReady && this.hud && !this.hud.isDestroyed()) {
+      this.hud.webContents.send('updater', state)
+    }
   }
 
   private loadState(): WindowState | undefined {

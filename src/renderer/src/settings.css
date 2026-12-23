@@ -708,6 +708,18 @@
   .pref-nav { overflow-y: auto; padding-block: 10px; }
   .pref-nav > div { padding-bottom: 10px; }
 }
+@media (max-width: 720px) {
+  .pref-dialog[open] {
+    grid-template-columns: 164px minmax(0, 1fr);
+  }
+  .pref-panel header,
+  .pref-panel footer {
+    padding: 14px 18px;
+  }
+  .pref-content {
+    padding: 2px 18px 14px;
+  }
+}
 .local-folder-toolbar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .local-folder-toolbar .pill { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; font-size: 13px; border-radius: 999px; }
 .local-folder-empty p { margin: 0; padding: 18px 16px; opacity: .72; font-size: 13px; }

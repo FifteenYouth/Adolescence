@@ -49,6 +49,7 @@ type Props = {
   onAddBookmark: () => void
   onLoadSub: () => void
   onToggleStats: () => void
+  onOpenSettings: (section?: VideoSettingsSection) => void
   onError: (message: string) => void
 }
 function item(
@@ -76,7 +77,7 @@ function trackText(t: Track, i: number) {
     .join(' · ')
 }
 function makeMenu(props: Props): Entry[] {
-  const { p, prefs, entries, bookmarks, onAddBookmark, onLoadSub, onToggleStats } = props
+  const { p, prefs, entries, bookmarks, onAddBookmark, onLoadSub, onToggleStats, onOpenSettings } = props
   const desktop = window.desktop
   const control = (id: string, label: string, value: Controls, options: Partial<Entry> = {}) =>
     item(id, label, () => desktop.control(value), options)
@@ -101,7 +102,7 @@ function makeMenu(props: Props): Entry[] {
     label: string,
     section: VideoSettingsSection,
     configured: string,
-  ) => item(id, label, () => desktop.playerMenuAction({ action: 'settings', section }), {
+  ) => item(id, label, () => onOpenSettings(section), {
     detail: configured + ' · 重新打开影片后生效',
     descriptionRow: true,
   })
@@ -479,7 +480,7 @@ function makeMenu(props: Props): Entry[] {
       ],
       <Monitor />,
     ),
-    { ...host('settings', '选项 / 设置…', 'settings'), icon: <Settings /> },
+    { ...item('settings', '选项 / 设置…', () => onOpenSettings()), icon: <Settings /> },
     windowAction('close', '关闭播放器', 'close', { icon: <X /> }),
   ]
 }

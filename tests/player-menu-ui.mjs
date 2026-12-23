@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { chromium } from 'playwright-core'
+import { defaults } from '../src/shared/preferences.ts'
 
 const browser = await chromium.launch({
   ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
@@ -36,6 +37,7 @@ try {
   })
   const fixture = {
     prefs: {
+      ...defaults,
       theme: 'light',
       glslShaders: ['C:/fixture.hook', 'C:/fixture2.glsl'],
       hdrPassthrough: false,
@@ -109,6 +111,13 @@ try {
         return () => nativeContext.delete(fn)
       },
       preferences: async () => ({ ...prefs }),
+      savePreferences: async (patch) => {
+        Object.assign(prefs, patch)
+        prefSubs.forEach((fn) => fn({ ...prefs }))
+        return { ...prefs }
+      },
+      updateState: async () => ({ phase: 'idle', currentVersion: '0.2.0', canAutoInstall: true, installMode: 'nsis' }),
+      subscribeUpdate: () => () => {},
       onPreferencesChanged: (fn) => {
         prefSubs.add(fn)
         return () => prefSubs.delete(fn)
@@ -253,11 +262,26 @@ try {
     assert(await option.locator('.cascade-label').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
       'full setting label remains readable next to the saved preference')
     const beforeSettings = (await controls()).length
+    const beforeHosts = await page.evaluate(() => fixture.hosts.length)
     await option.click()
     await closed()
-    assert.deepEqual(await page.evaluate(() => fixture.hosts.at(-1)), { action: 'settings', section })
+    assert.equal(await page.evaluate(() => fixture.hosts.length), beforeHosts, 'in-player settings must not delegate out to main window')
+    await page.locator(`.pref-dialog[open] [data-settings-section="${section}"] :focus`).waitFor()
+    await page.getByRole('button', { name: '关闭设置' }).click()
+    await page.locator('.pref-dialog').waitFor({ state: 'detached' })
     assert.equal((await controls()).length, beforeSettings, 'settings link must not fabricate an active mpv change')
   }
+  await open()
+  await level(0, 'settings').click()
+  await closed()
+  await page.locator('.pref-dialog[open]').waitFor()
+  await page.locator('.pref-dialog').getByRole('group', { name: '外观主题' }).getByRole('button', { name: '深色', exact: true }).click()
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), 'rgba(0, 0, 0, 0)', 'player HUD root must stay transparent in dark mode')
+  assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgba(0, 0, 0, 0)', 'player HUD body must stay transparent in dark mode')
+  await page.getByRole('button', { name: '关闭设置' }).click()
+  await page.locator('.pref-dialog').waitFor({ state: 'detached' })
+  await page.evaluate(() => fixture.change({ theme: 'light' }))
   await open()
   await page.evaluate(() => fixture.change({ theme: 'light', hudTheme: 'dark', hudPanelOpacity: 48 }))
   await page.waitForFunction(() => document.querySelector('.hud-root').dataset.hudTheme === 'dark')
