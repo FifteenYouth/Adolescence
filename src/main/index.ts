@@ -33,7 +33,8 @@ import { PlayerWindow } from './player/window'
 import { PreferenceStore } from './preferences'
 import { sanitizePreferencesForExport } from './player/expert-args'
 import { spawn } from 'node:child_process'
-import { appId } from '../../package.json'
+import { appId, version as pkgVersion } from '../../package.json'
+import { AppUpdater, detectInstallMode } from './updater'
 
 const root = app.getAppPath()
 const runId = process.env.ADOLESCENCE_TEST
@@ -267,6 +268,31 @@ async function start() {
   win.on('focus', () => {
     if (localActive) refreshVolumesSoon(false)
   })
+
+  const currentVersion = development ? pkgVersion : app.getVersion()
+  const updater = new AppUpdater({
+    currentVersion,
+    updatesDir: join(data, 'updates'),
+    installMode: detectInstallMode({ development, execPath: process.execPath }),
+    fetchFn: (url, init) => net.fetch(url, init),
+    onChange: (state) => {
+      if (!win.isDestroyed()) win.webContents.send('updater', state)
+    },
+    canInstallNow: () => player.state.status !== 'playing',
+    onBeforeInstall: async () => {
+      closing = true
+      if (!win.isDestroyed()) win.hide()
+      playerWin?.close()
+      await player.shutdown()
+      try { localProvider.close() } catch {}
+    },
+    onQuit: () => {
+      app.exit(0)
+    },
+    openExternalFn: (url) => shell.openExternal(url),
+    showItemInFolderFn: (filePath) => shell.showItemInFolder(filePath),
+  })
+  updater.cleanupOldUpdates()
 
   const provider = (): MediaProvider =>
     localActive ? localProvider : new EmbyProvider(accounts.active, accounts.deviceId)
@@ -794,6 +820,15 @@ async function start() {
       if (localActive) return localProvider.refreshItem(d)
       return adminApi().refreshItem(d)
     },
+    updateState: async () => updater.getState(),
+    checkForUpdates: () => updater.check(),
+    downloadUpdate: (input) => {
+      const d = z.object({ autoInstall: z.boolean().optional() }).optional().parse(input)
+      return updater.download(Boolean(d?.autoInstall))
+    },
+    cancelUpdateDownload: async () => updater.cancel(),
+    installUpdate: () => updater.install(),
+    openReleasePage: () => updater.openReleasePage(),
   }
 
   const hudAllowed = new Set<keyof Operations>([
@@ -827,7 +862,10 @@ async function start() {
       }
     })
   }
-  win.webContents.on('did-finish-load', () => win.webContents.send('playback', player.state))
+  win.webContents.on('did-finish-load', () => {
+    win.webContents.send('playback', player.state)
+    win.webContents.send('updater', updater.getState())
+  })
   win.once('ready-to-show', () => win.show())
   const devURL = process.env.ELECTRON_RENDERER_URL
   if (development && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))

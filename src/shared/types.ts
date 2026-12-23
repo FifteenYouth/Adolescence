@@ -441,6 +441,43 @@ export type RefreshItemInput = {
   mode: 'missing' | 'replace'
   replaceImages: boolean
 }
+export type UpdatePhase =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error'
+export type UpdateInstallMode = 'nsis' | 'portable' | 'dev'
+export type ReleaseAssetInfo = {
+  name: string
+  downloadUrl: string
+  size: number
+  sha256?: string
+  sha512?: string
+}
+export type UpdateState = {
+  phase: UpdatePhase
+  currentVersion: string
+  latestVersion?: string
+  releaseName?: string
+  releaseNotes?: string
+  publishedAt?: string
+  releaseUrl?: string
+  asset?: ReleaseAssetInfo
+  downloadedBytes?: number
+  totalBytes?: number
+  percent?: number
+  bytesPerSecond?: number
+  installerPath?: string
+  canAutoInstall: boolean
+  installMode: UpdateInstallMode
+  checkedAt?: string
+  error?: string
+}
 export interface Desktop {
   preferences(): Promise<Preferences>
   savePreferences(input: Preferences): Promise<Preferences>
@@ -529,9 +566,16 @@ export interface Desktop {
   adminRemoveLibraryPath(input: LibraryPathMutation): Promise<void>
   adminUpdateLibraryOptions(input: UpdateLibraryOptionsInput): Promise<void>
   refreshItem(input: RefreshItemInput): Promise<void>
+  updateState(): Promise<UpdateState>
+  checkForUpdates(): Promise<UpdateState>
+  downloadUpdate(input?: { autoInstall?: boolean }): Promise<UpdateState>
+  cancelUpdateDownload(): Promise<UpdateState>
+  installUpdate(): Promise<void>
+  openReleasePage(): Promise<void>
   subscribe(fn: (p: Playback) => void): () => void
+  subscribeUpdate(fn: (state: UpdateState) => void): () => void
 }
-export type Operations = Omit<Desktop, 'subscribe' | 'pathForFile'>
+export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'pathForFile'>
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 declare global {
   interface Window {

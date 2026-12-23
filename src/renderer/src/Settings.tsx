@@ -15,6 +15,7 @@ import {
   MonitorPlay,
   Palette,
   Plus,
+  RefreshCw,
   RotateCcw,
   Trash2,
   Volume2,
@@ -25,6 +26,7 @@ import { ChoiceMenu } from './ChoiceMenu'
 import { LocalFoldersSettings } from './LocalFoldersSettings'
 import { LocalScrapeSettings } from './LocalScrapeSettings'
 import { AutoProfilesSettings } from './AutoProfilesSettings'
+import { UpdateSettings } from './UpdateSettings'
 import {
   accentColors,
   audioLangOptions,
@@ -95,6 +97,7 @@ export type SettingsTab =
   | 'segments'
   | 'network'
   | 'profiles'
+  | 'about'
 
 function buildSections(mode: 'emby' | 'local' | 'connect') {
   const showFolders = mode === 'local' || mode === 'connect'
@@ -109,6 +112,7 @@ function buildSections(mode: 'emby' | 'local' | 'connect') {
     ['segments', '片头与片尾', FastForward],
     ['network', '网络与缓存', HardDrive],
     ['profiles', '配置档与高级', SlidersHorizontal],
+    ['about', '关于与更新', RefreshCw],
   ]
   return list
 }
@@ -1568,6 +1572,8 @@ export function Settings({
               warn={warn}
             />
           )}
+
+          {tab === 'about' && <UpdateSettings notify={notify} warn={warn} />}
         </fieldset>
         <footer>
           <span role="status" className={error ? 'pref-error' : ''}>

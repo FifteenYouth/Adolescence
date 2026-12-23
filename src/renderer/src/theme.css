@@ -1497,3 +1497,27 @@
   animation: none !important;
   scroll-behavior: auto !important;
 }
+
+/* ===== About & In-App Updater (Dark) ===== */
+:root[data-theme='dark'] .update-hero {
+  background: #171b24;
+  box-shadow:
+    0 1px 4px rgb(0 0 0 / 26%),
+    inset 0 0 0 1px rgb(255 255 255 / 9%);
+}
+:root[data-theme='dark'] .update-hero-meta small,
+:root[data-theme='dark'] .update-progress-meta {
+  color: #8d97a8;
+}
+:root[data-theme='dark'] .update-ok-icon {
+  color: #4ade80;
+}
+:root[data-theme='dark'] .update-progress-wrap {
+  border-top-color: rgb(255 255 255 / 9%);
+}
+:root[data-theme='dark'] .update-progress-bar {
+  background: rgb(255 255 255 / 12%);
+}
+:root[data-theme='dark'] .update-notes pre {
+  color: #c2ccdd;
+}

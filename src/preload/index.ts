@@ -85,11 +85,24 @@ const desktop: Desktop = {
   adminRemoveLibraryPath: call('adminRemoveLibraryPath'),
   adminUpdateLibraryOptions: call('adminUpdateLibraryOptions'),
   refreshItem: call('refreshItem'),
+  updateState: call('updateState'),
+  checkForUpdates: call('checkForUpdates'),
+  downloadUpdate: call('downloadUpdate'),
+  cancelUpdateDownload: call('cancelUpdateDownload'),
+  installUpdate: call('installUpdate'),
+  openReleasePage: call('openReleasePage'),
   subscribe(fn) {
     const listener = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
     ipcRenderer.on('playback', listener)
     return () => {
       ipcRenderer.removeListener('playback', listener)
+    }
+  },
+  subscribeUpdate(fn) {
+    const listener = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
+    ipcRenderer.on('updater', listener)
+    return () => {
+      ipcRenderer.removeListener('updater', listener)
     }
   },
 }
