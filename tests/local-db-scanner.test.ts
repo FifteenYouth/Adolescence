@@ -231,6 +231,18 @@ describe('local db and scanner', () => {
     writeFileSync(nfoPath, '<movie/>')
     writeFileSync(subPath, '1\n00:00:00,000 --> 00:00:01,000\nhi')
 
+    setVolumeDetectorForTest(async () => [
+      {
+        drive: mediaRoot.slice(0, 3),
+        label: 'TestDisk',
+        fs: 'NTFS',
+        driveType: 3,
+        busType: 'NVMe',
+        serial: 'AAAA',
+        guid: '',
+      },
+    ])
+
     const trashed: string[] = []
     const provider = new LocalLibraryProvider(dataRoot, () => true, {
       trashItem: async (p) => {

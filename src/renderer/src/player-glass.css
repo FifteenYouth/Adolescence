@@ -1,97 +1,207 @@
-/* Native mpv is composited beneath this transparent Electron window. Tint only
-   the controls, never the entire video. Keep foreground visible on either a
-   light or dark frame without increasing panel opacity. */
+/* Native mpv is composited beneath this transparent Electron window. Keep glass
+   panels clean and readable without harsh 4-way text outlines or SVG white halos. */
 .hud-root[data-hud-theme] {
-  --hud-glass-rgb: 8 10 15;
-  --hud-ink-rgb: 255 255 255;
-  --hud-outline: rgb(0 0 0 / 85%);
-  --hud-glass: rgb(var(--hud-glass-rgb) / var(--hud-alpha, 0.12));
-  --hud-ink: rgb(var(--hud-ink-rgb));
-  --hud-line: rgb(var(--hud-ink-rgb) / 24%);
-  --hud-interaction: rgb(var(--hud-ink-rgb) / 18%);
-  --hud-subtle: rgb(var(--hud-ink-rgb) / 9%);
-  --hud-text-outline:
-    1px 0 var(--hud-outline), -1px 0 var(--hud-outline),
-    0 1px var(--hud-outline), 0 -1px var(--hud-outline);
+  --hud-glass-rgb: 16 19 26;
+  --hud-panel-rgb: 18 22 30;
+  --hud-ink: #f4f7fc;
+  --hud-muted: rgb(244 247 252 / 72%);
+  --hud-line: rgb(255 255 255 / 16%);
+  --hud-edge-hi: rgb(255 255 255 / 22%);
+  --hud-interaction: rgb(255 255 255 / 18%);
+  --hud-subtle: rgb(255 255 255 / 10%);
+  --hud-buffered: rgb(255 255 255 / 34%);
+  --hud-bookmark: #ffb347;
+  --hud-glass: rgb(var(--hud-glass-rgb) / var(--hud-alpha, 0.62));
+  --hud-panel: rgb(var(--hud-panel-rgb) / var(--hud-panel-alpha, 0.86));
   color: var(--hud-ink);
   color-scheme: dark;
-  text-shadow: var(--hud-text-outline);
+  text-shadow: none;
 }
+
 .hud-root[data-hud-theme='light'] {
-  --hud-glass-rgb: 248 251 255;
-  --hud-ink-rgb: 16 19 25;
-  --hud-outline: rgb(255 255 255 / 92%);
+  --hud-glass-rgb: 248 250 254;
+  --hud-panel-rgb: 250 251 255;
+  --hud-ink: #161b24;
+  --hud-muted: rgb(22 27 36 / 68%);
+  --hud-line: rgb(20 26 38 / 14%);
+  --hud-edge-hi: rgb(255 255 255 / 72%);
+  --hud-interaction: rgb(20 26 38 / 11%);
+  --hud-subtle: rgb(20 26 38 / 6%);
+  --hud-buffered: rgb(22 27 36 / 26%);
+  --hud-bookmark: #d97706;
   color-scheme: light;
+  text-shadow: none;
 }
-.hud-root[data-hud-theme] > .hud-scrim {
+
+/* Optional soft top/bottom edge scrim; off by default. */
+.hud-root[data-hud-theme][data-hud-scrim='false'] > .hud-scrim {
   background: none;
 }
-.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-stats, .hud-menu, .hud-context,
-  .hud-toast, .hud-skip, .network-notice, .hud-boost, .hud-wait, .seek-preview,
-  .hud-menu .secondary-track-menu[popover]) {
-  /* Never add extra opacity to menus or notifications; same tint as dock. */
+.hud-root[data-hud-theme][data-hud-scrim='true'] > .hud-scrim {
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 48%) 0%,
+    transparent 24%,
+    transparent 66%,
+    rgb(0 0 0 / 54%) 100%
+  );
+}
+
+/* Compact bars and status chips use the transport bar opacity. */
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-toast, .hud-skip, .network-notice, .hud-boost, .hud-wait) {
   background: var(--hud-glass);
   color: var(--hud-ink);
-  backdrop-filter: blur(3px) saturate(110%);
-  box-shadow: inset 0 0 0 1px var(--hud-line), 0 2px 8px rgb(0 0 0 / 10%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 0.75px 0 var(--hud-edge-hi),
+    inset 0 0 0 1px var(--hud-line),
+    0 8px 26px rgb(0 0 0 / 26%);
   border-color: var(--hud-line);
-  text-shadow: var(--hud-text-outline);
+  text-shadow: none;
   scrollbar-color: var(--hud-line) transparent;
 }
-/* Preserve the deliberate solid startup mask and readable progress on black. */
+
+/* Dense menus, context menu, playback details/stats & previews use panel opacity. */
+.hud-root[data-hud-theme] :is(.hud-menu, .hud-stats, .hud-context, .seek-preview, .hud-menu .secondary-track-menu[popover]) {
+  background: var(--hud-panel);
+  color: var(--hud-ink);
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  box-shadow:
+    inset 0 0.75px 0 var(--hud-edge-hi),
+    inset 0 0 0 1px var(--hud-line),
+    0 14px 38px rgb(0 0 0 / 34%);
+  border-color: var(--hud-line);
+  text-shadow: none;
+  scrollbar-color: var(--hud-line) transparent;
+}
+
+/* Keep the deliberate solid startup mask readable over black. */
 .hud-root[data-hud-theme].hud-black .hud-wait {
-  --hud-ink-rgb: 255 255 255;
-  --hud-outline: rgb(0 0 0 / 85%);
+  color: #fff;
   background: none;
   backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: none;
 }
-.hud-root[data-hud-theme] :is(.hud-title, .hud-title small, .hud-stats span,
-  .hud-menu h3, .hud-menu-empty, .hud-seek-row, .seek-caption span,
-  .queue-head h3, .queue-head small, .queue-num, .hud-tools-label,
-  .hud-eq-row, .hud-eq-row b, .hud-delay-row b, .hud-context-group header,
-  .hud-context-label, .hud-context button small) {
-  color: var(--hud-ink);
-  text-shadow: var(--hud-text-outline);
+.hud-root[data-hud-theme].hud-black .hud-wait [role='progressbar'] {
+  background: rgb(255 255 255 / 26%);
 }
-.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context) button,
-.hud-root[data-hud-theme] .hud-bookmark-form input,
+.hud-root[data-hud-theme].hud-black .hud-wait i {
+  background: #fff;
+}
+
+/* Top title floats directly over raw video, never inside a glass box. */
+.hud-root[data-hud-theme] .hud-title,
+.hud-root[data-hud-theme] .hud-title strong {
+  color: #fff;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 68%), 0 1px 2px rgb(0 0 0 / 45%);
+}
+.hud-root[data-hud-theme] .hud-title small {
+  color: rgb(255 255 255 / 84%);
+  text-shadow: 0 1px 8px rgb(0 0 0 / 68%), 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+/* Clean typography and muted secondary labels inside glass surfaces. */
+.hud-root[data-hud-theme] :is(
+  .hud-stats span,
+  .hud-menu h3,
+  .hud-tools-label,
+  .hud-context-group header,
+  .hud-menu-empty,
+  .queue-head small,
+  .queue-num,
+  .hud-context button small,
+  .seek-caption span
+) {
+  color: var(--hud-muted);
+  text-shadow: none;
+}
+
+.hud-root[data-hud-theme] :is(
+  .hud-seek-row,
+  .queue-head h3,
+  .hud-eq-row,
+  .hud-eq-row b,
+  .hud-delay-row b,
+  .hud-context-label
+) {
+  color: var(--hud-ink);
+  text-shadow: none;
+}
+
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context, .hud-menu) button,
+.hud-root[data-hud-theme] .hud-bookmark-form input {
+  color: var(--hud-ink);
+  text-shadow: none;
+}
 .hud-root[data-hud-theme] .hud-bookmark-form input::placeholder {
-  color: var(--hud-ink);
-  text-shadow: var(--hud-text-outline);
+  color: var(--hud-muted);
+  text-shadow: none;
 }
-.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context, .hud-boost) svg {
-  filter: drop-shadow(0 0 1px var(--hud-outline)) drop-shadow(0 0 1px var(--hud-outline));
+
+/* Remove double white drop-shadow halos on SVG icons. */
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context, .hud-boost, .hud-menu, .hud-stats) svg {
+  filter: none;
 }
-.hud-root[data-hud-theme] :is(.hud-tools-tabs, .hud-tools-pills button, .hud-delay-row button,
-  .secondary-track-tool > button, .hud-tools-action, .hud-bookmark-form input,
-  .hud-bookmark-form button, .hud-bookmark-row > button:first-child,
-  .hud-context-pills button, .hud-context-mini button, .network-notice button) {
+
+.hud-root[data-hud-theme] :is(
+  .hud-tools-tabs,
+  .hud-tools-pills button,
+  .hud-delay-row button,
+  .secondary-track-tool > button,
+  .hud-tools-action,
+  .hud-bookmark-form input,
+  .hud-bookmark-form button,
+  .hud-bookmark-row > button:first-child,
+  .hud-context-pills button,
+  .hud-context-mini button,
+  .network-notice button
+) {
   background: var(--hud-subtle);
   box-shadow: none;
   border-color: var(--hud-line);
 }
-.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context) button:is(:hover:enabled, .active, .selected, [aria-checked='true']),
+
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context, .hud-menu) button:is(:hover:enabled, .active, .selected, [aria-checked='true']),
 .hud-root[data-hud-theme] .queue-row.current {
   color: var(--hud-ink);
   background: var(--hud-interaction);
   box-shadow: inset 0 0 0 1px var(--hud-line);
 }
+
+/* Distinct crisp play button matching each theme. */
 .hud-root[data-hud-theme] .hud-dock .hud-play-btn {
-  background: var(--hud-subtle);
-  box-shadow: inset 0 0 0 1px var(--hud-line);
-  color: var(--hud-ink);
+  background: rgb(255 255 255 / 92%);
+  color: #14171f;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
 }
 .hud-root[data-hud-theme] .hud-dock .hud-play-btn:hover:enabled {
-  background: var(--hud-interaction);
-  color: var(--hud-ink);
+  background: #fff;
+  color: #0b0d12;
 }
-.hud-root[data-hud-theme] :is(.hud-bookmark-row time, .queue-row.current svg.lucide) {
-  color: var(--hud-ink);
+.hud-root[data-hud-theme='light'] .hud-dock .hud-play-btn {
+  background: #fff;
+  color: #161b24;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 14%), inset 0 0 0 1px rgb(20 26 38 / 10%);
 }
+.hud-root[data-hud-theme='light'] .hud-dock .hud-play-btn:hover:enabled {
+  background: #f5f7fb;
+  color: #0c1017;
+}
+
+.hud-root[data-hud-theme] .hud-bookmark-row time {
+  color: var(--hud-bookmark);
+}
+.hud-root[data-hud-theme] .queue-row.current svg.lucide {
+  color: var(--accent, #ff922c);
+}
+
+/* Sliders & seek bar without harsh outline rings. */
 .hud-root[data-hud-theme] :is(.hud-slider, .hud-seek)::-webkit-slider-thumb {
   background: var(--hud-ink);
-  box-shadow: 0 0 0 1px var(--hud-outline);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 28%);
 }
 .hud-root[data-hud-theme] .hud-slider::-webkit-slider-runnable-track {
   background: linear-gradient(to right, var(--hud-ink) var(--fill, 0%), var(--hud-line) var(--fill, 0%));
@@ -103,17 +213,22 @@
   background: var(--hud-line);
 }
 .hud-root[data-hud-theme] .seek-buffered {
-  background: rgb(var(--hud-ink-rgb) / 40%);
+  background: var(--hud-buffered);
 }
 .hud-root[data-hud-theme] :is(.seek-fill, .seek-pointer, .hud-wait i),
 .hud-root[data-hud-theme] .queue-head i::before {
   background: var(--hud-ink);
 }
 .hud-root[data-hud-theme] :is(.seek-fill, .seek-pointer) {
-  box-shadow: 0 0 0 0.5px var(--hud-outline);
+  box-shadow: none;
 }
 .hud-root[data-hud-theme] .seek-mark {
-  background: var(--hud-outline);
+  background: var(--hud-muted);
+  box-shadow: none;
+}
+.hud-root[data-hud-theme] .seek-bookmark {
+  background: var(--hud-bookmark);
+  box-shadow: none;
 }
 .hud-root[data-hud-theme] .queue-head button[aria-checked='true'] i {
   background: #34c759;

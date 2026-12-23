@@ -441,8 +441,10 @@ export function PlayerHud() {
     setContextMenu({ x: e.clientX, y: e.clientY })
   }
 
-  const hudAlpha = Math.max(0.12, Math.min(0.4, (prefs.hudOpacity <= 40 ? prefs.hudOpacity : defaults.hudOpacity) / 100))
-  const hudTheme = prefs.theme === 'system' ? (systemDark ? 'dark' : 'light') : prefs.theme
+  const hudAlpha = Math.max(0.15, Math.min(0.95, (prefs.hudOpacity ?? defaults.hudOpacity) / 100))
+  const hudPanelAlpha = Math.max(0.4, Math.min(0.98, (prefs.hudPanelOpacity ?? defaults.hudPanelOpacity) / 100))
+  const appTheme = prefs.theme === 'system' ? (systemDark ? 'dark' : 'light') : prefs.theme
+  const hudTheme = prefs.hudTheme === 'follow' || !prefs.hudTheme ? appTheme : prefs.hudTheme
   const aspect = p.aspect ?? 'auto'
   const fit = p.fit ?? 'contain'
   const rotate = p.rotate ?? 0
@@ -463,8 +465,12 @@ export function PlayerHud() {
         (opening ? ' hud-loading' : '') +
         (prefs.hudStyle === 'minimal' ? ' hud-minimal' : '')
       }
-      style={{ ['--hud-alpha' as string]: String(hudAlpha) } as CSSProperties}
+      style={{
+        ['--hud-alpha' as string]: String(hudAlpha),
+        ['--hud-panel-alpha' as string]: String(hudPanelAlpha),
+      } as CSSProperties}
       data-hud-theme={hudTheme}
+      data-hud-scrim={prefs.hudScrim ? 'true' : 'false'}
       data-wait={wait}
       data-state={p.status}
       data-fullscreen={p.fullscreen ? 'true' : 'false'}

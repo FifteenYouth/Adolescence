@@ -17,6 +17,7 @@ export type RemotePreviewMode = 'auto' | 'bif-only' | 'off'
 export type AudioLang = '' | 'zho' | 'eng' | 'jpn'
 export type SubLang = '' | 'off' | 'zho' | 'eng' | 'jpn'
 export type HudStyle = 'standard' | 'minimal'
+export type HudThemeMode = 'follow' | 'light' | 'dark'
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type AccentColor = 'orange' | 'blue' | 'indigo' | 'emerald' | 'rose'
 export type HomeLayoutPref = 'wide' | 'split' | 'compact'
@@ -134,7 +135,10 @@ export type Preferences = {
   tmdbReadNfo: boolean
   tmdbWriteNfo: boolean
   hudStyle: HudStyle
+  hudTheme: HudThemeMode
   hudOpacity: number
+  hudPanelOpacity: number
+  hudScrim: boolean
   hideControlsOnPause: boolean
   showTopTitle: boolean
   liftSubtitlesWithHud: boolean
@@ -230,7 +234,10 @@ export const defaults: Preferences = {
   tmdbReadNfo: true,
   tmdbWriteNfo: false,
   hudStyle: 'standard',
-  hudOpacity: 12,
+  hudTheme: 'follow',
+  hudOpacity: 62,
+  hudPanelOpacity: 86,
+  hudScrim: false,
   hideControlsOnPause: false,
   showTopTitle: true,
   liftSubtitlesWithHud: false,
@@ -291,7 +298,7 @@ export const subBgOpacityOptions = [0, 35, 60, 80] as const
 export const subLineSpacingOptions = [0, 4, 8, 12] as const
 export const subScaleOptions = [0.75, 0.9, 1, 1.15, 1.3] as const
 export const volumeMaxOptions = [100, 130, 150] as const
-export const hudOpacityOptions = [12, 20, 30, 40] as const
+export const hudOpacityOptions = [25, 45, 62, 80] as const
 export const speedOptions = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 3.5, 4] as const
 
 export const langOptions: { value: SubLang; label: string }[] = [

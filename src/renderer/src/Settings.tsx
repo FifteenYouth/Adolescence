@@ -41,7 +41,6 @@ import {
   holdDelayOptions,
   holdSpeedOptions,
   hudHideDelayOptions,
-  hudOpacityOptions,
   langOptions,
   resumeRewindOptions,
   scenePresets,
@@ -64,6 +63,7 @@ import {
   type GpuApi,
   type HomeLayoutPref,
   type HudStyle,
+  type HudThemeMode,
   type HwdecMode,
   type InstanceMode,
   type MinimizeBehavior,
@@ -83,7 +83,7 @@ import {
   type VideoSyncMode,
   type WheelAction,
 } from '../../shared/preferences'
-import { accentPalette, applyAppearance } from './theme'
+import { accentPalette, applyAppearance, resolveTheme } from './theme'
 import icon from '../../../prototype/assets/adolescence-128.png'
 import './settings.css'
 
@@ -285,6 +285,26 @@ export function Settings({
   const [saving, markSaving] = useState(false)
   const [notice, notify] = useState('')
   const [error, warn] = useState('')
+  const [systemDark, setSystemDark] = useState(() => resolveTheme('system') === 'dark')
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const sync = () => setSystemDark(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+
+  const resolvedAppTheme = p.theme === 'system' ? (systemDark ? 'dark' : 'light') : p.theme
+  const previewHudTheme = p.hudTheme === 'follow' ? resolvedAppTheme : p.hudTheme
+  const hudSectionRef = useRef<HTMLHeadingElement>(null)
+  const scrollToHudAfterTab = useRef(false)
+  useEffect(() => {
+    if (tab === 'appearance' && scrollToHudAfterTab.current) {
+      scrollToHudAfterTab.current = false
+      requestAnimationFrame(() => hudSectionRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }))
+    }
+  }, [tab])
 
   useEffect(() => {
     let mounted = true, received = false
@@ -695,6 +715,115 @@ export function Settings({
                   />
                 </Row>
               </div>
+
+              <h2 ref={hudSectionRef}>播放器外观</h2>
+              <div
+                className="hud-pref-preview"
+                data-hud-theme={previewHudTheme}
+                data-hud-scrim={p.hudScrim ? 'true' : 'false'}
+                style={{
+                  ['--preview-bar-alpha' as string]: String(p.hudOpacity / 100),
+                  ['--preview-panel-alpha' as string]: String(p.hudPanelOpacity / 100),
+                }}
+                aria-hidden="true"
+              >
+                <div className="hud-pref-preview-scrim" />
+                <div className="hud-pref-preview-title">
+                  <strong>巴里·林登</strong>
+                  <small>硬解 · 1080p · 内嵌字幕</small>
+                </div>
+                <div className="hud-pref-preview-panel">
+                  <span>画面比例</span>
+                  <div className="hud-pref-preview-pills">
+                    <i className="is-active">自动</i>
+                    <i>16:9</i>
+                    <i>21:9</i>
+                  </div>
+                  <div className="hud-pref-preview-row">
+                    <span>亮度</span>
+                    <b />
+                    <em>0</em>
+                  </div>
+                </div>
+                <div className={`hud-pref-preview-dock ${p.hudStyle === 'minimal' ? 'is-minimal' : ''}`}>
+                  <div className="hud-pref-preview-controls">
+                    <i className="is-dot" />
+                    <i className="is-play" />
+                    <i className="is-dot" />
+                  </div>
+                  <div className="hud-pref-preview-seek">
+                    <span>01:23</span>
+                    <b />
+                    <span>02:15</span>
+                  </div>
+                </div>
+              </div>
+              <div className="pref-group">
+                <Row title="播放器主题" detail="可跟随应用外观，或单独固定播放器为浅色 / 深色">
+                  <div className="pref-modes" role="group" aria-label="播放器主题">
+                    {(
+                      [
+                        ['follow', '跟随应用'],
+                        ['light', '浅色'],
+                        ['dark', '深色'],
+                      ] as const satisfies readonly (readonly [HudThemeMode, string])[]
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={p.hudTheme === mode}
+                        onClick={() => change('hudTheme')(mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </Row>
+                <Row title="控制栏风格">
+                  <Choice<HudStyle>
+                    title="控制栏风格"
+                    items={['standard', 'minimal']}
+                    labels={['标准', '极简']}
+                    value={p.hudStyle}
+                    change={change('hudStyle')}
+                  />
+                </Row>
+                <Row title="控制栏不透明度" detail="控制底部进度条、顶部工具栏与提示条的底色不透明度">
+                  <div className="pref-range">
+                    <input
+                      aria-label="控制栏不透明度"
+                      type="range"
+                      min={15}
+                      max={95}
+                      step={1}
+                      value={p.hudOpacity}
+                      onChange={(e) => change('hudOpacity')(+e.target.value)}
+                    />
+                    <output>{p.hudOpacity}%</output>
+                  </div>
+                </Row>
+                <Row title="菜单与详情不透明度" detail="控制画面与工具、音轨/字幕/队列、右键菜单及播放信息详情的底色不透明度">
+                  <div className="pref-range">
+                    <input
+                      aria-label="菜单与详情不透明度"
+                      type="range"
+                      min={40}
+                      max={98}
+                      step={1}
+                      value={p.hudPanelOpacity}
+                      onChange={(e) => change('hudPanelOpacity')(+e.target.value)}
+                    />
+                    <output>{p.hudPanelOpacity}%</output>
+                  </div>
+                </Row>
+                <Row title="边缘柔和暗幕" detail="控制栏显示时在顶部与底部叠加柔和暗色渐变，低不透明度下提升可读性">
+                  <Toggle
+                    title="边缘柔和暗幕"
+                    on={p.hudScrim}
+                    change={() => change('hudScrim')(!p.hudScrim)}
+                  />
+                </Row>
+              </div>
             </>
           )}
 
@@ -875,25 +1004,20 @@ export function Settings({
                 </Row>
               </div>
 
-              <h2>控制栏外观</h2>
+              <h2>控制栏行为</h2>
               <div className="pref-group">
-                <Row title="控制栏风格">
-                  <Choice<HudStyle>
-                    title="控制栏风格"
-                    items={['standard', 'minimal']}
-                    labels={['标准', '极简']}
-                    value={p.hudStyle}
-                    change={change('hudStyle')}
-                  />
-                </Row>
-                <Row title="控制栏不透明度" detail="默认 12%，数值越低越透，尽量不挡字幕。">
-                  <Choice
-                    title="控制栏不透明度"
-                    items={hudOpacityOptions}
-                    value={p.hudOpacity}
-                    change={change('hudOpacity')}
-                    labels={hudOpacityOptions.map((n) => `${n}%`)}
-                  />
+                <Row title="播放器主题与透明度" detail="控制深浅色、毛玻璃不透明度与边缘暗幕，实时预览效果">
+                  <button
+                    type="button"
+                    className="pref-action"
+                    onClick={() => {
+                      scrollToHudAfterTab.current = true
+                      select('appearance')
+                      notify('')
+                    }}
+                  >
+                    前往外观设置
+                  </button>
                 </Row>
                 <Row title="暂停时自动隐藏控制栏">
                   <Toggle

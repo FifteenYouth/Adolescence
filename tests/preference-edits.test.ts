@@ -17,21 +17,42 @@ it('merges sparse edits at the disk boundary, rejects invalid fields, and surviv
   const dir = mkdtempSync(join(tmpdir(), 'adolescence-preferences-'))
   try {
     const path = join(dir, 'preferences.json')
-    writeFileSync(path, JSON.stringify({ ...defaults, hudOpacity: 66, size: 46, liftSubtitlesWithHud: true }))
+    writeFileSync(path, JSON.stringify({ ...defaults, hudOpacity: 12, size: 46, liftSubtitlesWithHud: true }))
     const store = new PreferenceStore(path)
-    expect(store.value).toMatchObject({ hudOpacity: 12, size: 46, liftSubtitlesWithHud: true })
-    store.patch({ theme: 'dark' })
+    expect(store.value).toMatchObject({
+      hudOpacity: 62,
+      hudPanelOpacity: 86,
+      hudTheme: 'follow',
+      hudScrim: false,
+      size: 46,
+      liftSubtitlesWithHud: true,
+    })
+    store.patch({ theme: 'dark', hudTheme: 'light', hudPanelOpacity: 92, hudScrim: true })
     store.patch({ tmdbLanguage: 'ja-JP' })
     store.patch({ holdSpeed: 3, creditsSeconds: 95 })
     const file = readFileSync(path, 'utf8')
     expect(() => store.patch({ introSeconds: 900, theme: 'light' })).toThrow()
+    expect(() => store.patch({ hudOpacity: 5 })).toThrow()
+    expect(() => store.patch({ hudPanelOpacity: 20 })).toThrow()
     expect(() => store.patch({ apiKey: 'not-a-real-key' })).toThrow()
     expect(readFileSync(path, 'utf8')).toBe(file)
     expect(file).not.toContain('not-a-real-key')
     expect(new PreferenceStore(path).value).toMatchObject({
-      theme: 'dark', hudOpacity: 12, size: 46, liftSubtitlesWithHud: true,
-      tmdbLanguage: 'ja-JP', holdSpeed: 3, creditsSeconds: 95,
+      theme: 'dark',
+      hudTheme: 'light',
+      hudOpacity: 62,
+      hudPanelOpacity: 92,
+      hudScrim: true,
+      size: 46,
+      liftSubtitlesWithHud: true,
+      tmdbLanguage: 'ja-JP',
+      holdSpeed: 3,
+      creditsSeconds: 95,
     })
+
+    const legacyPath = join(dir, 'legacy.json')
+    writeFileSync(legacyPath, JSON.stringify({ ...defaults, hudOpacity: 66 }))
+    expect(new PreferenceStore(legacyPath).value.hudOpacity).toBe(66)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

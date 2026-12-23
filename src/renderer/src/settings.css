@@ -843,3 +843,182 @@
   color: #4b5260;
   scrollbar-width: thin;
 }
+
+/* ===== Player Appearance Live Preview ===== */
+.hud-pref-preview {
+  --p-bar-rgb: 16 19 26;
+  --p-panel-rgb: 18 22 30;
+  --p-ink: #f4f7fc;
+  --p-muted: rgb(244 247 252 / 72%);
+  --p-line: rgb(255 255 255 / 16%);
+  --p-edge: rgb(255 255 255 / 22%);
+  --p-subtle: rgb(255 255 255 / 14%);
+  position: relative;
+  height: 164px;
+  border-radius: 15px;
+  overflow: hidden;
+  margin-bottom: 10px;
+  background:
+    linear-gradient(120deg, rgb(12 16 24 / 26%), rgb(12 16 24 / 52%)),
+    url(../../../prototype/assets/still-nordic.jpg) center 48% / cover;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 18%),
+    0 4px 16px rgb(10 14 24 / 14%);
+  color: var(--p-ink);
+  font-size: 11px;
+  user-select: none;
+}
+.hud-pref-preview[data-hud-theme='light'] {
+  --p-bar-rgb: 248 250 254;
+  --p-panel-rgb: 250 251 255;
+  --p-ink: #161b24;
+  --p-muted: rgb(22 27 36 / 68%);
+  --p-line: rgb(20 26 38 / 14%);
+  --p-edge: rgb(255 255 255 / 72%);
+  --p-subtle: rgb(20 26 38 / 9%);
+}
+.hud-pref-preview-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hud-pref-preview[data-hud-scrim='true'] .hud-pref-preview-scrim {
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 48%) 0%,
+    transparent 30%,
+    transparent 62%,
+    rgb(0 0 0 / 54%) 100%
+  );
+}
+.hud-pref-preview-title {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #fff;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 70%);
+}
+.hud-pref-preview-title strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hud-pref-preview-title small {
+  font-size: 10px;
+  color: rgb(255 255 255 / 84%);
+}
+.hud-pref-preview-panel {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 176px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgb(var(--p-panel-rgb) / var(--preview-panel-alpha, 0.86));
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow:
+    inset 0 0.75px 0 var(--p-edge),
+    inset 0 0 0 1px var(--p-line),
+    0 8px 20px rgb(0 0 0 / 26%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hud-pref-preview-panel > span {
+  font-size: 10px;
+  color: var(--p-muted);
+}
+.hud-pref-preview-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+.hud-pref-preview-pills i {
+  font-style: normal;
+  text-align: center;
+  padding: 3px 0;
+  border-radius: 6px;
+  font-size: 10px;
+  background: var(--p-subtle);
+}
+.hud-pref-preview-pills i.is-active {
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  font-weight: 600;
+}
+.hud-pref-preview-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  color: var(--p-ink);
+}
+.hud-pref-preview-row b {
+  display: block;
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--p-ink) 50%, var(--p-line) 50%);
+}
+.hud-pref-preview-row em {
+  font-style: normal;
+  color: var(--p-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hud-pref-preview-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: min(320px, calc(100% - 32px));
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgb(var(--p-bar-rgb) / var(--preview-bar-alpha, 0.62));
+  backdrop-filter: blur(16px) saturate(160%);
+  box-shadow:
+    inset 0 0.75px 0 var(--p-edge),
+    inset 0 0 0 1px var(--p-line),
+    0 6px 18px rgb(0 0 0 / 24%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hud-pref-preview-dock.is-minimal {
+  width: min(260px, calc(100% - 32px));
+  padding: 6px 12px;
+  gap: 4px;
+}
+.hud-pref-preview-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.hud-pref-preview-controls .is-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--p-muted);
+}
+.hud-pref-preview-controls .is-play {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 20%);
+}
+.hud-pref-preview-seek {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-ink);
+}
+.hud-pref-preview-seek b {
+  flex: 1;
+  height: 3px;
+  border-radius: 99px;
+  background: linear-gradient(to right, var(--p-ink) 62%, var(--p-line) 62%);
+}

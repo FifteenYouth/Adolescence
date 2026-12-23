@@ -10,7 +10,6 @@ import {
   holdDelayOptions,
   holdSpeedOptions,
   hudHideDelayOptions,
-  hudOpacityOptions,
   resumeRewindOptions,
   seekStepOptions,
   speedOptions,
@@ -95,10 +94,14 @@ const schema = z.strictObject({
   volumeMax: z.literal([...volumeMaxOptions]),
 
   hudStyle: z.enum(['standard', 'minimal']),
-  // Older installs used 55–92% black glass. Migrate only that field; retain
-  // the owner's other preferences and allow the new light-touch levels thereafter.
-  hudOpacity: z.preprocess((v) => typeof v === 'number' && [55, 66, 80, 92].includes(v)
-    ? defaults.hudOpacity : v, z.literal([...hudOpacityOptions])),
+  hudTheme: z.enum(['follow', 'light', 'dark']),
+  // Migrate PR #2's over-transparent 12% default to 62%; keep valid custom values.
+  hudOpacity: z.preprocess(
+    (v) => (v === 12 ? defaults.hudOpacity : v),
+    z.int().min(15).max(95),
+  ),
+  hudPanelOpacity: z.int().min(40).max(98),
+  hudScrim: z.boolean(),
   hideControlsOnPause: z.boolean(),
   showTopTitle: z.boolean(),
   liftSubtitlesWithHud: z.boolean(),
