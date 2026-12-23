@@ -1,7 +1,7 @@
 import { _electron } from 'playwright-core'
 import executablePath from '../scripts/runtime.cjs'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createConnection } from 'node:net'
 import { createInterface } from 'node:readline'
@@ -1079,7 +1079,9 @@ try {
   await page.screenshot({ path: '.cache/stream-picker.png', scale: 'css' })
   await page.getByRole('menuitemradio', { name: /简体中文 ASS/ }).click()
   // Play from detail page -> embedded PlayerWindow + glass HUD
-  await button('继续播放').click()
+  const resumeButton = page.locator('.detail-play')
+  assert.equal(await resumeButton.locator('.resume-stamp').innerText(), '已播 00:03')
+  await resumeButton.click()
   const currentHud = () => app.windows().find(w => !w.isClosed() && w.url().includes('mode=player'))
   const waitHud = async (state = 'playing') => {
     for (let i = 0; i < 200 && !currentHud(); i++) await sleep(50)
@@ -1087,6 +1089,11 @@ try {
     assert(target, 'Expected transparent Player HUD window')
     await target.locator('.hud-root[data-state=' + state + ']').waitFor({ timeout: 20000 })
     return target
+  }
+  const revealControls = async (target) => {
+    await target.mouse.move(330, 220)
+    await target.mouse.move(365, 235)
+    await target.locator('.hud-root[data-controls="visible"] .hud-dock').waitFor({ timeout: 2000 })
   }
   const waitClosed = async () => {
     for (let i = 0; i < 100 && currentHud(); i++) await sleep(50)
@@ -1104,6 +1111,7 @@ try {
   startup.resolve()
   await waitHud()
   await hudPage.locator('.hud-root:not(.hud-black)[data-state=playing]').waitFor({ timeout: 5000 })
+  assert.equal(await mask.getAttribute('data-controls'), 'hidden', 'Resume must not show the transport bar')
   if (starve) {
     const waiting = hudPage.locator('[data-wait="buffering"] [role=progressbar]')
     await waiting.waitFor({ timeout: 10000 })
@@ -1122,6 +1130,7 @@ try {
     console.log('PASS: cache starvation, seeking while stalled and refill')
   }
   console.log('PASS: opaque startup and progress bar until playback restart')
+  await revealControls(hudPage)
   await hudPage.locator('.hud-title').getByText(/外挂字幕/).waitFor()
   await button('回到播放器').waitFor()
   assert.equal(await page.getByLabel('进度', { exact: true }).count(), 0)
@@ -1313,6 +1322,23 @@ Write-Output ($sums -join ',')
     await hudPage.getByRole('menuitem', { name: rate + '×', exact: true }).click()
     await hudPage.waitForFunction(rate => document.querySelector('.hud-speed')?.textContent === rate + '×', rate)
   }
+  for (const [key, speed] of [['c', '1.25×'], ['x', '1×'], ['x', '0.75×'], ['z', '1×']]) {
+    await hudPage.keyboard.press(key)
+    await hudPage.waitForFunction(speed => document.querySelector('.hud-speed')?.textContent === speed, speed)
+  }
+  await hudPage.keyboard.press('e')
+  await hudPage.locator('.hud-toast').filter({ hasText: '亮度 1' }).waitFor()
+  await hudPage.keyboard.press('q')
+  await hudPage.locator('.hud-toast').filter({ hasText: '画面调色已还原' }).waitFor()
+  const shots = resolve(file, 'screenshots')
+  for (const [key, result] of [['Control+e', '已保存原画截图'], ['Control+Alt+e', '已保存含字幕截图']]) {
+    const before = new Set(readdirSync(shots))
+    await hudPage.keyboard.press(key)
+    await hudPage.locator('.hud-toast').filter({ hasText: result }).waitFor()
+    const saved = readdirSync(shots).filter(name => !before.has(name) && name.endsWith('.png'))
+    assert.equal(saved.length, 1)
+    assert.equal(readFileSync(resolve(shots, saved[0])).subarray(0, 8).toString('hex'), '89504e470d0a1a0a')
+  }
   await hudPage.keyboard.press('.')
   const nextFrameToast = hudPage.locator('.hud-toast').filter({ hasText: '下一帧' })
   await nextFrameToast.waitFor()
@@ -1344,7 +1370,12 @@ Write-Output ($sums -join ',')
   await hudPage.screenshot({ path: '.cache/secondary-menu.png', scale: 'css' })
   await hudPage.keyboard.press('Escape')
   await hudPage.locator('.hud-tools-tabs').getByRole('tab', { name: '工具' }).click()
-  await hudPage.locator('.hud-tools-menu input').fill('精彩片段')
+  const noteField = hudPage.locator('.hud-tools-menu input')
+  await noteField.fill('')
+  await noteField.pressSequentially('wexczq')
+  assert.equal(await noteField.inputValue(), 'wexczq')
+  assert.equal(await speedButton.innerText(), '1×')
+  await noteField.fill('精彩片段')
   await hudPage.locator('.hud-tools-menu').getByRole('button', { name: '添加书签' }).click()
   await hudPage.locator('.hud-tools-menu').getByText('精彩片段').waitFor()
   await hudButton('画面与工具').click()
@@ -1380,6 +1411,8 @@ Write-Output ($sums -join ',')
   await page.evaluate(() => window.desktop.control({ action: 'seek', time: 12 }))
   await hudPage.locator('.hud-seek-row').getByText('00:12', { exact: true }).waitFor()
   await hudButton('继续').click()
+  await hudPage.locator('.hud-root[data-state="playing"][data-controls="hidden"]').waitFor()
+  await revealControls(hudPage)
   await hudButton('暂停').waitFor()
   await sleep(500)
   await hudButton('停止').click()
@@ -1419,11 +1452,12 @@ Write-Output ($sums -join ',')
     const hud = await waitHud()
     assert(hud)
     hud.setDefaultTimeout(9000)
+    await revealControls(hud)
     await hud.locator('.hud-title').filter({ hasText: '晨昏线' }).waitFor()
     return hud
   }
   const hud = await playEpisode()
-  const wake = async () => hud.mouse.move(440, 240)
+  const wake = () => revealControls(hud)
   const action = (name) => hud.getByRole('button', { name, exact: true })
   await action('播放队列').click()
   await hud.getByText(/新航线/).waitFor()
@@ -1444,7 +1478,7 @@ Write-Output ($sums -join ',')
     await hud
       .locator('[data-state="playing"] .hud-title')
       .filter({ hasText: name })
-      .waitFor({ timeout: 18000 })
+      .waitFor({ state: 'attached', timeout: 18000 })
     await wake()
   }
   await action('字幕').click()
@@ -1522,6 +1556,8 @@ Write-Output ($sums -join ',')
   // Open local videos via Ctrl+O (auto-loads sibling videos in natural order)
   await page.keyboard.press('Control+o')
   const localHud = await waitHud()
+  assert.equal(await localHud.locator('.hud-root').getAttribute('data-controls'), 'hidden')
+  await revealControls(localHud)
   assert.equal((await page.evaluate(() => window.desktop.queue())).length, 2)
   await localHud.getByRole('button', { name: '播放信息' }).click()
   await localHud.getByText('本地文件', { exact: true }).waitFor()
@@ -1569,7 +1605,7 @@ Write-Output ($sums -join ',')
   await sleep(250)
   assert(Math.abs(Number(await seekSlider.inputValue()) - 7.75) < 0.7)
   await page.evaluate(() => window.desktop.control({ action: 'next' }))
-  await localHud.locator('.hud-root[data-state="playing"] .hud-title').filter({ hasText: 'local-2.mp4' }).waitFor()
+  await localHud.locator('.hud-root[data-state="playing"] .hud-title').filter({ hasText: 'local-2.mp4' }).waitFor({ state: 'attached' })
   // Regress the lost-controls bug. Do not call the player's wake IPC from this test.
   const dock = localHud.locator('.hud-dock')
   const top = localHud.locator('.hud-top')
@@ -1626,6 +1662,7 @@ Write-Output ($sums -join ',')
   console.log(
     'PASS: HUD survives idle, wakes on pointer movement in window and fullscreen, remains usable for queue, pause and resume',
   )
+  await revealControls(localHud)
   await localHud.getByRole('button', { name: '停止', exact: true }).click()
   await waitClosed()
   movieItem.Chapters = [
@@ -1635,6 +1672,7 @@ Write-Output ($sums -join ',')
   ]
   await page.evaluate(() => window.desktop.play({ id: '9', subtitleIndex: 3 }))
   const markerHud = await waitHud()
+  await revealControls(markerHud)
   await markerHud.locator('.hud-title').getByText(/内嵌字幕/).waitFor({ timeout: 3000 })
   await checkPreview(markerHud, 0.6)
   assert.equal(await markerHud.locator('.seek-mark').count(), 2)
@@ -1671,6 +1709,7 @@ Write-Output ($sums -join ',')
     await window.desktop.play({ id: '9', subtitleIndex: -1 })
   })
   const autoHud = await waitHud()
+  await revealControls(autoHud)
   await autoHud.locator('.hud-title').getByText(/软解/).waitFor()
   await autoHud.getByRole('button', { name: '字幕', exact: true }).click()
   await autoHud

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Heart, Info, Play, Star } from 'lucide-react'
 import type { Movie, Catalog } from '../../shared/types'
+import { resumeElapsed } from '../../shared/playbackTime'
 import { Card, useArtwork, useVisible, type Actions } from './MediaCard'
 import type { Section } from './Wall'
 export type Layout = 'wide' | 'split' | 'compact'
@@ -45,6 +46,7 @@ function Feature({
     }, 9500)
     return () => clearInterval(timer)
   }, [visible, items.length, focus, hover])
+  const elapsed = resumeElapsed(item.resume, item.duration)
   const title = item.seriesName || item.title
   const format =
     item.type === 'Series'
@@ -120,7 +122,8 @@ function Feature({
         <div className="feature-buttons">
           <button className="frosted play-now" onClick={() => actions.play(item)}>
             <Play fill="currentColor" />
-            {item.resume > 0 ? '继续播放' : '播放'}
+            {elapsed ? '继续播放' : '播放'}
+            {elapsed && <small className="resume-stamp">已播 {elapsed}</small>}
           </button>
           <button
             className="frosted"

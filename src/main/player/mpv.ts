@@ -15,6 +15,7 @@ import {
   idle,
 } from '../../shared/types'
 import { UserError } from '../utils'
+import { isPlayerShortcut, playerShortcuts, shortcutKeys } from '../../shared/playerShortcuts'
 import { encode, Lines, Progress, seekMode, type Message } from './protocol'
 import { initialTrack, matchTrack } from './tracks'
 import { defaults, type Preferences, type Segment } from '../../shared/preferences'
@@ -41,7 +42,6 @@ type Source = MediaSource & {
   contextKey?: string
   wid?: string
   fullscreen?: boolean
-  onMouseActivity?: () => void
   onClientMessage?: (args: string[]) => void
 }
 
@@ -268,7 +268,6 @@ export class Player {
       paused = false,
       pendingResume = effectiveResume(source.resume),
       awaitingSeek = false,
-      lastMouse = '',
       tracksInitialized = false,
       hudLifted = false,
       toastSeq = 0
@@ -315,7 +314,9 @@ export class Player {
       rejected = false
     let lastStats = 0
     let lastClock = 0
-    let seekId = 200
+    let nextRequestId = 200
+    let seekId = 0
+    const screenshots = new Map<number, boolean>()
     let positionRequest: number | undefined
     let voReady = false
     let audioChoice: Track | undefined, subtitleChoice: Track | 'off' | undefined
@@ -474,6 +475,7 @@ export class Player {
         this.dirs?.diskCacheDir,
       )
       stats = {}
+      screenshots.clear()
       lastStats = 0
       pendingEntry = undefined
       embedded = undefined
@@ -681,6 +683,12 @@ export class Player {
     }
     const onMessage = (m: Message) => {
       if (ended) return
+      if (m.request_id !== undefined && screenshots.has(m.request_id)) {
+        const withSub = screenshots.get(m.request_id)
+        screenshots.delete(m.request_id)
+        toast(m.error === 'success' ? (withSub ? '已保存含字幕截图' : '已保存原画截图') : '截图失败，未保存')
+        return
+      }
       if (m.request_id && m.request_id <= 5 && m.error !== 'success') {
         finish('播放器未接受网络设置或媒体地址。')
         return
@@ -805,7 +813,7 @@ export class Player {
           checkSegment()
         } else if (awaitingSeek) {
           // Ask for the actual landed frame. The request time may differ on a keyframe jump.
-          positionRequest = ++seekId
+          positionRequest = ++nextRequestId
           send(['get_property', 'time-pos'], positionRequest)
         }
       } else if (m.request_id === 104 && loaded && typeof m.data === 'number') {
@@ -819,6 +827,8 @@ export class Player {
         checkSegment()
       } else if (m.event === 'client-message' && Array.isArray(m.args)) {
         if (m.args[0] === 'player-arrow') this.arrow(m.args[1], m.args[2])
+        else if (m.args[0] === 'player-shortcut' && isPlayerShortcut(m.args[1]))
+          this.control({ action: 'shortcut', key: m.args[1] })
         else if (m.args[0] === 'next' || m.args[0] === 'previous') this.control({ action: m.args[0] })
         else initial.onClientMessage?.(m.args)
       } else if (m.event === 'property-change') {
@@ -967,13 +977,6 @@ export class Player {
             tracksInitialized = true
             applyInitialMemoryAndLanguage(tracks)
           }
-        } else if (m.name === 'mouse-pos' && v && typeof v === 'object') {
-          const pos = v as Record<string, unknown>
-          if (typeof pos.x === 'number' && typeof pos.y === 'number') {
-            const key = `${pos.x},${pos.y}`
-            if (lastMouse && key !== lastMouse) initial.onMouseActivity?.()
-            lastMouse = key
-          }
         }
       }
     }
@@ -1012,7 +1015,6 @@ export class Player {
           'volume',
           'mute',
           'speed',
-          'mouse-pos',
           'video-params',
           'demuxer-cache-duration',
           'frame-drop-count',
@@ -1035,6 +1037,10 @@ export class Player {
         ]
         names.forEach((key, i) => send(['observe_property', i + 1, key]))
         send(['request_log_messages', 'warn'])
+        for (const key of shortcutKeys) {
+          const mode = playerShortcuts[key].repeat ? 'repeatable' : 'nonrepeatable'
+          send(['keybind', key, `${mode} script-message player-shortcut ${key}`])
+        }
         send(['keybind', 'f', 'script-message toggle-fullscreen'])
         send(['keybind', 'F', 'script-message toggle-fullscreen'])
         send(['keybind', 'ESC', 'script-message exit-fullscreen'])
@@ -1112,7 +1118,17 @@ export class Player {
             ])
           }
         } else if (changing) return
-        else if (input.action === 'skipSegment' || input.action === 'dismissSegment') {
+        else if (input.action === 'shortcut') {
+          const binding = playerShortcuts[input.key]
+          const command = binding.command(this.state)
+          if (command.action === 'speed' && this.state.boostSpeed !== undefined) return
+          this.control(command)
+          if (command.action === 'speed') toast(`播放速度 ${command.value}×`)
+          else if (command.action === 'setEq') toast(`${binding.label} ${Object.values(command.eq)[0]}`)
+          else if (command.action === 'resetEq') toast('画面调色已还原')
+          else if (command.action === 'rotate') toast(`旋转 ${command.angle}°`)
+          else if (command.action === 'volume') toast(`音量 ${command.value}%`)
+        } else if (input.action === 'skipSegment' || input.action === 'dismissSegment') {
           const span = this.state.segment
           if (!span || awaitingSeek) return
           if (input.action === 'skipSegment') skip(span)
@@ -1143,14 +1159,16 @@ export class Player {
           update({ seeking: true, seekTarget: target, segment: undefined })
           send(
             ['seek', target, seekMode(time, target, duration, input.action === 'seek' && input.scrub)],
-            ++seekId,
+            (seekId = ++nextRequestId),
           )
         } else if (input.action === 'volume') {
           send(['set_property', 'volume', input.value])
+          update({ volume: input.value })
         } else if (input.action === 'mute') {
           send(['cycle', 'mute'])
         } else if (input.action === 'speed') {
           setSpeed(input.value, true)
+          update({ speed: input.value })
         } else if (input.action === 'setAudio') {
           audioChoice = this.state.tracks.find((t) => t.type === 'audio' && t.id === input.id)
           send(['set_property', 'aid', input.id])
@@ -1256,8 +1274,9 @@ export class Player {
                 : 'A-B 循环已取消',
           )
         } else if (input.action === 'screenshot') {
-          send(['screenshot', input.withSub ? 'subtitles' : 'video'])
-          toast(input.withSub ? '已保存含字幕截图' : '已保存原画截图')
+          const id = ++nextRequestId
+          screenshots.set(id, input.withSub)
+          send(['screenshot', input.withSub ? 'subtitles' : 'video'], id)
         } else if (input.action === 'loadSubtitle') {
           send(['sub-add', input.path, 'select'])
           toast('已加载外挂字幕')

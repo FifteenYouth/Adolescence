@@ -42,7 +42,9 @@ import {
 import { defaults, speedOptions, type Preferences } from '../../shared/preferences'
 
 import { useTimeline } from './useTimeline'
-import { clock, SeekBar } from './SeekBar'
+import { SeekBar } from './SeekBar'
+import { clock } from '../../shared/playbackTime'
+import { matchPlayerShortcut, playerShortcuts, stepPlaybackSpeed } from '../../shared/playerShortcuts'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerContextMenu } from './PlayerContextMenu'
 
@@ -97,7 +99,7 @@ export function PlayerHud() {
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [toastText, setToastText] = useState<string | null>(null)
   const [showStats, setShowStats] = useState(false)
-  const [hovered, setHovered] = useState(false)
+  const lastPointer = useRef<{ x: number; y: number } | undefined>(undefined)
   const [manualPin, setManualPin] = useState(false)
   const nowPlaying = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ id: number; x: number; y: number } | null>(null)
@@ -180,7 +182,7 @@ export function PlayerHud() {
     return () => clearTimeout(timer)
   }, [toastId, toastMessage])
 
-  const hudActive = !p.controlsHidden && p.boostSpeed === undefined
+  const hudActive = p.status !== 'idle' && !p.controlsHidden && p.boostSpeed === undefined
   useEffect(() => {
     if (prefs.liftSubtitlesWithHud) {
       if (lastLiftRef.current !== hudActive) {
@@ -195,16 +197,23 @@ export function PlayerHud() {
 
   useEffect(() => {
     document.documentElement.classList.add('player-hud-mode')
-    const unsub = desktop.subscribe((next) => setPlayback(next))
+    const unsub = desktop.subscribe(setPlayback)
+    // The first native snapshot can precede React's effect on a fast open/reload.
+    void desktop.playerWindow({ action: 'sync' })
+    return () => {
+      unsub()
+      document.documentElement.classList.remove('player-hud-mode')
+    }
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector(':popover-open')) return
+      if (e.defaultPrevented || e.isComposing || document.querySelector(':popover-open')) return
       const target = e.target
-      const isTextInput =
-        target instanceof HTMLInputElement &&
-        target.type !== 'range' &&
-        target.type !== 'checkbox' &&
-        target.type !== 'radio'
-      if (isTextInput) {
+      if (target instanceof HTMLElement && (
+        target.isContentEditable || target.closest('textarea,select,[role="textbox"]') ||
+        (target instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(target.type))
+      )) {
         if (e.key === 'Escape') {
           setMenu(null)
           setContextMenu(null)
@@ -212,46 +221,52 @@ export function PlayerHud() {
         }
         return
       }
-      if (!e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-        if (!e.altKey && !e.metaKey && !e.shiftKey) e.preventDefault()
+      if (e.key === 'Tab') void desktop.playerWindow({ action: 'wake' })
+      if (!e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault()
+        if (!e.repeat) void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'down' })
         return
       }
-      if (!e.repeat) void desktop.playerWindow({ action: 'wake' })
       if (target instanceof HTMLInputElement && e.key.startsWith('Arrow') && !e.ctrlKey) return
+      const shortcut = matchPlayerShortcut(e.key, e.ctrlKey, e.altKey, e.shiftKey, e.metaKey)
+      if (shortcut) {
+        e.preventDefault()
+        if (!e.repeat || playerShortcuts[shortcut].repeat) void desktop.control({ action: 'shortcut', key: shortcut })
+        return
+      }
+      if (e.altKey || e.metaKey || e.shiftKey) return
       if (e.ctrlKey && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
         e.preventDefault()
         if (!e.repeat) void desktop.control({ action: e.key === 'ArrowRight' ? 'next' : 'previous' })
-      } else if (e.code === 'Space') {
+      } else if (e.ctrlKey) return
+      else if (e.code === 'Space') {
         e.preventDefault()
-        void desktop.control({ action: 'pause' })
+        if (!e.repeat) void desktop.control({ action: 'pause' })
       } else if (e.key === 'f' || e.key === 'F') {
-        void desktop.playerWindow({ action: 'fullscreen' })
+        if (!e.repeat) void desktop.playerWindow({ action: 'fullscreen' })
       } else if (e.key === 'i' || e.key === 'I') {
-        setShowStats((v) => !v)
-      } else if (e.key === '.') {
-        e.preventDefault()
-        void desktop.control({ action: 'frameStep' })
-      } else if (e.key === ',') {
-        e.preventDefault()
-        void desktop.control({ action: 'frameBackStep' })
+        if (!e.repeat) setShowStats((v) => !v)
       } else if (e.key === 'Escape') {
         if (contextMenu) setContextMenu(null)
         else if (menu) setMenu(null)
         else if (p.fullscreen) void desktop.playerWindow({ action: 'fullscreen' })
       }
     }
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') void desktop.playerWindow({ action: 'arrow', key: e.key, phase: 'up' })
+    }
+    window.addEventListener('keyup', onKeyUp)
     window.addEventListener('keydown', onKey)
     return () => {
-      document.documentElement.classList.remove('player-hud-mode')
-      unsub()
+      window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('keydown', onKey)
     }
   }, [menu, contextMenu, p.fullscreen])
 
   useEffect(() => {
-    const pinned = hovered || menu !== null || contextMenu !== null || showStats || dragging || manualPin
+    const pinned = menu !== null || contextMenu !== null || showStats || dragging || manualPin
     void desktop.playerWindow({ action: 'pin', pinned })
-  }, [hovered, menu, contextMenu, showStats, dragging, manualPin])
+  }, [menu, contextMenu, showStats, dragging, manualPin])
 
   const audioTracks = p.tracks.filter((t) => t.type === 'audio')
   const subTracks = p.tracks.filter((t) => t.type === 'sub')
@@ -371,10 +386,8 @@ export function PlayerHud() {
     } else if (action === 'seek') {
       void desktop.control({ action: 'seekBy', delta: dir * 5 })
     } else if (action === 'speed') {
-      let idx = SPEEDS.findIndex((s) => Math.abs(s - p.speed) < 0.01)
-      if (idx === -1) idx = SPEEDS.indexOf(1)
-      const nextIdx = Math.max(0, Math.min(SPEEDS.length - 1, idx + dir))
-      if (nextIdx !== idx) void desktop.control({ action: 'speed', value: SPEEDS[nextIdx] })
+      const next = stepPlaybackSpeed(p.speed, dir)
+      if (next !== p.speed) void desktop.control({ action: 'speed', value: next })
     }
   }
 
@@ -427,7 +440,15 @@ export function PlayerHud() {
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onLostPointerCapture={endDrag}
-      onMouseMove={() => void desktop.playerWindow({ action: 'wake' })}
+      onMouseMove={(e) => {
+        const last = lastPointer.current
+        lastPointer.current = { x: e.screenX, y: e.screenY }
+        // Showing a window under a stationary mouse can synthesize enter/move events.
+        // The native screen-coordinate watcher also handles the very first real move.
+        if (last && (last.x !== e.screenX || last.y !== e.screenY) && (e.movementX || e.movementY)) {
+          void desktop.playerWindow({ action: 'wake' })
+        }
+      }}
       onWheel={handleWheel}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) e.preventDefault()
@@ -480,11 +501,7 @@ export function PlayerHud() {
         </div>
       )}
 
-      <div
-        className="hud-top"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-      >
+      <div className="hud-top">
         <div className="lights flex">
           <button
             aria-label="关闭播放器"
@@ -557,11 +574,7 @@ export function PlayerHud() {
       </div>
 
       {showStats && (
-        <aside
-          className="hud-stats"
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
-        >
+        <aside className="hud-stats">
           <div>
             <span>解码方式</span>
             <b title={p.decoder}>{decoderDetail}</b>
@@ -643,11 +656,7 @@ export function PlayerHud() {
         </div>
       )}
 
-      <div
-        className="hud-dock"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-      >
+      <div className="hud-dock">
         {menu && (
           <div
             key={menu}
@@ -890,6 +899,7 @@ export function PlayerHud() {
                         <span className="hud-tools-label">画面调色</span>
                         <button
                           className="hud-tools-link"
+                          title="还原画面调色 (Q)"
                           onClick={() => void desktop.control({ action: 'resetEq' })}
                         >
                           一键还原
@@ -900,7 +910,7 @@ export function PlayerHud() {
                           const value = eq[field.key] ?? 0
                           const pct = ((value + 50) / 100) * 100
                           return (
-                            <label key={field.key} className="hud-eq-row">
+                            <label key={field.key} className="hud-eq-row" title={{ brightness: 'W / E', contrast: 'R / T', saturation: 'Y / U', gamma: 'Alt+W / Alt+E' }[field.key]}>
                               <span>{field.label}</span>
                               <input
                                 type="range"
@@ -1016,6 +1026,7 @@ export function PlayerHud() {
                           onClick={() =>
                             void desktop.control({ action: 'screenshot', withSub: true })
                           }
+                          title="保存含字幕截图 (Ctrl+Alt+E)"
                         >
                           <Camera size={14} />
                           <span>含字幕</span>
@@ -1024,6 +1035,7 @@ export function PlayerHud() {
                           onClick={() =>
                             void desktop.control({ action: 'screenshot', withSub: false })
                           }
+                          title="保存原画截图 (Ctrl+E)"
                         >
                           <Camera size={14} />
                           <span>原画</span>
@@ -1206,7 +1218,7 @@ export function PlayerHud() {
             <button
               className={`hud-speed ${menu === 'speed' ? 'active' : ''}`}
               aria-label="播放速度"
-              title="播放速度"
+              title="播放速度：X 减速 / C 加速 / Z 恢复 1×"
               onClick={() => setMenu(menu === 'speed' ? null : 'speed')}
             >
               {p.speed}×

@@ -2,6 +2,7 @@ import { app, BrowserWindow, screen, type WebFrameMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { defaults, type Preferences } from '../../shared/preferences'
+import { matchPlayerShortcut, playerShortcuts, type PlayerShortcut } from '../../shared/playerShortcuts'
 import type { Playback, PlayerWindowCommand } from '../../shared/types'
 
 type WindowState = { bounds?: Electron.Rectangle; maximized?: boolean }
@@ -21,7 +22,7 @@ export class PlayerWindow {
   private dragSize?: { width: number; height: number }
   private dragTimer?: NodeJS.Timeout
   private savedState?: WindowState
-  private controlsHidden = false
+  private controlsHidden = true
   private pinned = false
   private closed = false
   private fullscreen = false
@@ -35,6 +36,7 @@ export class PlayerWindow {
     private callbacks: {
       onClose: () => void
       onArrow: (key: string, phase: string) => void
+      onShortcut?: (key: PlayerShortcut) => void
       onFullscreenChange: (fullscreen: boolean) => void
       onPauseForMinimize?: () => void
       onHudVisibilityChange?: (visible: boolean) => void
@@ -48,11 +50,8 @@ export class PlayerWindow {
   configure(next: Preferences) {
     this.preferences = next
     if (!this.isOpen) return
-    if (this.shouldStayVisible()) {
-      this.wakeHud()
-    } else {
-      this.scheduleHide()
-    }
+    if (this.shouldStayVisible()) this.wakeHud()
+    else if (!this.controlsHidden) this.scheduleHide()
   }
 
   private loadState(): WindowState | undefined {
@@ -195,7 +194,7 @@ export class PlayerWindow {
     }
     this.closed = false
     this.lastPlayback = undefined
-    this.controlsHidden = false
+    this.controlsHidden = true
     this.pinned = false
     this.fullscreen = false
     this.restoreBounds = undefined
@@ -251,15 +250,21 @@ export class PlayerWindow {
     this.host = host
     this.hud = hud
     for (const win of [host, hud]) {
-      win.webContents.on('before-input-event', (_event, input) => {
+      // The HUD has its own DOM handler, where editable targets and menus are known.
+      if (win === host) win.webContents.on('before-input-event', (event, input) => {
+        if (input.isComposing) return
+        const shortcut = matchPlayerShortcut(input.key, input.control, input.alt, input.shift, input.meta)
+        if (shortcut && input.type === 'keyDown') {
+          event.preventDefault()
+          if (!input.isAutoRepeat || playerShortcuts[shortcut].repeat) this.callbacks.onShortcut?.(shortcut)
+          return
+        }
         const key = input.code === 'ArrowLeft' || input.code === 'ArrowRight' ? input.code : input.key
         if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
         if (input.type === 'keyDown' && (input.control || input.alt || input.meta || input.shift)) return
         if (input.type !== 'keyDown' && input.type !== 'keyUp') return
-        // Cancelling keyDown here also suppresses its matching keyUp in Chromium.
-        // Prevent the default slider action in the HUD's DOM handler instead.
         if (input.type === 'keyDown' && input.isAutoRepeat) return
-        // A tap wakes the controls through the seek event. Holding must stay unobtrusive.
+        // Preserve both edges for the tap/hold state machine.
         this.callbacks.onArrow(key, input.type === 'keyUp' ? 'up' : 'down')
       })
       win.on('blur', () => this.callbacks.onArrow('', 'cancel'))
@@ -274,10 +279,10 @@ export class PlayerWindow {
     host.on('resize', syncAndSave)
     host.on('maximize', syncAndSave)
     host.on('unmaximize', syncAndSave)
-    host.on('focus', () => this.wakeHud())
+    host.on('focus', () => this.showHudSurface())
     host.on('restore', () => {
       sync()
-      this.wakeHud()
+      this.showHudSurface()
     })
     host.on('minimize', () => {
       this.callbacks.onArrow('', 'cancel')
@@ -301,7 +306,7 @@ export class PlayerWindow {
       this.sendPlayback()
       if (!this.closed && host.isVisible() && !host.isMinimized()) {
         this.syncBounds()
-        this.wakeHud()
+        this.showHudSurface()
       }
     })
 
@@ -331,7 +336,7 @@ export class PlayerWindow {
         host.maximize()
       }
       this.syncBounds()
-      this.wakeHud()
+      this.showHudSurface()
     }
     return this.getWid()
   }
@@ -358,17 +363,10 @@ export class PlayerWindow {
     })
   }
 
-  private canWatchPointer() {
-    return (
-      this.lastPlayback?.status === 'playing' ||
-      (this.lastPlayback?.status === 'paused' && this.preferences.hideControlsOnPause)
-    )
-  }
-
   // Fully transparent areas can pass pointer input to the mpv child HWND.
   // Check movement in window coordinates even when mpv sends no mouse-pos events.
   private watchPointer() {
-    if (this.pointerTimer || !this.canWatchPointer()) return
+    if (this.pointerTimer) return
     let previous = screen.getCursorScreenPoint()
     this.pointerTimer = setInterval(() => {
       const point = screen.getCursorScreenPoint()
@@ -390,20 +388,12 @@ export class PlayerWindow {
 
   private shouldStayVisible() {
     const p = this.lastPlayback
-    if (this.pinned || !p) return true
-    return (
-      !!p.buffering ||
-      !!p.seeking ||
-      p.status === 'idle' ||
-      p.status === 'loading' ||
-      p.status === 'failed' ||
-      (p.status === 'paused' && !this.preferences.hideControlsOnPause)
-    )
+    return this.pinned || p?.status === 'failed' || (p?.status === 'paused' && !this.preferences.hideControlsOnPause)
   }
 
   private scheduleHide() {
     this.clearHideTimer()
-    if (this.shouldStayVisible()) return
+    if (this.controlsHidden || this.shouldStayVisible()) return
     this.hideTimer = setTimeout(() => {
       this.hideTimer = undefined
       if (!this.closed && !this.shouldStayVisible()) {
@@ -414,7 +404,9 @@ export class PlayerWindow {
     }, this.preferences.hudHideDelayMs)
   }
 
-  wakeHud() {
+  // Keep the transparent input surface, wait indicator and short toasts alive
+  // without revealing transport controls when playback or window focus changes.
+  private showHudSurface() {
     if (!this.host || !this.hud || this.closed || this.host.isDestroyed() || this.hud.isDestroyed())
       return
     if (!this.host.isVisible() || this.host.isMinimized() || !this.hudReady) return
@@ -422,11 +414,16 @@ export class PlayerWindow {
       this.syncBounds()
       this.hud.showInactive()
     }
+    this.watchPointer()
+    return true
+  }
+
+  wakeHud() {
+    if (!this.showHudSurface()) return
     if (this.controlsHidden) {
       this.setControlsHidden(false)
       this.sendPlayback()
     }
-    this.watchPointer()
     this.scheduleHide()
   }
 
@@ -444,21 +441,19 @@ export class PlayerWindow {
       prev?.fullscreen !== playback.fullscreen ||
       prev?.syncFailed !== playback.syncFailed
     this.lastPlayback = playback
-    if (changed) {
-      if (!this.canWatchPointer()) this.stopPointerWatch()
-      this.setControlsHidden(false)
-      this.wakeHud()
-      this.sendPlayback()
-      return
-    }
-    // A hold has its own small badge. Deliver both edges even to a hidden HUD,
-    // without treating key release as input that should bring back the dock.
     const boostChanged = prev?.boostSpeed !== playback.boostSpeed
-    if (boostChanged && !this.shouldStayVisible()) {
+    const entry = !prev || prev.status !== playback.status || prev.timelineId !== playback.timelineId
+    if (this.shouldStayVisible()) {
+      this.clearHideTimer()
+      this.setControlsHidden(false)
+    } else if (entry || boostChanged) {
       this.clearHideTimer()
       this.setControlsHidden(true)
     }
-    if (boostChanged || !this.controlsHidden || this.shouldStayVisible()) {
+    if (entry) this.showHudSurface()
+    // Buffering, seek progress, skip prompts and toasts have their own overlays.
+    // Deliver those updates even when hidden; never use a passive event to wake the dock.
+    if (entry || changed || boostChanged || !this.controlsHidden || playback.buffering || playback.seeking) {
       this.sendPlayback()
     }
   }
@@ -468,7 +463,7 @@ export class PlayerWindow {
     if (this.host.isMinimized()) this.host.restore()
     this.host.show()
     this.host.focus()
-    this.wakeHud()
+    this.showHudSurface()
   }
 
   private setMini(value: boolean) {
@@ -490,7 +485,7 @@ export class PlayerWindow {
     }
     this.syncBounds()
     this.sendPlayback()
-    this.wakeHud()
+    this.showHudSurface()
   }
 
   setFullScreen(value: boolean) {
@@ -505,20 +500,24 @@ export class PlayerWindow {
       this.host.setBounds(display.bounds)
       this.syncBounds()
       this.callbacks.onFullscreenChange(true)
-      this.wakeHud()
+      this.showHudSurface()
     } else {
       this.fullscreen = false
       this.host.setFullScreen(false)
       if (this.restoreBounds) this.host.setBounds(this.restoreBounds)
       this.syncBounds()
       this.callbacks.onFullscreenChange(false)
-      this.wakeHud()
+      this.showHudSurface()
     }
   }
 
   handleCommand(cmd: PlayerWindowCommand) {
     if (!this.host || this.host.isDestroyed()) return
-    if (cmd.action === 'close') {
+    if (cmd.action === 'sync') {
+      this.sendPlayback()
+    } else if (cmd.action === 'arrow') {
+      this.callbacks.onArrow(cmd.key, cmd.phase)
+    } else if (cmd.action === 'close') {
       this.callbacks.onClose()
     } else if (cmd.action === 'minimize') {
       if (this.preferences.minimizeBehavior === 'mini') {

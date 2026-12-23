@@ -213,6 +213,7 @@ async function start() {
     {
       onClose: () => stop(),
       onArrow: (key, phase) => player.arrow(key, phase),
+      onShortcut: (key) => player.control({ action: 'shortcut', key }),
       onFullscreenChange: (fs) => player.setFullscreen(fs),
       onPauseForMinimize: () => {
         if (player.state.status === 'playing') player.control({ action: 'pause' })
@@ -230,7 +231,7 @@ async function start() {
     request: number,
     source: Omit<
       Parameters<Player['open']>[0],
-      'wid' | 'fullscreen' | 'onMouseActivity' | 'onClientMessage'
+      'wid' | 'fullscreen' | 'onClientMessage'
     >,
   ) => {
     if (closing || request !== playRequest) return
@@ -242,7 +243,6 @@ async function start() {
         ...source,
         wid,
         fullscreen: playerWin!.isFullScreen,
-        onMouseActivity: () => playerWin?.wakeHud(),
         onClientMessage: (args) => {
           if (args[0] === 'toggle-fullscreen') playerWin?.handleCommand({ action: 'fullscreen' })
           else if (args[0] === 'exit-fullscreen') playerWin?.setFullScreen(false)

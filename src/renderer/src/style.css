@@ -719,6 +719,12 @@ progress::-webkit-progress-bar {
   gap: 11px;
   margin-top: 20px;
 }
+.resume-stamp {
+  font-size: 0.85em;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .detail-actions .detail-play {
   flex: none;
   height: 42px;

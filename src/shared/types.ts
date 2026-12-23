@@ -1,4 +1,5 @@
 import type { Preferences, Segment } from './preferences'
+import type { PlayerShortcut } from './playerShortcuts'
 export type Endpoint = { url: string; userAgent: string; referer: string }
 export type Login = Endpoint & { username: string; password: string }
 export type Account = { id: string; name: string; username: string }
@@ -311,6 +312,7 @@ export const idle: Playback = {
   tracks: [],
 }
 export type Controls =
+  | { action: 'shortcut'; key: PlayerShortcut }
   | { action: 'skipSegment' | 'dismissSegment' }
   | { action: 'next' | 'previous' | 'toggleAutoplay' }
   | { action: 'jump' | 'remove' | 'variant'; index: number }
@@ -340,7 +342,8 @@ export type Controls =
   | { action: 'setZoom'; value: number }
   | { action: 'setAudioDevice'; name: string }
 export type PlayerWindowCommand =
-  | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' }
+  | { action: 'close' | 'minimize' | 'maximize' | 'fullscreen' | 'mini' | 'wake' | 'sync' }
+  | { action: 'arrow'; key: 'ArrowLeft' | 'ArrowRight'; phase: 'down' | 'up' }
   | { action: 'pin'; pinned: boolean }
   | { action: 'drag'; dx: number; dy: number }
 export type PlayInput =

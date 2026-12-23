@@ -2,14 +2,7 @@ import { useEffect, useRef, useState, type InputHTMLAttributes, type PointerEven
 import { LoaderCircle } from 'lucide-react'
 import type { Bookmark, Playback } from '../../shared/types'
 
-export function clock(n: number) {
-  if (!Number.isFinite(n) || n < 0) return '00:00'
-  const h = Math.floor(n / 3600)
-  const m = Math.floor(n / 60) % 60
-  const s = Math.floor(n % 60)
-  if (h > 0) return [h, m, s].map((x) => String(x).padStart(2, '0')).join(':')
-  return [m, s].map((x) => String(x).padStart(2, '0')).join(':')
-}
+import { clock } from '../../shared/playbackTime'
 
 function nearestCached(cache: Map<number, string>, second: number, radius: number) {
   let best = ''

@@ -146,7 +146,7 @@ export function PlayerContextMenu({
           onClick={() => act(() => void window.desktop.control({ action: 'resetEq' }))}
         >
           <RotateCcw size={14} />
-          <span>还原画面调色</span>
+          <span>还原画面调色</span><small>Q</small>
         </button>
       </section>
 
@@ -228,6 +228,7 @@ export function PlayerContextMenu({
         <div className="hud-context-pills">
           <button
             role="menuitem"
+            title="保存含字幕截图 (Ctrl+Alt+E)"
             onClick={() => act(() => void window.desktop.control({ action: 'screenshot', withSub: true }))}
           >
             <Camera size={14} />
@@ -235,6 +236,7 @@ export function PlayerContextMenu({
           </button>
           <button
             role="menuitem"
+            title="保存原画截图 (Ctrl+E)"
             onClick={() => act(() => void window.desktop.control({ action: 'screenshot', withSub: false }))}
           >
             <Camera size={14} />

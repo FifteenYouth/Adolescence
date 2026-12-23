@@ -131,7 +131,7 @@ function basename(path: string) {
   return path.split(/[\\/]/).pop() || path
 }
 
-function Row({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
+function Row({ title, detail, children }: { title: string; detail?: string; children?: ReactNode }) {
   return (
     <div className="pref-row">
       <div>
@@ -783,6 +783,14 @@ export function Settings({
                 </Row>
               </div>
 
+              <h2>播放器快捷键</h2>
+              <div className="pref-group">
+                <Row title="播放速度" detail="X / C 降低、提高一档；Z 恢复 1×。" />
+                <Row title="保存截图" detail="Ctrl+E 保存无字幕原画；Ctrl+Alt+E 保存含字幕截图。" />
+                <Row title="画面调色" detail="W / E 亮度、R / T 对比度、Y / U 饱和度：前者减、后者加。Alt+W / Alt+E 调整 Gamma（本应用）；Q 全部还原。" />
+                <Row title="画面与声音" detail="Alt+K 旋转；Ctrl+Z 水平镜像；Ctrl+P 垂直翻转。↑ / ↓ 调整音量；M 静音。" />
+              </div>
+
               <h2>跳转与长按</h2>
               <div className="pref-group">
                 <Row title="快进秒数">
@@ -852,7 +860,7 @@ export function Settings({
                     change={change('wheelAction')}
                   />
                 </Row>
-                <Row title="控制栏隐藏延时">
+                <Row title="控制栏隐藏延时" detail="起播、续播时默认隐藏；移动鼠标后显示，并按此延时收起。">
                   <Choice
                     title="控制栏隐藏延时"
                     items={hudHideDelayOptions}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Film, Heart, Play, ListPlus } from 'lucide-react'
 import { MetadataTools } from './MetadataTools'
 import { LOCAL_SERVER_ID, type Movie } from '../../shared/types'
+import { resumeElapsed } from '../../shared/playbackTime'
 
 export type Actions = {
   append?: (item: Movie) => void
@@ -56,13 +57,15 @@ export function Card({ item, actions, poster = false }: { item: Movie; actions: 
   const fallback = useArtwork(actions.server, item, 'card',
     seen && art !== item && primary.isFetched && !primary.data)
   const data = primary.data || (primary.isFetched ? fallback.data : undefined)
-  const watching = item.duration > item.resume && item.resume > 0
+  const elapsed = resumeElapsed(item.resume, item.duration)
+  const watching = !!elapsed && item.duration > 0
   const isSeries = item.type === 'Series'
   const displayTitle = item.type === 'Episode' && item.seriesName ? item.seriesName : item.title
-  const metaText = watching
+  const metaText = elapsed
     ? [
         item.type === 'Episode' ? epShortCode(item) : null,
-        '剩余 ' + Math.ceil((item.duration - item.resume) / 60) + ' 分钟',
+        '已播 ' + elapsed,
+        watching ? '剩余 ' + Math.ceil((item.duration - item.resume) / 60) + ' 分钟' : null,
       ]
         .filter(Boolean)
         .join(' · ')

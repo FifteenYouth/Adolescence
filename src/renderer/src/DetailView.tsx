@@ -13,6 +13,7 @@ import type {
   StreamSelection,
 } from '../../shared/types'
 import { useVisible } from './MediaCard'
+import { resumeElapsed } from '../../shared/playbackTime'
 
 const desktop = window.desktop
 
@@ -178,7 +179,8 @@ function EpisodeCard({
     staleTime: 300000,
     queryFn: () => desktop.image({ server, id: ep.id, type: ep.image! }),
   })
-  const watching = ep.duration > ep.resume && ep.resume > 0
+  const elapsed = resumeElapsed(ep.resume, ep.duration)
+  const watching = !!elapsed && ep.duration > 0
   const title = (ep.episodeNumber !== undefined ? '第 ' + ep.episodeNumber + ' 集 · ' : '') + ep.title
   return (
     <article className="ep-card">
@@ -199,7 +201,7 @@ function EpisodeCard({
         </span>
         <span className="ep-meta">
           <strong className="truncate">{title}</strong>
-          {ep.duration > 0 && <small>{Math.ceil(ep.duration / 60)} 分钟</small>}
+          {elapsed ? <small>已播 {elapsed}</small> : ep.duration > 0 && <small>{Math.ceil(ep.duration / 60)} 分钟</small>}
         </span>
         {ep.overview && <span className="ep-overview">{ep.overview}</span>}
       </button>
@@ -413,7 +415,8 @@ export function DetailView({
     ])
     setRevision(n => n + 1)
   }
-  const hasResume = playTarget.resume > 0 && playTarget.duration > playTarget.resume
+  const elapsed = resumeElapsed(playTarget.resume, playTarget.duration)
+  const hasResume = elapsed !== undefined
   const playLabel = isSeries
     ? targetEpisode
       ? `${hasResume ? '继续播放' : '播放'} ${epCode(playTarget)}`
@@ -516,6 +519,7 @@ export function DetailView({
             <button className="pill primary detail-play" onClick={() => play(playTarget.id)}>
               <Play size={16} fill="currentColor" />
               {playLabel}
+              {elapsed && <small className="resume-stamp">已播 {elapsed}</small>}
             </button>
             {hasResume && (
               <button className="pill detail-sec" onClick={() => play(playTarget.id, true)}>

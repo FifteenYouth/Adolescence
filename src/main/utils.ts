@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { shortcutKeys } from '../shared/playerShortcuts'
 
 export class UserError extends Error {}
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/)
@@ -77,6 +78,7 @@ export const bookmarkInput = z.object({
   note: z.string().trim().max(240),
 })
 export const control = z.union([
+  z.object({ action: z.literal('shortcut'), key: z.enum(shortcutKeys) }),
   z.object({ action: z.enum(['skipSegment', 'dismissSegment']) }),
   z.object({ action: z.enum(['next', 'previous', 'toggleAutoplay']) }),
   z.object({ action: z.enum(['jump', 'remove', 'variant']), index: z.int().nonnegative() }),
@@ -123,7 +125,8 @@ export const control = z.union([
   z.object({ action: z.literal('setAudioDevice'), name: z.string().trim().min(1).max(256) }),
 ])
 export const playerWindowCommand = z.union([
-  z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake']) }),
+  z.object({ action: z.literal('arrow'), key: z.enum(['ArrowLeft', 'ArrowRight']), phase: z.enum(['down', 'up']) }),
+  z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake', 'sync']) }),
   z.object({ action: z.literal('pin'), pinned: z.boolean() }),
   z.object({
     action: z.literal('drag'),
