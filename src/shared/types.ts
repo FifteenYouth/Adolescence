@@ -480,7 +480,8 @@ export type UpdateState = {
 }
 export interface Desktop {
   preferences(): Promise<Preferences>
-  savePreferences(input: Preferences): Promise<Preferences>
+  savePreferences(patch: Partial<Preferences>): Promise<Preferences>
+  onPreferencesChanged(fn: (value: Preferences) => void): () => void
   clearCache(): Promise<void>
   checkConnection(): Promise<boolean>
   session(): Promise<Session>
@@ -575,7 +576,7 @@ export interface Desktop {
   subscribe(fn: (p: Playback) => void): () => void
   subscribeUpdate(fn: (state: UpdateState) => void): () => void
 }
-export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'pathForFile'>
+export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'onPreferencesChanged' | 'pathForFile'>
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 declare global {
   interface Window {

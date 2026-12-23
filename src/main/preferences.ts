@@ -95,7 +95,10 @@ const schema = z.strictObject({
   volumeMax: z.literal([...volumeMaxOptions]),
 
   hudStyle: z.enum(['standard', 'minimal']),
-  hudOpacity: z.literal([...hudOpacityOptions]),
+  // Older installs used 55–92% black glass. Migrate only that field; retain
+  // the owner's other preferences and allow the new light-touch levels thereafter.
+  hudOpacity: z.preprocess((v) => typeof v === 'number' && [55, 66, 80, 92].includes(v)
+    ? defaults.hudOpacity : v, z.literal([...hudOpacityOptions])),
   hideControlsOnPause: z.boolean(),
   showTopTitle: z.boolean(),
   liftSubtitlesWithHud: z.boolean(),
@@ -160,6 +163,7 @@ const schema = z.strictObject({
   ).max(32),
 })
 
+const patchSchema = schema.partial()
 const legacyKeys = ['showLocalVideoEntry'] as const
 
 export class PreferenceStore {
@@ -173,6 +177,12 @@ export class PreferenceStore {
     } catch {
       /* First launch or an unreadable preferences file. Never touch accounts here. */
     }
+  }
+  patch(input: unknown) {
+    const parsed = patchSchema.safeParse(input)
+    if (!parsed.success) throw new UserError('请检查设置范围，部分选项超出允许值。')
+    // Merge at the persistence boundary, not against a renderer's stale full copy.
+    return this.save({ ...this.value, ...parsed.data })
   }
   save(input: unknown) {
     const parsed = schema.safeParse(input)

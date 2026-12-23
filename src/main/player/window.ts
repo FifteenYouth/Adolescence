@@ -49,6 +49,7 @@ export class PlayerWindow {
 
   configure(next: Preferences) {
     this.preferences = next
+    if (this.hudReady && this.hud && !this.hud.isDestroyed()) this.hud.webContents.send('preferences-changed', next)
     if (!this.isOpen) return
     if (this.shouldStayVisible()) this.wakeHud()
     else if (!this.controlsHidden) this.scheduleHide()

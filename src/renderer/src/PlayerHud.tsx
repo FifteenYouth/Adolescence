@@ -1,3 +1,4 @@
+import { isSubtitleFile } from '../../shared/subtitles'
 import { ChoiceMenu } from './ChoiceMenu'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
@@ -47,6 +48,8 @@ import { clock } from '../../shared/playbackTime'
 import { matchPlayerShortcut, playerShortcuts, stepPlaybackSpeed } from '../../shared/playerShortcuts'
 import { ConnectionNotice } from './ConnectionNotice'
 import { PlayerContextMenu } from './PlayerContextMenu'
+import { resolveTheme } from './theme'
+import './player-glass.css'
 
 const desktop = window.desktop
 const SPEEDS = [...speedOptions]
@@ -62,7 +65,6 @@ const EQ_FIELDS: { key: keyof VideoEq; label: string }[] = [
   { key: 'saturation', label: '饱和度' },
   { key: 'gamma', label: 'Gamma' },
 ]
-const SUB_EXT_RE = /\.(srt|ass|ssa|vtt|sup|sub)$/i
 
 function mbps(bits: number) {
   return (bits / 1e6).toFixed(bits < 1e6 ? 2 : 1) + ' Mbps'
@@ -88,6 +90,8 @@ function pressureLabel(pressure: NonNullable<Playback['networkPressure']>) {
 export function PlayerHud() {
   const [p, setPlayback] = useState<Playback>(idle)
   const [prefs, setPrefs] = useState<Preferences>(defaults)
+  const [systemDark, setSystemDark] = useState(() => resolveTheme('system') === 'dark')
+  const prefsRevision = useRef(0)
   const { slider, position: current, dragging } = useTimeline(p)
   const [menu, setMenu] = useState<'audio' | 'sub' | 'speed' | 'queue' | 'variant' | 'tools' | null>(
     null,
@@ -110,10 +114,11 @@ export function PlayerHud() {
   const itemKey = p.itemId || p.title || 'local'
 
   const loadPrefs = useCallback(() => {
+    const revision = ++prefsRevision.current
     void desktop
       .preferences()
       .then((next) => {
-        if (next) setPrefs(next)
+        if (next && revision === prefsRevision.current) setPrefs(next)
       })
       .catch(() => {})
   }, [])
@@ -130,10 +135,26 @@ export function PlayerHud() {
   }, [itemKey])
 
   useEffect(() => {
+    const stop = desktop.onPreferencesChanged?.((next) => {
+      ++prefsRevision.current
+      setPrefs(next)
+    })
     loadPrefs()
     window.addEventListener('focus', loadPrefs)
-    return () => window.removeEventListener('focus', loadPrefs)
+    return () => {
+      ++prefsRevision.current
+      stop?.()
+      window.removeEventListener('focus', loadPrefs)
+    }
   }, [loadPrefs])
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const update = () => setSystemDark(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
 
   useEffect(() => {
     if (p.status === 'loading') loadPrefs()
@@ -317,7 +338,7 @@ export function PlayerHud() {
     void desktop
       .selectSubtitleFile()
       .then((subPath) => {
-        if (subPath) void desktop.control({ action: 'loadSubtitle', path: subPath })
+        if (subPath) return desktop.control({ action: 'loadSubtitle', path: subPath })
       })
       .catch(() => {})
   }, [])
@@ -405,11 +426,11 @@ export function PlayerHud() {
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     const files = Array.from(e.dataTransfer.files)
-    const subFile = files.find((f) => SUB_EXT_RE.test(f.name))
+    const subFile = files.find((f) => isSubtitleFile(f.name))
     if (!subFile) return
-    const filePath = (subFile as File & { path?: string }).path
+    const filePath = desktop.pathForFile?.(subFile)
     if (typeof filePath === 'string' && filePath.trim()) {
-      void desktop.control({ action: 'loadSubtitle', path: filePath })
+      void desktop.control({ action: 'loadSubtitle', path: filePath }).catch(() => {})
     }
   }
 
@@ -420,7 +441,8 @@ export function PlayerHud() {
     setContextMenu({ x: e.clientX, y: e.clientY })
   }
 
-  const hudAlpha = Math.max(0.1, Math.min(1, (prefs.hudOpacity ?? 66) / 100))
+  const hudAlpha = Math.max(0.12, Math.min(0.4, (prefs.hudOpacity <= 40 ? prefs.hudOpacity : defaults.hudOpacity) / 100))
+  const hudTheme = prefs.theme === 'system' ? (systemDark ? 'dark' : 'light') : prefs.theme
   const aspect = p.aspect ?? 'auto'
   const fit = p.fit ?? 'contain'
   const rotate = p.rotate ?? 0
@@ -442,6 +464,7 @@ export function PlayerHud() {
         (prefs.hudStyle === 'minimal' ? ' hud-minimal' : '')
       }
       style={{ ['--hud-alpha' as string]: String(hudAlpha) } as CSSProperties}
+      data-hud-theme={hudTheme}
       data-wait={wait}
       data-state={p.status}
       data-fullscreen={p.fullscreen ? 'true' : 'false'}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Download, FileCode2, Link2, Upload } from 'lucide-react'
 import type { Preferences } from '../../shared/preferences'
 
@@ -16,15 +16,19 @@ const BLOCKED_HINTS = [
 export function AutoProfilesSettings({
   p,
   setPref,
+  flush,
   notify,
   warn,
 }: {
   p: Preferences
+  flush: () => Promise<boolean>
   setPref: <K extends keyof Preferences>(key: K, value: Preferences[K]) => void
   notify: (msg: string) => void
   warn: (msg: string) => void
 }) {
-  const [expertText, setExpertText] = useState((p.expertMpvArgs ?? []).join('\n'))
+  const savedText = (p.expertMpvArgs ?? []).join('\n')
+  const [expertText, setExpertText] = useState(savedText)
+  useEffect(() => setExpertText(savedText), [savedText])
   const [busy, setBusy] = useState('')
 
   function toggleProfile(id: string) {
@@ -35,7 +39,7 @@ export function AutoProfilesSettings({
   }
 
   function applyExpertText(text: string) {
-    setExpertText(text)
+    if (text === savedText) return
     const lines = text
       .split(/\r?\n/)
       .map((l) => l.trim())
@@ -56,6 +60,7 @@ export function AutoProfilesSettings({
     if (busy) return
     setBusy('export')
     try {
+      if (!await flush()) return
       const path = await window.desktop.exportPreferences()
       if (path) notify(`已导出配置（已自动剔除私密凭据）`)
     } catch (e) {
@@ -69,6 +74,7 @@ export function AutoProfilesSettings({
     if (busy) return
     setBusy('import')
     try {
+      if (!await flush()) return
       const loaded = await window.desktop.importPreferences()
       if (loaded) {
         setExpertText((loaded.expertMpvArgs ?? []).join('\n'))
@@ -162,13 +168,15 @@ export function AutoProfilesSettings({
         <summary><FileCode2 size={14} /> 专家附加 mpv 参数（高级）</summary>
         <div className="pref-group">
           <div className="pref-row pref-row-stack">
-            <small>每行一条 --参数=值；自动拦截 --input-ipc-server、--wid、--script、--vo、--config-dir 等危险参数。</small>
+            <small>每行一条 --参数=值，离开输入框或按 Ctrl+Enter 保存，下次打开视频时加载。自动拦截 --input-ipc-server、--wid、--script、--vo、--config-dir 等危险参数。</small>
             <textarea
               className="scrape-input pref-expert-textarea"
               rows={4}
               placeholder="--correct-pts=yes"
               value={expertText}
-              onChange={(e) => applyExpertText(e.target.value)}
+              onChange={(e) => setExpertText(e.target.value)}
+              onBlur={(e) => applyExpertText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && e.ctrlKey) e.currentTarget.blur() }}
             />
           </div>
         </div>

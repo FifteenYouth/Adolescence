@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { ChildProcess, spawn } from 'node:child_process'
 import { createConnection, Socket } from 'node:net'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -113,6 +116,34 @@ function playing(holdSpeed = 2.5) {
   const messages = () => write.mock.calls.map(([line]) => JSON.parse(String(line)))
   return { player, hud, latest, commands, messages, event, bindings }
 }
+
+it('leaves subtitles at their original position unless lift is enabled, and restores them live', () => {
+  const { player, commands } = playing()
+  const prefs = { ...defaults, holdSpeed: 2.5, position: 98 }
+  player.configure(prefs)
+  player.control({ action: 'hudLift', active: true })
+  expect(commands().filter(c => c[1] === 'sub-pos')).toEqual([['set_property', 'sub-pos', 98]])
+  player.configure({ ...prefs, liftSubtitlesWithHud: true })
+  player.configure(prefs)
+  expect(commands().filter(c => c[1] === 'sub-pos').map(c => c[2])).toEqual([98, 88, 98])
+})
+
+it('applies changed playback defaults without spamming mpv on unrelated settings or breaking a held key', () => {
+  const { player, commands } = playing()
+  const prefs = { ...defaults, holdSpeed: 2.5, theme: 'dark' as const }
+  player.configure(prefs)
+  expect(commands()).toEqual([])
+  player.configure({ ...prefs, speed: 2 })
+  expect(commands()).toEqual([['set_property', 'speed', 2]])
+  expect(player.state.speed).toBe(2)
+  player.arrow('ArrowRight', 'down')
+  vi.advanceTimersByTime(prefs.holdDelayMs + 1)
+  player.configure({ ...prefs, speed: 3 })
+  expect(commands().filter(c => c[1] === 'speed').at(-1)).toEqual(['set_property', 'speed', 2.5])
+  player.arrow('ArrowRight', 'up')
+  expect(commands().filter(c => c[1] === 'speed').at(-1)).toEqual(['set_property', 'speed', 3])
+  expect(player.state.speed).toBe(3)
+})
 
 afterEach(() => {
   vi.clearAllTimers()
@@ -321,4 +352,29 @@ it('shows saved elapsed seconds, including unknown total and hour-long titles, n
   expect(resumeElapsed(5025, 0)).toBe('01:23:45')
   for (const position of [0, 0.5, -5, NaN, Infinity, 100, 101])
     expect(resumeElapsed(position, 100)).toBeUndefined()
+})
+
+
+it('waits for mpv to confirm an external subtitle and reports invalid TXT without changing tracks', () => {
+  const { player, event, messages, latest } = playing()
+  const dir = mkdtempSync(join(tmpdir(), 'ado-sub-ipc-'))
+  try {
+    const timed = join(dir, 'timed.txt')
+    writeFileSync(timed, '1\n00:00:00,000 --> 00:00:02,000\n字幕\n')
+    player.control({ action: 'loadSubtitle', path: timed })
+    const request = messages().at(-1)
+    expect(request.command).toEqual(['sub-add', timed, 'cached'])
+    expect(player.state.toast).toBeUndefined()
+    event({ request_id: request.request_id, error: 'success' })
+    expect(latest()?.toast?.text).toBe('已加载外挂字幕')
+    player.control({ action: 'loadSubtitle', path: timed })
+    event({ request_id: messages().at(-1).request_id, error: 'command error' })
+    expect(latest()?.toast?.text).toContain('加载失败')
+    const note = join(dir, 'plain.txt')
+    writeFileSync(note, 'A plain text note')
+    const count = messages().length
+    player.control({ action: 'loadSubtitle', path: note })
+    expect(messages()).toHaveLength(count)
+    expect(latest()?.toast?.text).toContain('时间轴')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

@@ -24,8 +24,9 @@ import {
 } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
 import { LocalFoldersSettings } from './LocalFoldersSettings'
-import { LocalScrapeSettings } from './LocalScrapeSettings'
+import { flushScrapeSettings, LocalScrapeSettings } from './LocalScrapeSettings'
 import { AutoProfilesSettings } from './AutoProfilesSettings'
+import { PreferenceEdits } from './preferenceEdits'
 import { UpdateSettings } from './UpdateSettings'
 import {
   accentColors,
@@ -104,7 +105,7 @@ function buildSections(mode: 'emby' | 'local' | 'connect') {
   const list: readonly [SettingsTab, string, typeof Palette][] = [
     ['appearance', '外观', Palette],
     ...(showFolders ? ([['folders', '文件夹', FolderOpen]] as [SettingsTab, string, typeof Palette][]) : []),
-    ...(showFolders ? ([['scrape', '元数据刮削', Sparkles]] as [SettingsTab, string, typeof Palette][]) : []),
+    ...(mode === 'local' ? ([['scrape', '元数据刮削', Sparkles]] as [SettingsTab, string, typeof Palette][]) : []),
     ['playback', '播放与操作', MonitorPlay],
     ['video', '视频与性能', Cpu],
     ['audio', '音频', Volume2],
@@ -235,6 +236,23 @@ function Mode({
   )
 }
 
+function SecondsInput({ label, value, change, warn }: {
+  label: string; value: number; change: (value: number) => void; warn: (message: string) => void
+}) {
+  const [draft, setDraft] = useState(String(value))
+  useEffect(() => setDraft(String(value)), [value])
+  return <input aria-label={label} type="number" min={0} max={600} step={1}
+    value={draft} onChange={(e) => setDraft(e.target.value)}
+    onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+    onBlur={() => {
+      const n = Number(draft)
+      if (!draft.trim() || !Number.isInteger(n) || n < 0 || n > 600) {
+        setDraft(String(value))
+        warn('时长应为 0 到 600 秒的整数，已保留原值。')
+      } else if (n !== value) change(n)
+    }} />
+}
+
 function emitAppearance(prefs: Preferences) {
   applyAppearance(prefs)
   window.dispatchEvent(new CustomEvent('adolescence-appearance', { detail: prefs }))
@@ -245,102 +263,77 @@ export function Settings({
   server,
   mode = 'emby',
   initialTab = 'appearance',
-  onAppearanceSaved,
+  onAppearanceChanged,
 }: {
   close: () => void
   server?: string
   mode?: 'emby' | 'local' | 'connect'
   initialTab?: SettingsTab
-  onAppearanceSaved?: (saved: Preferences) => void
+  onAppearanceChanged?: (current: Preferences) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const initialPrefsRef = useRef<Preferences | null>(null)
-  const savedRef = useRef(false)
+  const edits = useRef<PreferenceEdits | null>(null)
+  const closing = useRef(false)
   const cache = useQueryClient()
   const sections = buildSections(mode)
   const [tab, select] = useState<SettingsTab>(
     sections.some(([id]) => id === initialTab) ? initialTab : 'appearance',
   )
-  const [p, set] = useState<Preferences>(defaults)
+  const [p, render] = useState<Preferences>(defaults)
   const [ready, loaded] = useState(false)
   const [busy, lock] = useState(false)
+  const [saving, markSaving] = useState(false)
   const [notice, notify] = useState('')
   const [error, warn] = useState('')
 
   useEffect(() => {
+    let mounted = true, received = false
     const node = dialog.current!
     node.showModal()
-    void window.desktop
-      .preferences()
-      .then((data) => {
-        initialPrefsRef.current = data
-        set(data)
-        loaded(true)
-        emitAppearance(data)
-      })
-      .catch(() => warn('无法读取设置，请重新打开。'))
+    const writer = new PreferenceEdits(defaults, (patch) => window.desktop.savePreferences(patch),
+      (next, pending) => { if (mounted) { render(next); markSaving(pending) } },
+      (message) => { if (mounted) warn(message) })
+    edits.current = writer
+    const receive = (next: Preferences) => {
+      if (!mounted) return
+      received = true
+      writer.receive(next)
+      loaded(true)
+    }
+    const unsubscribe = window.desktop.onPreferencesChanged(receive)
+    void window.desktop.preferences().then((next) => {
+      if (!received) receive(next)
+    }).catch(() => { if (mounted && !received) warn('无法读取设置，请重新打开。') })
     return () => {
-      if (!savedRef.current && initialPrefsRef.current) {
-        emitAppearance(initialPrefsRef.current)
-      }
+      mounted = false
+      unsubscribe()
+      edits.current = null
       node.close()
     }
   }, [])
 
-  const {
-    theme,
-    glassClarity,
-    reduceTransparency,
-    accentColor,
-    ambientStrength,
-    cardRadius,
-    reduceMotion,
-    homeLayout,
-    shelfArtwork,
-  } = p
-
+  const { theme, glassClarity, reduceTransparency, accentColor, ambientStrength, cardRadius,
+    reduceMotion, homeLayout, shelfArtwork } = p
   useEffect(() => {
     if (!ready) return
-    applyAppearance({
-      theme,
-      glassClarity,
-      reduceTransparency,
-      accentColor,
-      ambientStrength,
-      cardRadius,
-      reduceMotion,
-    })
-    window.dispatchEvent(
-      new CustomEvent('adolescence-appearance', {
-        detail: {
-          theme,
-          glassClarity,
-          reduceTransparency,
-          accentColor,
-          ambientStrength,
-          cardRadius,
-          reduceMotion,
-          homeLayout,
-          shelfArtwork,
-        },
-      }),
-    )
-  }, [
-    ready,
-    theme,
-    glassClarity,
-    reduceTransparency,
-    accentColor,
-    ambientStrength,
-    cardRadius,
-    reduceMotion,
-    homeLayout,
-    shelfArtwork,
-  ])
+    localStorage.setItem('home-layout', homeLayout)
+    localStorage.setItem('home-artwork', shelfArtwork)
+    emitAppearance(p)
+    onAppearanceChanged?.(p)
+  }, [ready, theme, glassClarity, reduceTransparency, accentColor, ambientStrength, cardRadius,
+    reduceMotion, homeLayout, shelfArtwork])
 
-  function dismiss() {
-    if (initialPrefsRef.current) emitAppearance(initialPrefsRef.current)
-    close()
+  const set = (update: Preferences | ((current: Preferences) => Preferences)) => edits.current?.edit(update)
+  const flush = async () => await edits.current?.flush() !== false
+  async function dismiss() {
+    if (busy || closing.current) return
+    closing.current = true
+    // Escape can close a native dialog before the active text field blurs.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    try {
+      const [general, scraper] = await Promise.all([flush(), mode === 'local' ? flushScrapeSettings() : true])
+      if (general && scraper) close()
+    } finally { closing.current = false }
   }
 
   const change =
@@ -375,7 +368,7 @@ export function Settings({
       fastProbe: preset.fastProbe,
       cacheOnDisk: preset.cacheOnDisk,
     }))
-    notify(`已套用「${preset.label}」缓存策略，保存后生效`)
+    notify(`已套用「${preset.label}」缓存策略`)
     warn('')
   }
 
@@ -386,7 +379,7 @@ export function Settings({
       ...preset.patch,
       scenePreset: presetKey,
     }))
-    notify(`已切换至「${preset.label}」预设，保存后生效`)
+    notify(`已切换至「${preset.label}」预设`)
     warn('')
   }
 
@@ -406,7 +399,7 @@ export function Settings({
         if (old.glslShaders.includes(selected) || old.glslShaders.length >= maxShaders) return old
         return { ...old, glslShaders: [...old.glslShaders, selected] }
       })
-      notify('已添加着色器，保存后生效')
+      notify('已添加着色器')
     })
   }
 
@@ -428,24 +421,6 @@ export function Settings({
     } finally {
       lock(false)
     }
-  }
-
-  function save() {
-    if (![p.introSeconds, p.creditsSeconds].every((n) => Number.isInteger(n) && n >= 0 && n <= 600)) {
-      select('segments')
-      warn('时长应为 0 到 600 秒的整数。')
-      return
-    }
-    void run(async () => {
-      const saved = await window.desktop.savePreferences(p)
-      localStorage.setItem('home-layout', saved.homeLayout)
-      localStorage.setItem('home-artwork', saved.shelfArtwork)
-      initialPrefsRef.current = saved
-      savedRef.current = true
-      emitAppearance(saved)
-      onAppearanceSaved?.(saved)
-      close()
-    })
   }
 
   function range(
@@ -512,7 +487,7 @@ export function Settings({
           onClick={() => {
             set(defaults)
             warn('')
-            notify('已恢复默认值，保存后生效')
+            notify('已恢复默认值')
           }}
         >
           <RotateCcw />
@@ -531,7 +506,7 @@ export function Settings({
             <>
               <h2>主题与色彩</h2>
               <div className="pref-group">
-                <Row title="外观主题" detail="默认跟随 Windows 深浅色设置，切换即时预览">
+                <Row title="外观主题" detail="默认跟随 Windows 深浅色设置；更改会立即应用">
                   <div className="pref-modes" role="group" aria-label="外观主题">
                     {(
                       [
@@ -727,7 +702,7 @@ export function Settings({
             <LocalFoldersSettings notify={notify} warn={warn} />
           )}
 
-          {tab === 'scrape' && (
+          {tab === 'scrape' && mode === 'local' && (
             <LocalScrapeSettings notify={notify} warn={warn} />
           )}
 
@@ -758,7 +733,7 @@ export function Settings({
                     change={change('instanceMode')}
                   />
                 </Row>
-                <Row title="默认倍速" detail="下次打开播放器时生效">
+                <Row title="默认倍速" detail="立即应用到当前播放，并作为下次起播的默认值">
                   <Choice
                     title="默认倍速"
                     items={speedOptions}
@@ -911,7 +886,7 @@ export function Settings({
                     change={change('hudStyle')}
                   />
                 </Row>
-                <Row title="控制栏不透明度">
+                <Row title="控制栏不透明度" detail="默认 12%，数值越低越透，尽量不挡字幕。">
                   <Choice
                     title="控制栏不透明度"
                     items={hudOpacityOptions}
@@ -934,7 +909,7 @@ export function Settings({
                     change={() => change('showTopTitle')(!p.showTopTitle)}
                   />
                 </Row>
-                <Row title="控制栏显示时上移字幕" detail="防止底部控制条遮挡字幕文字">
+                <Row title="控制栏显示时上移字幕" detail="默认关闭，保持字幕原位；需要避让控制栏时可开启。">
                   <Toggle
                     title="控制栏显示时上移字幕"
                     on={p.liftSubtitlesWithHud}
@@ -976,6 +951,7 @@ export function Settings({
               </div>
 
               <h2>解码与渲染</h2>
+              <p>解码、GPU 后端、画质、HDR 和着色器会立即保存，下次打开视频时加载，不会中断当前播放。</p>
               <div className="pref-group">
                 <Row
                   title="硬件解码"
@@ -1253,7 +1229,7 @@ export function Settings({
                   />
                 </Row>
               </div>
-              <p>音频输出设备与响度滤镜在下次起播时生效。使用源码直通时请将音量保持在 100%。</p>
+              <p>音量上限立即生效；音频设备、滤镜、声道和变调校正在下次打开视频时加载。使用源码直通时请将音量保持在 100%。</p>
             </>
           )}
 
@@ -1366,7 +1342,7 @@ export function Settings({
                     change={change('preferredSubLang')}
                   />
                 </Row>
-                <Row title="外挂字幕模糊搜索" detail="自动扫描同目录及 sub / subs 子目录">
+                <Row title="外挂字幕模糊搜索" detail="下次打开视频时按所选模式搜索同目录及 sub / subs / subtitles 子目录">
                   <Choice<SubAutoMode>
                     title="外挂字幕搜索"
                     items={['fuzzy', 'exact', 'no']}
@@ -1375,7 +1351,7 @@ export function Settings({
                     change={change('subAutoMode')}
                   />
                 </Row>
-                <Row title="字幕编码自动探测" detail="解决老旧 SRT 字幕中文/日文乱码问题">
+                <Row title="字幕编码自动探测" detail="下次打开视频时使用此编码，解决老旧 SRT 的中文或日文乱码">
                   <Choice<SubCodepage>
                     title="字幕编码"
                     items={['auto', 'utf-8', 'gb18030', 'big5', 'shift_jis']}
@@ -1395,7 +1371,7 @@ export function Settings({
                   />
                 </Row>
               </div>
-              <p>保存后应用到当前文字字幕。图片字幕（PGS/SUP）不支持更改字体或颜色。</p>
+              <p>更改会立即应用到当前文字字幕。图片字幕（PGS/SUP）不支持更改字体或颜色。</p>
             </>
           )}
 
@@ -1423,15 +1399,7 @@ export function Settings({
                   return (
                     <Row key={key} title={title}>
                       <label className="pref-seconds">
-                        <input
-                          aria-label={ariaLabel}
-                          type="number"
-                          min="0"
-                          max="600"
-                          step="1"
-                          value={Number.isFinite(p[key]) ? p[key] : ''}
-                          onChange={(e) => change(key)(e.target.valueAsNumber)}
-                        />
+                        <SecondsInput label={ariaLabel} value={p[key]} change={change(key)} warn={warn} />
                         秒
                       </label>
                     </Row>
@@ -1567,6 +1535,7 @@ export function Settings({
           {tab === 'profiles' && (
             <AutoProfilesSettings
               p={p}
+              flush={flush}
               setPref={(key, val) => set((cur) => ({ ...cur, [key]: val }))}
               notify={notify}
               warn={warn}
@@ -1577,14 +1546,9 @@ export function Settings({
         </fieldset>
         <footer>
           <span role="status" className={error ? 'pref-error' : ''}>
-            {error || notice || (busy ? '正在处理…' : '')}
+            {error || notice || (busy ? '正在处理…' : saving ? '正在保存…' : '更改会自动保存')}
           </span>
-          <button type="button" disabled={busy} onClick={dismiss}>
-            取消
-          </button>
-          <button type="button" className="pref-save" disabled={!ready || busy} onClick={save}>
-            保存
-          </button>
+          <button type="button" disabled={busy} onClick={() => void dismiss()}>关闭</button>
         </footer>
       </section>
     </dialog>

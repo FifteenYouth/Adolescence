@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { CheckCircle2, ChevronDown, Pause, Play, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
-import { LOCAL_SERVER_ID } from '../../shared/types'
+import { LOCAL_SERVER_ID, type LocalScrapeConfig, type LocalScrapeConfigUpdate } from '../../shared/types'
 import { ChoiceMenu } from './ChoiceMenu'
 
 const languageOptions = [
@@ -17,6 +17,60 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
+const configKey = ['local-scrape-config'] as const
+type PublicPatch = Omit<LocalScrapeConfigUpdate, 'apiKey' | 'clearKey'>
+
+// Serialize sparse writes across tab switches/reopens. The visible cache may be
+// optimistic, but old polling responses must not replace newer user selections.
+// Never put the password draft (or a key-bearing mutation) in the query cache.
+let writes: Promise<void> = Promise.resolve()
+let failures = 0
+let revision = 0
+let confirmed: LocalScrapeConfig | undefined
+
+export async function flushScrapeSettings() {
+  const since = failures
+  let current: Promise<void>
+  do { current = writes; await current } while (current !== writes)
+  return since === failures
+}
+const pending = new Set<PublicPatch>()
+
+function persistConfig(qc: QueryClient, input: LocalScrapeConfigUpdate) {
+  const { apiKey, clearKey, ...patch } = input
+  if (!pending.size) confirmed = qc.getQueryData<LocalScrapeConfig>(configKey) ?? confirmed
+  revision++
+  void qc.cancelQueries({ queryKey: configKey })
+  pending.add(patch)
+  qc.setQueryData<LocalScrapeConfig>(configKey, (old) => old && { ...old, ...patch })
+  const operation = writes.then(async () => {
+    try {
+      const saved = await window.desktop.localSaveScrapeConfig(input)
+      confirmed = saved
+      pending.delete(patch)
+      qc.setQueryData<LocalScrapeConfig>(configKey, { ...saved, ...Object.assign({}, ...pending) })
+    } catch {
+      failures++
+      pending.delete(patch)
+      // Fetch persisted values, preserving later edits that are still queued.
+      try {
+        confirmed = await window.desktop.localScrapeConfig()
+      } catch {
+        // Fall back to the last confirmed state; the invalidation retries the read.
+      }
+      if (confirmed) qc.setQueryData<LocalScrapeConfig>(configKey, { ...confirmed, ...Object.assign({}, ...pending) })
+      throw new Error('设置未保存，请重试。')
+    }
+  })
+  writes = operation.catch(() => {})
+  return operation.finally(() => {
+    // Do not await this refetch inside the serialized writer.
+    void qc.invalidateQueries({ queryKey: configKey })
+    void qc.invalidateQueries({ queryKey: ['local-folders'] })
+    void qc.invalidateQueries({ queryKey: ['catalog', LOCAL_SERVER_ID] })
+  })
+}
+
 export function LocalScrapeSettings({
   notify,
   warn,
@@ -27,15 +81,16 @@ export function LocalScrapeSettings({
   const qc = useQueryClient()
   const [busy, setBusy] = useState('')
   const [apiKeyInput, setApiKeyInput] = useState('')
-  const [baseUrl, setBaseUrl] = useState('https://api.themoviedb.org/3')
-  const [imageBaseUrl, setImageBaseUrl] = useState('https://image.tmdb.org/t/p')
-  const [language, setLanguage] = useState('zh-CN')
-  const [readNfo, setReadNfo] = useState(true)
-  const [writeNfo, setWriteNfo] = useState(false)
 
   const cfgQuery = useQuery({
-    queryKey: ['local-scrape-config'],
-    queryFn: () => window.desktop.localScrapeConfig(),
+    queryKey: configKey,
+    queryFn: async () => {
+      await writes
+      const at = revision
+      const result = await window.desktop.localScrapeConfig()
+      if (!pending.size && at === revision) confirmed = result
+      return result
+    },
     refetchInterval: (q) => (q.state.data?.status.active ? 1500 : false),
   })
 
@@ -46,14 +101,31 @@ export function LocalScrapeSettings({
     void qc.invalidateQueries({ queryKey: ['catalog', LOCAL_SERVER_ID] })
   }, [cfg?.status.done, qc])
 
-  useEffect(() => {
+  const language = cfg?.language ?? 'zh-CN'
+  const readNfo = cfg?.readNfo ?? true
+  const writeNfo = cfg?.writeNfo ?? false
+
+  function changeConfig(patch: PublicPatch) {
     if (!cfg) return
-    setBaseUrl(cfg.baseUrl)
-    setImageBaseUrl(cfg.imageBaseUrl)
-    setLanguage(cfg.language)
-    setReadNfo(cfg.readNfo)
-    setWriteNfo(cfg.writeNfo)
-  }, [cfg?.baseUrl, cfg?.imageBaseUrl, cfg?.language, cfg?.readNfo, cfg?.writeNfo])
+    warn('')
+    notify('')
+    void persistConfig(qc, patch).catch(() => warn('刮削设置未保存，请重试。'))
+  }
+
+  function commitUrl(key: 'baseUrl' | 'imageBaseUrl', field: HTMLInputElement) {
+    if (!cfg) return
+    const value = field.value.trim()
+    if (value === cfg[key]) { field.value = value; return }
+    const url = URL.parse(value)
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+        url.search || url.hash || value.length > 512) {
+      field.value = cfg[key]
+      warn('请输入有效的 HTTP 或 HTTPS 基地址，不含用户名、密码、查询参数或片段。')
+      return
+    }
+    field.value = value
+    changeConfig({ [key]: value })
+  }
 
   async function refreshAll() {
     await Promise.all([
@@ -63,26 +135,22 @@ export function LocalScrapeSettings({
     ])
   }
 
-  async function save(clearKey = false) {
-    if (busy) return
+  async function saveKey(clear = false) {
+    if (busy || !cfg || (!clear && !apiKeyInput.trim())) return
+    const input = apiKeyInput.trim()
+    if (!clear && input.length > 256) {
+      warn('TMDB API Key 过长。')
+      return
+    }
     warn('')
     notify('')
     setBusy('save')
     try {
-      await window.desktop.localSaveScrapeConfig({
-        apiKey: clearKey ? undefined : apiKeyInput.trim() || undefined,
-        clearKey,
-        baseUrl: baseUrl.trim(),
-        imageBaseUrl: imageBaseUrl.trim(),
-        language,
-        readNfo,
-        writeNfo,
-      })
+      await persistConfig(qc, clear ? { clearKey: true } : { apiKey: input })
       setApiKeyInput('')
-      await refreshAll()
-      notify(clearKey ? '已清除 TMDB API Key' : '已保存刮削配置（密钥已加密存储）')
-    } catch (e) {
-      warn(e instanceof Error ? e.message : '保存失败。')
+      notify(clear ? '已清除 TMDB API Key' : 'TMDB API Key 已加密保存')
+    } catch {
+      warn(clear ? '清除 TMDB API Key 失败，请重试。' : 'TMDB API Key 未保存，请重试。')
     } finally {
       setBusy('')
     }
@@ -94,10 +162,11 @@ export function LocalScrapeSettings({
     notify('')
     setBusy('test')
     try {
+      await writes
       await window.desktop.localTestTmdb()
       notify('TMDB 连接测试成功')
     } catch (e) {
-      warn(e instanceof Error ? e.message : 'TMDB 连接测试失败。')
+      warn('TMDB 连接测试失败，请检查已保存的密钥和连接配置。')
     } finally {
       setBusy('')
     }
@@ -108,6 +177,7 @@ export function LocalScrapeSettings({
     warn('')
     setBusy('start')
     try {
+      await writes
       await window.desktop.localScrapeStart()
       await refreshAll()
       notify('已开始后台刮削待匹配条目')
@@ -182,20 +252,25 @@ export function LocalScrapeSettings({
           <div>
             <strong>TMDB API Key</strong>
             <small>
-              {cfg?.hasKey ? '已加密保存在本机 userdata/tmdb.bin（导出设置时自动剔除）' : '填入 v3 API Key 后即可启用自动刮削、识别与在线海报'}
+              {cfg?.hasKey ? '已加密保存在本机（不会导出密钥）；输入新密钥后点击右侧保存' : '输入 v3 API Key 并点击右侧保存，即可启用自动刮削、识别与在线海报'}
             </small>
           </div>
           <div className="scrape-input-row">
             <input
               type="password"
+              aria-label="TMDB API Key"
+              disabled={!cfg || busy === 'save'}
               className="scrape-input"
               autoComplete="off"
               placeholder={cfg?.hasKey ? '••••••••（留空保留现有密钥）' : '输入 TMDB v3 API Key'}
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
             />
+            <button type="button" className="pref-primary-btn" disabled={!cfg || !!busy || !apiKeyInput.trim()} onClick={() => void saveKey()}>
+              {busy === 'save' ? '保存中…' : '保存'}
+            </button>
             {cfg?.hasKey && (
-              <button type="button" className="pref-action" disabled={!!busy} onClick={() => void save(true)}>
+              <button type="button" className="pref-action" disabled={!!busy} onClick={() => void saveKey(true)}>
                 清除
               </button>
             )}
@@ -214,8 +289,12 @@ export function LocalScrapeSettings({
           <input
             type="url"
             className="scrape-input"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            aria-label="API 基地址（反代域名）"
+            disabled={!cfg}
+            key={cfg?.baseUrl}
+            defaultValue={cfg?.baseUrl ?? ''}
+            onBlur={(e) => commitUrl('baseUrl', e.currentTarget)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
           />
         </div>
 
@@ -227,8 +306,12 @@ export function LocalScrapeSettings({
           <input
             type="url"
             className="scrape-input"
-            value={imageBaseUrl}
-            onChange={(e) => setImageBaseUrl(e.target.value)}
+            aria-label="图片基地址"
+            disabled={!cfg}
+            key={cfg?.imageBaseUrl}
+            defaultValue={cfg?.imageBaseUrl ?? ''}
+            onBlur={(e) => commitUrl('imageBaseUrl', e.currentTarget)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
           />
         </div>
 
@@ -243,7 +326,7 @@ export function LocalScrapeSettings({
               label="首选元数据语言"
               value={language}
               options={languageOptions.map((o) => ({ value: o.value, content: <span>{o.label}</span> }))}
-              change={setLanguage}
+              change={(language) => changeConfig({ language })}
             >
               <span>{languageOptions.find((o) => o.value === language)?.label ?? language}</span>
             </ChoiceMenu>
@@ -265,7 +348,8 @@ export function LocalScrapeSettings({
             role="switch"
             aria-checked={readNfo}
             aria-label="自动读取已有 .nfo 与本地海报"
-            onClick={() => setReadNfo((v) => !v)}
+            disabled={!cfg}
+            onClick={() => changeConfig({ readNfo: !readNfo })}
           >
             <i />
           </button>
@@ -281,18 +365,10 @@ export function LocalScrapeSettings({
             role="switch"
             aria-checked={writeNfo}
             aria-label="刮削成功后回写 .nfo 与海报到原目录"
-            onClick={() => setWriteNfo((v) => !v)}
+            disabled={!cfg}
+            onClick={() => changeConfig({ writeNfo: !writeNfo })}
           >
             <i />
-          </button>
-        </div>
-        <div className="pref-row">
-          <div>
-            <strong>保存以上刮削设置</strong>
-            <small>密钥通过 Electron safeStorage 加密保存，不写入明文配置</small>
-          </div>
-          <button type="button" className="pref-primary-btn" disabled={!!busy} onClick={() => void save(false)}>
-            {busy === 'save' ? '保存中…' : '保存刮削设置'}
           </button>
         </div>
       </div>

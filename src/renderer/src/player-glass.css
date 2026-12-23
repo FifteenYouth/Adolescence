@@ -1,0 +1,131 @@
+/* Native mpv is composited beneath this transparent Electron window. Tint only
+   the controls, never the entire video. Keep foreground visible on either a
+   light or dark frame without increasing panel opacity. */
+.hud-root[data-hud-theme] {
+  --hud-glass-rgb: 8 10 15;
+  --hud-ink-rgb: 255 255 255;
+  --hud-outline: rgb(0 0 0 / 85%);
+  --hud-glass: rgb(var(--hud-glass-rgb) / var(--hud-alpha, 0.12));
+  --hud-ink: rgb(var(--hud-ink-rgb));
+  --hud-line: rgb(var(--hud-ink-rgb) / 24%);
+  --hud-interaction: rgb(var(--hud-ink-rgb) / 18%);
+  --hud-subtle: rgb(var(--hud-ink-rgb) / 9%);
+  --hud-text-outline:
+    1px 0 var(--hud-outline), -1px 0 var(--hud-outline),
+    0 1px var(--hud-outline), 0 -1px var(--hud-outline);
+  color: var(--hud-ink);
+  color-scheme: dark;
+  text-shadow: var(--hud-text-outline);
+}
+.hud-root[data-hud-theme='light'] {
+  --hud-glass-rgb: 248 251 255;
+  --hud-ink-rgb: 16 19 25;
+  --hud-outline: rgb(255 255 255 / 92%);
+  color-scheme: light;
+}
+.hud-root[data-hud-theme] > .hud-scrim {
+  background: none;
+}
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-stats, .hud-menu, .hud-context,
+  .hud-toast, .hud-skip, .network-notice, .hud-boost, .hud-wait, .seek-preview,
+  .hud-menu .secondary-track-menu[popover]) {
+  /* Never add extra opacity to menus or notifications; same tint as dock. */
+  background: var(--hud-glass);
+  color: var(--hud-ink);
+  backdrop-filter: blur(3px) saturate(110%);
+  box-shadow: inset 0 0 0 1px var(--hud-line), 0 2px 8px rgb(0 0 0 / 10%);
+  border-color: var(--hud-line);
+  text-shadow: var(--hud-text-outline);
+  scrollbar-color: var(--hud-line) transparent;
+}
+/* Preserve the deliberate solid startup mask and readable progress on black. */
+.hud-root[data-hud-theme].hud-black .hud-wait {
+  --hud-ink-rgb: 255 255 255;
+  --hud-outline: rgb(0 0 0 / 85%);
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.hud-root[data-hud-theme] :is(.hud-title, .hud-title small, .hud-stats span,
+  .hud-menu h3, .hud-menu-empty, .hud-seek-row, .seek-caption span,
+  .queue-head h3, .queue-head small, .queue-num, .hud-tools-label,
+  .hud-eq-row, .hud-eq-row b, .hud-delay-row b, .hud-context-group header,
+  .hud-context-label, .hud-context button small) {
+  color: var(--hud-ink);
+  text-shadow: var(--hud-text-outline);
+}
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context) button,
+.hud-root[data-hud-theme] .hud-bookmark-form input,
+.hud-root[data-hud-theme] .hud-bookmark-form input::placeholder {
+  color: var(--hud-ink);
+  text-shadow: var(--hud-text-outline);
+}
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context, .hud-boost) svg {
+  filter: drop-shadow(0 0 1px var(--hud-outline)) drop-shadow(0 0 1px var(--hud-outline));
+}
+.hud-root[data-hud-theme] :is(.hud-tools-tabs, .hud-tools-pills button, .hud-delay-row button,
+  .secondary-track-tool > button, .hud-tools-action, .hud-bookmark-form input,
+  .hud-bookmark-form button, .hud-bookmark-row > button:first-child,
+  .hud-context-pills button, .hud-context-mini button, .network-notice button) {
+  background: var(--hud-subtle);
+  box-shadow: none;
+  border-color: var(--hud-line);
+}
+.hud-root[data-hud-theme] :is(.hud-dock, .hud-tools, .hud-skip, .network-notice, .hud-context) button:is(:hover:enabled, .active, .selected, [aria-checked='true']),
+.hud-root[data-hud-theme] .queue-row.current {
+  color: var(--hud-ink);
+  background: var(--hud-interaction);
+  box-shadow: inset 0 0 0 1px var(--hud-line);
+}
+.hud-root[data-hud-theme] .hud-dock .hud-play-btn {
+  background: var(--hud-subtle);
+  box-shadow: inset 0 0 0 1px var(--hud-line);
+  color: var(--hud-ink);
+}
+.hud-root[data-hud-theme] .hud-dock .hud-play-btn:hover:enabled {
+  background: var(--hud-interaction);
+  color: var(--hud-ink);
+}
+.hud-root[data-hud-theme] :is(.hud-bookmark-row time, .queue-row.current svg.lucide) {
+  color: var(--hud-ink);
+}
+.hud-root[data-hud-theme] :is(.hud-slider, .hud-seek)::-webkit-slider-thumb {
+  background: var(--hud-ink);
+  box-shadow: 0 0 0 1px var(--hud-outline);
+}
+.hud-root[data-hud-theme] .hud-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--hud-ink) var(--fill, 0%), var(--hud-line) var(--fill, 0%));
+}
+.hud-root[data-hud-theme] .hud-seek::-webkit-slider-runnable-track {
+  background: transparent;
+}
+.hud-root[data-hud-theme] :is(.seek-track, .queue-head i, .hud-wait [role='progressbar']) {
+  background: var(--hud-line);
+}
+.hud-root[data-hud-theme] .seek-buffered {
+  background: rgb(var(--hud-ink-rgb) / 40%);
+}
+.hud-root[data-hud-theme] :is(.seek-fill, .seek-pointer, .hud-wait i),
+.hud-root[data-hud-theme] .queue-head i::before {
+  background: var(--hud-ink);
+}
+.hud-root[data-hud-theme] :is(.seek-fill, .seek-pointer) {
+  box-shadow: 0 0 0 0.5px var(--hud-outline);
+}
+.hud-root[data-hud-theme] .seek-mark {
+  background: var(--hud-outline);
+}
+.hud-root[data-hud-theme] .queue-head button[aria-checked='true'] i {
+  background: #34c759;
+}
+.hud-root[data-hud-theme] :is(.hud-context-group, .hud-tools-section, .hud-stats div) {
+  border-color: var(--hud-line);
+}
+.hud-root[data-hud-theme] .queue-items,
+.hud-root[data-hud-theme] .hud-bookmark-list {
+  scrollbar-color: var(--hud-line) transparent;
+}
+/* The preview tile itself is a video image, not a glass panel. */
+.hud-root[data-hud-theme] .seek-frame {
+  color: white;
+}

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { createConnection, type Socket } from 'node:net'
-import { existsSync, readdirSync } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { basename, join } from 'node:path'
+import { findSidecarSubtitles, resolveSubtitleFile } from './subtitles'
 import {
   type AspectMode,
   type FitMode,
@@ -46,40 +47,10 @@ type Source = MediaSource & {
 }
 
 const defaultEq: VideoEq = { brightness: 0, contrast: 0, saturation: 0, gamma: 0 }
-const sidecarSubExts = new Set(['.srt', '.ass', '.ssa', '.vtt'])
 
 function clampRound(value: number, min: number, max: number, step = 0.05) {
   const clamped = Math.max(min, Math.min(max, value))
   return Math.round(clamped / step) * step
-}
-
-function findSidecarSubtitles(videoPath: string): string[] {
-  try {
-    const dir = dirname(videoPath)
-    const stem = basename(videoPath, extname(videoPath)).toLowerCase()
-    if (!stem) return []
-    const matches: string[] = []
-    for (const name of readdirSync(dir)) {
-      if (!sidecarSubExts.has(extname(name).toLowerCase())) continue
-      const lower = name.toLowerCase()
-      if (!lower.startsWith(stem)) continue
-      const nextChar = lower[stem.length]
-      if (
-        nextChar === '.' ||
-        nextChar === '_' ||
-        nextChar === '-' ||
-        nextChar === ' ' ||
-        nextChar === '[' ||
-        nextChar === '('
-      ) {
-        matches.push(join(dir, name))
-      }
-      if (matches.length >= 6) break
-    }
-    return matches
-  } catch {
-    return []
-  }
 }
 
 function parseTracks(raw: unknown[]): Track[] {
@@ -317,6 +288,7 @@ export class Player {
     let nextRequestId = 200
     let seekId = 0
     const screenshots = new Map<number, boolean>()
+    const subtitleRequests = new Set<number>()
     let positionRequest: number | undefined
     let voReady = false
     let audioChoice: Track | undefined, subtitleChoice: Track | 'off' | undefined
@@ -476,6 +448,7 @@ export class Player {
       )
       stats = {}
       screenshots.clear()
+      subtitleRequests.clear()
       lastStats = 0
       pendingEntry = undefined
       embedded = undefined
@@ -683,6 +656,10 @@ export class Player {
     }
     const onMessage = (m: Message) => {
       if (ended) return
+      if (m.request_id !== undefined && subtitleRequests.delete(m.request_id)) {
+        toast(m.error === 'success' ? '已加载外挂字幕' : '字幕加载失败：格式或内容无法识别')
+        return
+      }
       if (m.request_id !== undefined && screenshots.has(m.request_id)) {
         const withSub = screenshots.get(m.request_id)
         screenshots.delete(m.request_id)
@@ -777,7 +754,7 @@ export class Player {
             subtitleChoice === 'off' ||
             Boolean(saved?.subOff) ||
             this.preferences.preferredSubLang === 'off'
-          findSidecarSubtitles(source.url).forEach((subPath, i) =>
+          findSidecarSubtitles(source.url, this.preferences.subAutoMode).forEach((subPath, i) =>
             send([
               'sub-add',
               subPath,
@@ -1061,23 +1038,36 @@ export class Player {
       lineup,
       setSpeed,
       apply: (next) => {
-        for (const [name, value] of Object.entries(subtitleOptions(next)))
-          send(['set_property', name, value])
-        if (hudLifted && next.liftSubtitlesWithHud) {
-          send(['set_property', 'sub-pos', Math.min(next.position, 88)])
+        const previous = this.preferences
+        const before = subtitleOptions(previous)
+        const after = subtitleOptions(next)
+        if (hudLifted && previous.liftSubtitlesWithHud) before['sub-pos'] = Math.min(previous.position, 88)
+        if (hudLifted && next.liftSubtitlesWithHud) after['sub-pos'] = Math.min(next.position, 88)
+        for (const name of Object.keys(after) as (keyof typeof after)[]) {
+          if (after[name] !== before[name]) send(['set_property', name, after[name]])
         }
-        if (next.volumeMax !== this.preferences.volumeMax) {
+        if (next.speed !== previous.speed) {
+          if (this.held?.speed !== undefined) this.held.speed = next.speed
+          else {
+            setSpeed(next.speed, false)
+            update({ speed: next.speed })
+          }
+        }
+        if (next.volumeMax !== previous.volumeMax) {
           send(['set_property', 'volume-max', next.volumeMax])
+          update({ volumeMax: next.volumeMax })
         }
-        update({ renderPreset: next.renderPreset, volumeMax: next.volumeMax })
-        if (next.autoplay !== this.preferences.autoplay) {
+        if (next.renderPreset !== previous.renderPreset) update({ renderPreset: next.renderPreset })
+        if (next.autoplay !== previous.autoplay) {
           lineup.autoplay = next.autoplay
           update(lineup.snapshot)
         }
-        if (next.intro !== this.preferences.intro || next.credits !== this.preferences.credits)
+        if (next.intro !== previous.intro || next.credits !== previous.credits ||
+            next.introSeconds !== previous.introSeconds || next.creditsSeconds !== previous.creditsSeconds) {
           ignored.clear()
-        refreshSpans(next)
-        queueMicrotask(checkSegment)
+          refreshSpans(next)
+          queueMicrotask(checkSegment)
+        }
       },
       watchArrow: (key) => send(['script-message-to', 'arrows', 'watch-arrow', key]),
       append: (entry) => {
@@ -1279,8 +1269,14 @@ export class Player {
           screenshots.set(id, input.withSub)
           send(['screenshot', input.withSub ? 'subtitles' : 'video'], id)
         } else if (input.action === 'loadSubtitle') {
-          send(['sub-add', input.path, 'select'])
-          toast('已加载外挂字幕')
+          try {
+            const path = resolveSubtitleFile(input.path)
+            const id = ++nextRequestId
+            subtitleRequests.add(id)
+            send(['sub-add', path, 'cached'], id)
+          } catch (error) {
+            toast(error instanceof UserError ? error.message : '无法读取字幕文件')
+          }
         } else if (input.action === 'fullscreen') {
           initial.onClientMessage?.(['toggle-fullscreen'])
         } else if (input.action === 'pause' || input.action === 'audio' || input.action === 'subtitle') {

@@ -14,6 +14,11 @@ function call<K extends keyof Operations>(key: K) {
 const desktop: Desktop = {
   preferences: call('preferences'),
   savePreferences: call('savePreferences'),
+  onPreferencesChanged(fn) {
+    const listener = (_: unknown, value: Parameters<typeof fn>[0]) => fn(value)
+    ipcRenderer.on('preferences-changed', listener)
+    return () => { ipcRenderer.removeListener('preferences-changed', listener) }
+  },
   clearCache: call('clearCache'),
   checkConnection: call('checkConnection'),
   session: call('session'),

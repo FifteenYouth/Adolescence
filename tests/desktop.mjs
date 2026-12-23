@@ -734,6 +734,7 @@ try {
   await page.screenshot({ path: '.cache/login.png' })
   await button('设置').click()
   await page.locator('.pref-content:not([disabled])').waitFor()
+  assert.equal(await button('元数据刮削').count(), 0)
   await page.getByText('90%').first().waitFor()
   await page.screenshot({ path: '.cache/settings-appearance.png', scale: 'css' })
   await button('视频与性能').click()
@@ -747,7 +748,10 @@ try {
   await choose('长按临时倍速', '2.5×')
   await button('字幕').click()
   await page.screenshot({ path: '.cache/settings.png', scale: 'css' })
-  await button('保存').click()
+  // Selection is saved in place. The dialog closes only on explicit dismissal.
+  assert.equal(await page.locator('.pref-dialog[open]').count(), 1)
+  assert.equal(await button('保存').count(), 0)
+  await button('关闭设置').click()
   await page.locator('.pref-dialog').waitFor({ state: 'detached' })
   await input('服务器地址').fill('http://127.0.0.1:' + server.address().port + '/proxy/emby/')
   await input('用户名').fill('Test')
@@ -780,7 +784,10 @@ try {
   await page.getByText('Emby 连接正常').waitFor()
   await button('清理缓存').click()
   await page.getByText('缓存已清理').waitFor()
-  await button('保存').click()
+  // Selection is saved in place. The dialog closes only on explicit dismissal.
+  assert.equal(await page.locator('.pref-dialog[open]').count(), 1)
+  assert.equal(await button('保存').count(), 0)
+  await button('关闭设置').click()
   await page.locator('.pref-dialog').waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).hwdec), 'auto-safe')
   assert(existsSync(file + '/mpv-shaders'), 'Expected D-drive mpv shader cache directory')
@@ -1745,7 +1752,10 @@ Write-Output ($sums -join ',')
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark')
   await sleep(150)
   await page.screenshot({ path: '.cache/settings-dark.png', scale: 'css' })
-  await button('保存').click()
+  // Selection is saved in place. The dialog closes only on explicit dismissal.
+  assert.equal(await page.locator('.pref-dialog[open]').count(), 1)
+  assert.equal(await button('保存').count(), 0)
+  await button('关闭设置').click()
   await page.locator('.pref-dialog').waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(async () => (await window.desktop.preferences()).theme), 'dark')
   await button('首页').click()
@@ -1822,7 +1832,10 @@ Write-Output ($sums -join ',')
   await button('设置').click()
   await page.locator('.pref-content:not([disabled])').waitFor()
   await button('浅色').click()
-  await button('保存').click()
+  // Selection is saved in place. The dialog closes only on explicit dismissal.
+  assert.equal(await page.locator('.pref-dialog[open]').count(), 1)
+  assert.equal(await button('保存').count(), 0)
+  await button('关闭设置').click()
   await page.locator('.pref-dialog').waitFor({ state: 'detached' })
   await page.getByRole('tab', { name: '概览与扫描' }).click()
   await sleep(200)
@@ -1832,7 +1845,10 @@ Write-Output ($sums -join ',')
   await button('设置').click()
   await page.locator('.pref-content:not([disabled])').waitFor()
   await button('跟随系统').click()
-  await button('保存').click()
+  // Selection is saved in place. The dialog closes only on explicit dismissal.
+  assert.equal(await page.locator('.pref-dialog[open]').count(), 1)
+  assert.equal(await button('保存').count(), 0)
+  await button('关闭设置').click()
   await page.locator('.pref-dialog').waitFor({ state: 'detached' })
 
   // Verify non-admin user hides entry & rejects admin mutation
@@ -1949,15 +1965,19 @@ Write-Output ($sums -join ',')
     await page.getByRole('button', { name: '元数据刮削', exact: true }).click()
     await page.getByText('TMDB 连接配置').waitFor()
     await page.screenshot({ path: '.cache/stage2-scrape-settings.png', scale: 'css' })
-    const cfgAfterSave = await page.evaluate(async (port) => {
-      await window.desktop.localSaveScrapeConfig({
-        apiKey: 'mock-tmdb-key',
-        baseUrl: `http://127.0.0.1:${port}/3`,
-        imageBaseUrl: `http://127.0.0.1:${port}/img/t/p`,
-        language: 'zh-CN',
-        readNfo: true,
-        writeNfo: false,
-      })
+    const keyInput = input('TMDB API Key')
+    const saveKey = keyInput.locator('..').getByRole('button', { name: '保存', exact: true })
+    await keyInput.fill('mock-tmdb-key')
+    await input('API 基地址（反代域名）').fill(`http://127.0.0.1:${tmdbPort}/3`)
+    await input('API 基地址（反代域名）').press('Enter')
+    await input('图片基地址').fill(`http://127.0.0.1:${tmdbPort}/img/t/p`)
+    await input('图片基地址').press('Enter')
+    await page.waitForFunction(async (port) => (await window.desktop.localScrapeConfig()).imageBaseUrl === `http://127.0.0.1:${port}/img/t/p`, tmdbPort)
+    assert.equal((await page.evaluate(() => window.desktop.localScrapeConfig())).hasKey, false)
+    await saveKey.click()
+    await page.waitForFunction(async () => (await window.desktop.localScrapeConfig()).hasKey)
+    await page.waitForFunction(() => document.querySelector('input[aria-label="TMDB API Key"]')?.value === '')
+    const cfgAfterSave = await page.evaluate(async () => {
       await window.desktop.localTestTmdb()
       await window.desktop.localScrapeStart()
       for (let i = 0; i < 30; i++) {
@@ -1966,7 +1986,7 @@ Write-Output ($sums -join ',')
         await new Promise((r) => setTimeout(r, 150))
       }
       return window.desktop.localScrapeConfig()
-    }, tmdbPort)
+    })
     assert.equal(cfgAfterSave.hasKey, true)
     assert.equal(cfgAfterSave.writeNfo, false)
     assert.ok(cfgAfterSave.status.done >= 1)

@@ -365,11 +365,7 @@ function App() {
           server={server?.name}
           mode={settingsMode}
           initialTab={settings === 'folders' ? 'folders' : 'appearance'}
-          onAppearanceSaved={(saved) => {
-            appearanceRef.current = saved
-            applyAppearance(saved)
-            window.dispatchEvent(new CustomEvent('adolescence-appearance', { detail: saved }))
-          }}
+          onAppearanceChanged={(current) => { appearanceRef.current = current }}
         />
       )}
       {session &&

@@ -2,7 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, safeStorage, ses
 import { existsSync, mkdirSync, appendFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { z } from 'zod'
-import type { ThemeMode } from '../shared/preferences'
+import { subtitleExtensions } from '../shared/subtitles'
+import type { Preferences, ThemeMode } from '../shared/preferences'
 import { LOCAL_SERVER_ID, type Operations, type Result, type Session } from '../shared/types'
 import { Accounts } from './storage'
 import {
@@ -95,7 +96,7 @@ async function start() {
     () => preferences.value.autoFolderPlaylist,
     {
       getPreferences: () => preferences.value,
-      savePreferences: (patch) => preferences.save({ ...preferences.value, ...patch }),
+      savePreferences: (patch) => applyPreferences(preferences.patch(patch)),
       secretPath: join(data, 'tmdb.bin'),
       cipher: {
         isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -324,15 +325,17 @@ async function start() {
     })
   }
 
+  function applyPreferences(saved: Preferences) {
+    if (nativeTheme.themeSource !== saved.theme) syncTheme(saved.theme)
+    player.configure(saved)
+    playerWin?.configure(saved)
+    if (!win.isDestroyed()) win.webContents.send('preferences-changed', saved)
+    return saved
+  }
+
   const handlers: Operations = {
     preferences: async () => preferences.value,
-    savePreferences: async (input) => {
-      const saved = preferences.save(input)
-      syncTheme(saved.theme)
-      player.configure(saved)
-      playerWin?.configure(saved)
-      return saved
-    },
+    savePreferences: async (input) => applyPreferences(preferences.patch(input)),
     clearCache: async () => session.defaultSession.clearCache(),
     checkConnection: async () => {
       if (localActive) return true
@@ -436,6 +439,7 @@ async function start() {
     },
     localScrapeConfig: async () => localProvider.scrapeConfig(),
     localSaveScrapeConfig: async (input) => {
+      if (!localActive) throw new UserError('请先切换到本地媒体库。')
       const d = z
         .object({
           apiKey: z.string().max(256).optional(),
@@ -518,11 +522,7 @@ async function start() {
       const fs = await import('node:fs')
       const raw = JSON.parse(fs.readFileSync(chosen.filePaths[0], 'utf8')) as Record<string, unknown>
       const cleaned = sanitizePreferencesForExport(raw)
-      const saved = preferences.save({ ...preferences.value, ...cleaned })
-      syncTheme(saved.theme)
-      player.configure(saved)
-      playerWin?.configure(saved)
-      return saved
+      return applyPreferences(preferences.patch(cleaned))
     },
     registerFileAssoc: async (action) => {
       const act = z.enum(['register', 'unregister']).parse(action)
@@ -656,7 +656,7 @@ async function start() {
     selectSubtitleFile: async () => {
       const chosen = await dialog.showOpenDialog({
         properties: ['openFile'],
-        filters: [{ name: '字幕文件', extensions: ['srt', 'ass', 'ssa', 'vtt', 'sup', 'sub'] }],
+        filters: [{ name: '字幕文件', extensions: [...subtitleExtensions] }],
       })
       return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
     },

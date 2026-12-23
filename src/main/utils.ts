@@ -1,5 +1,7 @@
 import { z } from 'zod'
 import { shortcutKeys } from '../shared/playerShortcuts'
+import { isAbsolute, win32 } from 'node:path'
+import { isSubtitleFile } from '../shared/subtitles'
 
 export class UserError extends Error {}
 export const id = z.string().regex(/^[a-zA-Z0-9_-]{1,160}$/)
@@ -59,7 +61,9 @@ export const subtitlePath = z
   .trim()
   .min(1)
   .max(1024)
-  .refine((v) => !/[\r\n\0]/.test(v) && /\.(srt|ass|ssa|vtt|sup|sub)$/i.test(v), '不支持的字幕文件格式。')
+  .refine((v) => !/[\r\n\0]/.test(v) && isSubtitleFile(v) &&
+    (isAbsolute(v) || (/^[a-z]:[\\/]/i.test(v) && win32.isAbsolute(v))) &&
+    !/^[\\/]{2}[?.][\\/]/.test(v) && !/^\/\//.test(v), '请选择受支持的本地字幕文件。')
 export const shaderPath = z
   .string()
   .trim()

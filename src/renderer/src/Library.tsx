@@ -117,10 +117,7 @@ function LayoutMenu({ layout, change }: { layout: Layout; change: (value: Layout
       change={(next) => {
         change(next)
         localStorage.setItem('home-layout', next)
-        void desktop
-          .preferences()
-          .then((p) => (p.homeLayout === next ? p : desktop.savePreferences({ ...p, homeLayout: next })))
-          .catch(() => {})
+        void desktop.savePreferences({ homeLayout: next }).catch(() => {})
       }}
     >
       <LayoutGlyph layout={layout} />
@@ -583,14 +580,7 @@ export function Library({
                     const artwork: ShelfArtworkPref = value === 'backdrop' ? 'backdrop' : 'poster'
                     setPoster(artwork === 'poster')
                     localStorage.setItem('home-artwork', artwork)
-                    void desktop
-                      .preferences()
-                      .then((p) =>
-                        p.shelfArtwork === artwork
-                          ? p
-                          : desktop.savePreferences({ ...p, shelfArtwork: artwork }),
-                      )
-                      .catch(() => {})
+                    void desktop.savePreferences({ shelfArtwork: artwork }).catch(() => {})
                   }}
                 >
                   {poster ? <RectangleVertical /> : <RectangleHorizontal />}
