@@ -1,4 +1,4 @@
-import type { Movie, StreamSelection } from '../../shared/types'
+import type { Movie, StreamSelection, PlaybackSourceKind } from '../../shared/types'
 import type { Chapter } from './segments'
 import { UserError } from '../utils'
 
@@ -15,6 +15,7 @@ export type QueueEntry = {
 }
 export type TrackHint = { index: number; ordinal: number; external: boolean }
 export type MediaSource = {
+  sourceKind?: PlaybackSourceKind
   videoBitrate?: number
   sourceBitrate?: number
   audioHint?: TrackHint

@@ -190,7 +190,14 @@ export function Wall({ route, actions, replace, poster }: Props & { poster: bool
   })
   const first = useQuery(page(0))
   const total = first.data?.total ?? 0
-  const rootView = criteria.library ? first.data?.views.find((v) => v.id === criteria.library) : undefined
+  const findRoot = (views: LibraryView[], id: string): LibraryView | undefined => {
+    for (const view of views) {
+      if (view.id === id && !view.subPath) return view
+      const child = findRoot(view.children ?? [], id)
+      if (child) return child
+    }
+  }
+  const rootView = criteria.library ? findRoot(first.data?.views ?? [], criteria.library) : undefined
   const activeSub = criteria.subPath ?? ''
   const findNode = (node: LibraryView | undefined, subPath: string): LibraryView | undefined => {
     if (!node) return undefined
@@ -266,10 +273,10 @@ export function Wall({ route, actions, replace, poster }: Props & { poster: bool
             <div className="folder-chips">
               {childDirs.map((dir) => (
                 <button
-                  key={dir.subPath ?? dir.name}
+                  key={dir.id + ":" + (dir.subPath ?? "")}
                   type="button"
                   className="folder-chip"
-                  onClick={() => replace({ ...route, label: dir.name, subPath: dir.subPath })}
+                  onClick={() => replace({ ...route, label: dir.name, library: dir.id, subPath: dir.subPath })}
                 >
                   <Folder size={14} />
                   <span>{dir.name}</span>

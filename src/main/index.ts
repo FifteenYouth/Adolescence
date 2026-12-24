@@ -23,7 +23,7 @@ import {
 } from './utils'
 import { EmbyAdmin } from './api/admin'
 import { authenticate, Emby, probe } from './api/emby'
-import { expandDroppedPaths, extractVideoArgsFromArgv } from './local/folder-queue'
+import { allowOrdinarySecondary, expandDroppedPaths, explicitVideoPaths, extractVideoArgsFromArgv, hasShellFileIntent } from './local/folder-queue'
 import { LocalLibraryProvider } from './providers/local'
 import { EmbyProvider } from './providers/emby'
 import type { MediaProvider } from './providers/types'
@@ -74,6 +74,17 @@ if (process.platform === 'win32') {
     })
   })
 }
+
+// Register before asynchronous startup: Explorer may deliver a second open
+// while the primary instance is still loading the catalog or renderer.
+type ShellLaunch = { argv: string[]; cwd: string }
+let dispatchShellLaunch: ((launch: ShellLaunch) => void) | undefined
+const pendingShellLaunches: ShellLaunch[] = []
+app.on('second-instance', (_event, argv, cwd) => {
+  const launch = { argv, cwd }
+  if (dispatchShellLaunch) dispatchShellLaunch(launch)
+  else pendingShellLaunches.push(launch)
+})
 
 async function start() {
   await app.whenReady()
@@ -179,6 +190,10 @@ async function start() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
 
+  const initialVideos = await explicitVideoPaths(extractVideoArgsFromArgv(process.argv))
+  let playerOnly = initialVideos.length > 0
+  let shellPlaybackStarted = false
+  let shellRetryEntries: QueueEntry[] | undefined
   let closing = false
   let switching = false
   let playRequest = 0
@@ -189,6 +204,7 @@ async function start() {
     playRequest++
     player.control({ action: 'stop' })
     playerWin?.close()
+    if (playerOnly && !closing) win.close()
   }
 
   let blocker: number | undefined
@@ -205,6 +221,16 @@ async function start() {
       playerWin?.broadcast(p)
       if (!switching && (p.status === 'idle' || p.status === 'failed')) {
         playerWin?.close()
+        if (playerOnly && shellPlaybackStarted && !closing) {
+          shellPlaybackStarted = false
+          if (p.status === 'failed') {
+            playerOnly = false
+            win.show()
+            dialog.showErrorBox('Adolescence', p.message || '无法播放所选视频。')
+          } else {
+            win.close()
+          }
+        }
       }
     },
     log,
@@ -238,8 +264,10 @@ async function start() {
       Parameters<Player['open']>[0],
       'wid' | 'fullscreen' | 'onClientMessage'
     >,
+    shellEntries?: QueueEntry[],
   ) => {
     if (closing || request !== playRequest) return
+    shellRetryEntries = shellEntries
     switching = true
     try {
       const wid = await playerWin!.open()
@@ -316,18 +344,48 @@ async function start() {
       key: path,
       label: basename(path),
       load: async () => ({
+        sourceKind: 'local',
         url: path,
         title: basename(path),
         contextKey: `local:${basename(path)}`,
       }),
     }))
     await openEmbeddedPlayer(request, {
+      sourceKind: 'local',
       url: expanded[0],
       title: basename(expanded[0]),
       contextKey: `local:${basename(expanded[0])}`,
       entry: entries[0],
       lineup: async () => entries,
     })
+  }
+
+  async function openShellVideos(paths: string[]) {
+    if (!paths.length || closing) return
+    const request = ++playRequest
+    try {
+      const source = await localProvider.openExplicitFiles(paths)
+      if (request !== playRequest || closing) return
+      if (!source) throw new UserError('无法读取所选视频。')
+      const entries = await source.lineup!()
+      await openEmbeddedPlayer(request, {
+        ...source,
+        sourceKind: 'local',
+        contextKey: `local:${source.itemId}`,
+      }, entries)
+      if (request === playRequest && !closing) {
+        if (player.state.status === 'failed') throw new UserError('无法播放所选视频。')
+        shellPlaybackStarted = true
+      }
+    } catch {
+      if (request !== playRequest || closing) return
+      if (player.state.status === 'idle' || player.state.status === 'failed') playerWin?.close()
+      if (playerOnly) {
+        playerOnly = false
+        win.show()
+      }
+      dialog.showErrorBox('Adolescence', '无法打开所选视频，请检查文件是否仍存在。')
+    }
   }
 
   function applyPreferences(saved: Preferences) {
@@ -338,13 +396,15 @@ async function start() {
     return saved
   }
 
-  async function chooseLocalSource(parent: BrowserWindow, folder = false) {
+  async function chooseLocalSource(parent: BrowserWindow, folder = false, onlyCurrentLocal = false) {
+    const request = playRequest
     const { canceled, filePaths } = await dialog.showOpenDialog(parent, folder
       ? { properties: ['openDirectory'] }
       : { properties: ['openFile', 'multiSelections'], filters: [{
         name: '视频',
         extensions: ['mkv', 'mp4', 'mov', 'avi', 'ts', 'm2ts', 'webm', 'm4v', 'flv', 'wmv', 'mpg', 'mpeg', 'rmvb', 'ogv'],
       }] })
+    if (onlyCurrentLocal && (request !== playRequest || player.state.sourceKind !== 'local')) return
     if (!closing && !canceled && filePaths.length) await openLocalPaths(filePaths)
   }
 
@@ -409,6 +469,17 @@ async function start() {
       await localProvider.syncVolumes(false).catch(() => {})
       return buildSession()
     },
+    localLibraries: async () => localProvider.listLibraries(),
+    localLibraryCreate: async (input) => {
+      const { name } = z.strictObject({ name: z.string().trim().min(1).max(120) }).parse(input)
+      return localProvider.createLibrary(name)
+    },
+    localLibraryRename: async (input) => {
+      const d = z.strictObject({ id, name: z.string().trim().min(1).max(120) }).parse(input)
+      return localProvider.renameLibrary(d.id, d.name)
+    },
+    localLibraryRemove: async (value) => localProvider.removeLibrary(id.parse(value)),
+    localLibraryScan: async (value) => localProvider.scanLibrary(id.parse(value)),
     localFolders: async () => localProvider.listFolders(),
     pickLocalFolder: async () => {
       const chosen = await dialog.showOpenDialog(win, {
@@ -419,6 +490,7 @@ async function start() {
     localFolderAdd: async (input) => {
       const d = z
         .object({
+          libraryId: id.optional(),
           path: z.string().trim().min(1).max(1024).refine((v) => !/[\r\n\0]/.test(v)),
           displayName: z.string().trim().min(1).max(120).optional(),
           contentKind: z.enum(['Movie', 'Series', 'Mixed']).optional(),
@@ -431,6 +503,7 @@ async function start() {
       const d = z
         .object({
           id,
+          libraryId: id.nullable().optional(),
           displayName: z.string().trim().min(1).max(120).optional(),
           contentKind: z.enum(['Movie', 'Series', 'Mixed']).optional(),
           storageKind: z.enum(['fixed', 'removable', 'cloud-mount']).optional(),
@@ -516,6 +589,7 @@ async function start() {
       if (d.userAgent) headers.push(`User-Agent: ${d.userAgent}`)
       if (d.referer) headers.push(`Referer: ${d.referer}`)
       await openEmbeddedPlayer(request, {
+        sourceKind: 'stream',
         url: d.url,
         title,
         contextKey: `stream:${title}`,
@@ -702,6 +776,21 @@ async function start() {
       const targetId = typeof parsed === 'string' ? parsed : parsed.id
       const request = ++playRequest
       const cancelled = () => closing || request !== playRequest
+      // An Explorer-launched video can fail while the user still has Emby
+      // selected. Retry that exact local entry and original explicit queue;
+      // never send a local ID to the active Emby server or walk its directory.
+      if (player.state.status === 'failed' && player.state.retry?.id === targetId && shellRetryEntries) {
+        const entries = shellRetryEntries
+        const entry = entries.find((e) => e.itemId === targetId)
+        if (!entry) throw new UserError('原视频已不在打开列表中，请重新选择文件。')
+        const source = await entry.load(typeof parsed === 'string' ? undefined : parsed)
+        if (cancelled()) return
+        await openEmbeddedPlayer(request, {
+          ...source, entry, lineup: async () => entries, sourceKind: 'local',
+          contextKey: `local:${targetId}`,
+        }, entries)
+        return
+      }
       const source = await provider()
         .play(targetId, {
           ...(typeof parsed === 'string' ? {} : parsed),
@@ -719,14 +808,32 @@ async function start() {
       await openEmbeddedPlayer(request, { ...source, contextKey })
     },
     local: () => chooseLocalSource(win),
+    playerMenuFolders: async () => {
+      if (player.state.sourceKind !== 'local') return []
+      return localProvider.listFolders().map(folder => ({
+        id: folder.id,
+        label: folder.displayName,
+        online: folder.isOnline,
+      }))
+    },
     playerMenuAction: async (input) => {
       const request = playerMenuRequest.parse(input)
       const { action } = request
       const parent = playerWin?.dialogParent
       if (!parent || closing || win.isDestroyed()) throw new UserError('播放器已关闭。')
-      if (action === 'openFile' || action === 'openFolder') {
+      if (action === 'openFile' || action === 'openFolder' || action === 'openLibraryFolder') {
+        if (player.state.sourceKind !== 'local') throw new UserError('当前播放来源不支持打开本地影片。')
+        if (request.action === 'openLibraryFolder') {
+          const folder = localProvider.listFolders().find(f => f.id === request.folderId)
+          if (!folder?.isOnline) throw new UserError('文件夹已移除或不可用。')
+          const epoch = playRequest
+          const source = await localProvider.playFolder(folder.id)
+          if (closing || epoch !== playRequest || player.state.sourceKind !== 'local') return
+          await openEmbeddedPlayer(++playRequest, source)
+          return
+        }
         // Never let HUD renderers supply an arbitrary path or URL through this port.
-        await chooseLocalSource(parent, action === 'openFolder')
+        await chooseLocalSource(parent, action === 'openFolder', true)
         return
       }
       activeDialogId = ++nextDialogId
@@ -744,6 +851,7 @@ async function start() {
       const id = z.int().positive().parse(value)
       if (id !== activeDialogId) return
       activeDialogId = 0
+      if (playerOnly) win.hide()
       playerWin?.returnFromAppDialog()
     },
     control: async (input) => {
@@ -770,6 +878,11 @@ async function start() {
     adminRefreshLibrary: async (serverId) => {
       assertActiveServer(id.parse(serverId))
       return adminApi().refreshLibrary()
+    },
+    adminRefreshSingleLibrary: async (input) => {
+      const d = z.strictObject({ serverId: id, id, name: z.string().min(1).max(256) }).parse(input)
+      assertActiveServer(d.serverId)
+      return adminApi().refreshSingleLibrary(d)
     },
     adminListDirs: async (input) => {
       const d = z.object({ serverId: id, path: z.string().max(1024).optional() }).parse(input)
@@ -892,6 +1005,7 @@ async function start() {
     'control',
     'playerWindow',
     'playerMenuAction',
+    'playerMenuFolders',
     'queue',
     'checkConnection',
     'preview',
@@ -899,7 +1013,7 @@ async function start() {
   for (const key of Object.keys(handlers) as (keyof Operations)[]) {
     ipcMain.handle('app:' + key, async (event, input): Promise<Result<unknown>> => {
       if (closing) return { ok: false, error: '无效窗口。' }
-      const fromMain = key !== 'preview' && key !== 'playerMenuAction' && event.senderFrame === win.webContents.mainFrame
+      const fromMain = key !== 'preview' && key !== 'playerMenuAction' && key !== 'playerMenuFolders' && event.senderFrame === win.webContents.mainFrame
       const fromHud = hudAllowed.has(key) && event.senderFrame === playerWin?.hudFrame
       if (!fromMain && !fromHud) return { ok: false, error: '无效窗口。' }
       activeDialogParent = fromHud ? (playerWin?.dialogParent ?? win) : win
@@ -921,6 +1035,7 @@ async function start() {
   const releaseAppDialog = () => {
     if (!activeDialogId) return
     activeDialogId = 0
+    if (playerOnly) win.hide()
     playerWin?.returnFromAppDialog()
   }
   win.webContents.on('did-start-loading', releaseAppDialog)
@@ -929,31 +1044,37 @@ async function start() {
     win.webContents.send('playback', player.state)
     win.webContents.send('updater', updater.getState())
   })
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => { if (!playerOnly && !closing) win.show() })
   const devURL = process.env.ELECTRON_RENDERER_URL
   if (development && devURL && ['localhost', '127.0.0.1'].includes(new URL(devURL).hostname))
     await win.loadURL(devURL)
   else await win.loadFile(join(__dirname, '../renderer/index.html'))
-  const cliVideos = extractVideoArgsFromArgv(process.argv)
-  if (cliVideos.length > 0 && !runId) {
-    void openLocalPaths(cliVideos)
+  dispatchShellLaunch = ({ argv, cwd }) => {
+    void (async () => {
+      const incoming = await explicitVideoPaths(extractVideoArgsFromArgv(argv), cwd)
+      if (closing) return
+      if (incoming.length) await openShellVideos(incoming)
+      else if (hasShellFileIntent(argv, cwd, root)) return // stale/unsupported file association
+      else if (allowOrdinarySecondary(development, preferences.value.instanceMode, false)) return
+      else if (playerOnly && shellPlaybackStarted) playerWin?.focus()
+      else if (!win.isDestroyed()) {
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+      }
+    })().catch(() => {})
   }
-  app.on('second-instance', (_event, argv) => {
-    const incoming = extractVideoArgsFromArgv(argv)
-    if (incoming.length > 0 && preferences.value.instanceMode === 'single') {
-      void openLocalPaths(incoming)
-      return
-    }
-    if (!win.isDestroyed()) {
-      win.restore()
-      win.focus()
-    }
-  })
+  if (initialVideos.length) void openShellVideos(initialVideos)
+  for (const launch of pendingShellLaunches.splice(0)) dispatchShellLaunch(launch)
 }
 app.on('window-all-closed', () => app.quit())
 const hasSingleLock = app.requestSingleInstanceLock()
-if (!hasSingleLock && (!process.argv.some((a) => !a.startsWith('-')) || !development)) {
-  // Allow secondary instance only when explicitly running multi-instance mode.
+const allowSecondary = !hasSingleLock && development &&
+  allowOrdinarySecondary(development, new PreferenceStore(join(data, 'preferences.json')).value.instanceMode,
+    hasShellFileIntent(process.argv, process.cwd(), root))
+if (!hasSingleLock && !allowSecondary) {
+  // The primary handles all association launches (regardless of preference).
+  // Ordinary development multi-launch remains available only when explicitly set.
   app.quit()
 }
 else {

@@ -220,6 +220,9 @@ it('allows only named video preference destinations from the player settings men
   expect(playerMenuRequest.safeParse({ action: 'openUrl', section: 'shaders' }).success).toBe(false)
   expect(playerMenuRequest.safeParse({ action: 'settings', section: 'arbitrary' }).success).toBe(false)
   expect(playerMenuRequest.safeParse({ action: 'settings', path: 'anything' }).success).toBe(false)
+  expect(playerMenuRequest.parse({ action: 'openLibraryFolder', folderId: 'root-a' })).toEqual({ action: 'openLibraryFolder', folderId: 'root-a' })
+  expect(playerMenuRequest.safeParse({ action: 'openLibraryFolder', folderId: 'C:/folder' }).success).toBe(false)
+  expect(playerMenuRequest.safeParse({ action: 'openLibraryFolder', folderId: 'root-a', path: 'C:/folder' }).success).toBe(false)
 })
 
 it('routes an embedded right-click to the HUD in monitor-relative DIPs and returns from the library modal without stopping the video', async () => {

@@ -868,6 +868,7 @@ export class Emby {
       await response.body?.cancel()
     }
     return {
+      sourceKind: 'emby',
       itemId: info.id,
       videoBitrate: video?.BitRate || video?.Bitrate || undefined,
       sourceBitrate: source.Bitrate || undefined,

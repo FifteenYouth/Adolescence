@@ -328,3 +328,69 @@
 .hud-context-layer .cascade-arrow {
   grid-column: 4;
 }
+
+/* Compact only the transport, never text buttons nested inside its popovers. */
+.hud-menu.hud-tools-menu { overflow: hidden; }
+.hud-menu button.hud-tools-dismiss { display: none; }
+.hud-tools-tabs { flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hud-menu .hud-tools-tabs button {
+  width: 100%; min-width: 0; min-height: 30px; height: auto; white-space: nowrap;
+}
+.hud-tools-body {
+  flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.hud-menu .hud-tools-action { width: 100%; height: auto; min-height: 32px; white-space: normal; }
+
+/* The HWND underneath is covered by a separate transparent input window.
+   Hit-test only thin edges in mini mode and leave the video unobstructed. */
+.mini-resize-layer { position: fixed; inset: 0; z-index: 21; pointer-events: none; }
+.mini-resize-handle { position: absolute; pointer-events: auto; touch-action: none; -webkit-app-region: no-drag; }
+.mini-resize-handle:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+.mini-resize-handle:is([data-resize-edge=n], [data-resize-edge=s]) { left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.mini-resize-handle:is([data-resize-edge=e], [data-resize-edge=w]) { top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.mini-resize-handle:is([data-resize-edge=sw], [data-resize-edge=ne], [data-resize-edge=nw], [data-resize-edge=se]) { width: 12px; height: 12px; }
+.mini-resize-handle:is([data-resize-edge=sw], [data-resize-edge=ne]) { cursor: nesw-resize; }
+.mini-resize-handle:is([data-resize-edge=nw], [data-resize-edge=se]) { cursor: nwse-resize; }
+.mini-resize-handle[data-resize-edge*=n] { top: 0; }
+.mini-resize-handle[data-resize-edge*=s] { bottom: 0; }
+.mini-resize-handle[data-resize-edge*=e] { right: 0; }
+.mini-resize-handle[data-resize-edge*=w] { left: 0; }
+
+@media (max-height: 420px) {
+  .hud-root[data-state] { padding: 9px 10px 10px; }
+  .hud-root .hud-menu.hud-tools-menu { max-height: calc(100vh - 100px); padding: 8px; gap: 5px; bottom: calc(100% + 4px); }
+}
+@media (max-width: 620px) {
+  .hud-root .hud-dock { width: calc(100% - 4px); padding: 6px 8px; }
+  .hud-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px; }
+  .hud-center { position: static; transform: none; justify-content: center; min-width: 0; gap: 0; }
+  .hud-options { gap: 0; }
+  .hud-sound .hud-vol { display: none; }
+  .hud-tools { gap: 1px; }
+  .hud-root .hud-row :is(.hud-sound, .hud-center, .hud-options) > button { width: 26px; height: 30px; min-width: 0; padding-inline: 2px; }
+  .hud-root .hud-row .hud-speed { width: auto; min-width: 29px; }
+  .hud-root .hud-row .hud-play-btn { width: 32px; height: 32px; }
+  .hud-menu.hud-tools-menu { width: min(366px, calc(100vw - 28px)); right: 0; }
+}
+@media (max-width: 440px) {
+  .hud-root[data-state] { padding-inline: 7px; }
+  .hud-row { grid-template-columns: auto 1fr; row-gap: 2px; }
+  .hud-options { grid-column: 1 / -1; justify-content: center; }
+  .hud-center { justify-content: end; }
+}
+@media (max-height: 275px) {
+  /* A tiny landscape mini-player has no spare space above the two-row dock.
+     Give the tab strip and scrollable action list their own viewport surface. */
+  .hud-root[data-hud-theme] .hud-dock:has(.hud-tools-menu) {
+    position: absolute; z-index: 12; inset: 6px 8px; align-self: stretch;
+    width: auto; height: calc(100vh - 12px); padding: 0;
+    background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  .hud-dock:has(.hud-tools-menu) > :not(.hud-tools-menu) { display: none; }
+  .hud-dock .hud-menu.hud-tools-menu { position: absolute; inset: 0; width: auto; max-height: none; }
+  .hud-tools-menu .hud-tools-tabs { margin-right: 34px; }
+  .hud-menu button.hud-tools-dismiss {
+    display: grid; place-items: center; position: absolute; top: 7px; right: 7px;
+    width: 30px; height: 32px; padding: 0;
+  }
+}

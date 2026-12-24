@@ -59,6 +59,7 @@ try {
     },
     state: {
       status: 'playing',
+      sourceKind: 'local',
       title: 'Fixture',
       timelineId: '123',
       itemId: 'ep',
@@ -99,6 +100,7 @@ try {
       windows,
       hosts,
       state,
+      switchSource: (sourceKind) => { state.sourceKind = sourceKind; publish() },
       openNative: (coords) => nativeContext.forEach((fn) => fn(coords)),
       change: (next) => {
         Object.assign(prefs, next)
@@ -128,6 +130,10 @@ try {
         return () => subs.delete(fn)
       },
       queue: async () => ['本集', '下一集'],
+      playerMenuFolders: async () => [
+        { id: 'root-a', label: '动画', online: true },
+        { id: 'root-b', label: '电影（离线）', online: false },
+      ],
       bookmarks: async () => [{ id: 'b1', itemKey: 'ep', time: 42, note: '高光' }],
       addBookmark: async (input) => {
         cmds.push({ action: 'bookmark', ...input })
@@ -221,12 +227,39 @@ try {
 
   await page.evaluate(() => fixture.openNative({ x: 90, y: 120 }))
   await panel('播放器菜单').waitFor()
-  await hover(0, 'open', '打开')
-  await level(1, 'open-folder').click()
+  await hover(0, 'open-folder', '本地文件夹')
+  await level(1, 'folder-root-a').waitFor()
+  assert(await level(1, 'folder-root-b').isDisabled())
+  await level(1, 'folder-root-a').click()
+  await closed()
+  assert.deepEqual(await page.evaluate(() => fixture.hosts.at(-1)), { action: 'openLibraryFolder', folderId: 'root-a' })
+
+  await open()
+  await hover(0, 'open-folder', '本地文件夹')
+  await level(1, 'folder-browse').click()
   await closed()
   assert.deepEqual(await page.evaluate(() => fixture.hosts.at(-1)), { action: 'openFolder' })
 
   await open()
+  await hover(0, 'open', '打开')
+  await page.evaluate(() => fixture.switchSource('emby'))
+  await closed()
+  await open()
+  await hover(0, 'open', '打开')
+  assert.equal(await level(1, 'open-file').count(), 0)
+  assert.equal(await level(0, 'open-folder').count(), 0)
+  assert.equal(await level(1, 'open-folder').count(), 0)
+  assert.equal(await level(1, 'open-url').count(), 1)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await closed()
+  // Deliver both messages in one event turn: a newly opened local menu must
+  // survive the source change, without waiting for a React effect.
+  await page.evaluate(() => {
+    fixture.switchSource('local')
+    fixture.openNative({ x: 450, y: 260 })
+  })
+  await panel('播放器菜单').waitFor()
   await hover(0, 'bookmarks', '书签')
   await hover(1, 'bookmark-jump', '跳到书签')
   await panel('跳到书签').getByText('高光').click()

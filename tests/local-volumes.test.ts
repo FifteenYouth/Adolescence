@@ -67,6 +67,17 @@ describe('local volumes', () => {
     expect(hit).toBeUndefined()
   })
 
+  it('round-trips physical folder and single-file paths from their own volume dialect', () => {
+    for (const [path, canonical] of [
+      ['G:/动画/作品.mkv', 'G:\\动画\\作品.mkv'],
+      ['\\\\storage\\video\\剧集\\A.mkv', '\\\\storage\\video\\剧集\\A.mkv'],
+      ['/mnt/series/Episode.mkv', '/mnt/series/Episode.mkv'],
+    ]) {
+      const { root, relPath } = splitVolumePath(path)
+      expect(resolveAbsolutePath(root, '', relPath)).toBe(canonical)
+    }
+  })
+
   it('splits and normalizes Windows paths cleanly', () => {
     expect(normalizeMountRoot('d:/')).toBe('D:\\')
     expect(splitVolumePath('G:\\Videos\\Movies\\')).toEqual({

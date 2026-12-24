@@ -469,6 +469,7 @@ export class Player {
         chapters: [],
         subTitle: source.subTitle,
         itemId: source.itemId,
+        sourceKind: source.sourceKind,
         segment: undefined,
         remote: !!source.itemId,
         variants: source.variants?.map((v) => v.label) ?? [],
@@ -488,6 +489,7 @@ export class Player {
         fps: undefined,
         subtitle: undefined,
         videoSize: undefined,
+        displayAspect: undefined,
         cacheSeconds: undefined,
         cacheRanges: undefined,
         droppedFrames: undefined,
@@ -564,6 +566,7 @@ export class Player {
         timelineId: undefined,
         chapters: [],
         segment: undefined,
+        sourceKind: undefined,
         remote: !!entry.itemId,
         videoBitrate: undefined,
         sourceBitrate: undefined,
@@ -941,8 +944,14 @@ export class Player {
             typeof params.h === 'number' &&
             params.w > 0 &&
             params.h > 0
-          )
-            update({ videoSize: `${params.w}×${params.h}` })
+          ) {
+            const display = typeof params.aspect === 'number' && Number.isFinite(params.aspect) && params.aspect > 0
+              ? params.aspect : params.w / params.h
+            update({
+              videoSize: `${params.w}×${params.h}`,
+              displayAspect: params.rotate === 90 || params.rotate === 270 ? 1 / display : display,
+            })
+          }
         } else if (m.name === 'track-list' && Array.isArray(v)) {
           const tracks = parseTracks(v)
           const sub = tracks.find((t) => t.type === 'sub' && t.selected)
@@ -1293,6 +1302,7 @@ export class Player {
         title: initial.title,
         subTitle: initial.subTitle,
         itemId: initial.itemId,
+        sourceKind: initial.sourceKind,
         remote: !!initial.itemId,
         fullscreen: Boolean(initial.fullscreen),
         renderPreset: this.preferences.renderPreset,

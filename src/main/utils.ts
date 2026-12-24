@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { resizeEdges } from '../shared/miniWindow'
 import { shortcutKeys } from '../shared/playerShortcuts'
 import { videoSettingsSections } from '../shared/types'
 import { isAbsolute, win32 } from 'node:path'
@@ -87,6 +88,7 @@ export const bookmarkInput = z.object({
 export const playerMenuRequest = z.union([
   z.strictObject({ action: z.enum(['openFile', 'openFolder', 'openUrl']) }),
   z.strictObject({ action: z.literal('settings'), section: z.enum(videoSettingsSections).optional() }),
+  z.strictObject({ action: z.literal('openLibraryFolder'), folderId: id }),
 ])
 export const control = z.union([
   z.object({ action: z.literal('shortcut'), key: z.enum(shortcutKeys) }),
@@ -136,6 +138,9 @@ export const control = z.union([
   z.object({ action: z.literal('setAudioDevice'), name: z.string().trim().min(1).max(256) }),
 ])
 export const playerWindowCommand = z.union([
+  z.strictObject({ action: z.literal('miniResize'), phase: z.literal('start'), edge: z.enum(resizeEdges) }),
+  z.strictObject({ action: z.literal('miniResize'), phase: z.literal('move'), dx: z.number().finite().min(-65536).max(65536), dy: z.number().finite().min(-65536).max(65536) }),
+  z.strictObject({ action: z.literal('miniResize'), phase: z.literal('end') }),
   z.object({ action: z.literal('arrow'), key: z.enum(['ArrowLeft', 'ArrowRight']), phase: z.enum(['down', 'up']) }),
   z.object({ action: z.enum(['close', 'minimize', 'maximize', 'fullscreen', 'mini', 'wake', 'sync']) }),
   z.object({ action: z.literal('pin'), pinned: z.boolean() }),

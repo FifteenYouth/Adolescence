@@ -22,6 +22,7 @@ import type {
   Track,
   VideoEq,
   VideoSettingsSection,
+  PlayerMenuFolder,
 } from '../../shared/types'
 import { speedOptions, type Preferences } from '../../shared/preferences'
 import { clock } from '../../shared/playbackTime'
@@ -44,6 +45,8 @@ type Props = {
   p: Playback
   prefs: Preferences
   entries: string[]
+  folders: PlayerMenuFolder[]
+  foldersLoading: boolean
   bookmarks: SavedBookmark[]
   onClose: () => void
   onAddBookmark: () => void
@@ -77,7 +80,7 @@ function trackText(t: Track, i: number) {
     .join(' · ')
 }
 function makeMenu(props: Props): Entry[] {
-  const { p, prefs, entries, bookmarks, onAddBookmark, onLoadSub, onToggleStats, onOpenSettings } = props
+  const { p, prefs, entries, folders, foldersLoading, bookmarks, onAddBookmark, onLoadSub, onToggleStats, onOpenSettings } = props
   const desktop = window.desktop
   const control = (id: string, label: string, value: Controls, options: Partial<Entry> = {}) =>
     item(id, label, () => desktop.control(value), options)
@@ -151,12 +154,25 @@ function makeMenu(props: Props): Entry[] {
       'open',
       '打开',
       [
-        host('open-file', '打开本地文件…', 'openFile'),
-        host('open-folder', '打开文件夹…', 'openFolder'),
+        ...(p.sourceKind === 'local' ? [host('open-file', '打开本地文件…', 'openFile')] : []),
         host('open-url', '打开网络地址…', 'openUrl'),
       ],
       <FolderOpen />,
     ),
+    ...(p.sourceKind === 'local' ? [
+      submenu('open-folder', '本地文件夹', [
+        ...(foldersLoading
+          ? [{ id: 'folder-loading', label: '正在读取…', disabled: true }]
+          : folders.length
+            ? folders.map(folder => item(
+                'folder-' + folder.id, folder.label,
+                () => desktop.playerMenuAction({ action: 'openLibraryFolder', folderId: folder.id }),
+                { disabled: !folder.online, detail: folder.online ? undefined : '离线' },
+              ))
+            : [{ id: 'folder-empty', label: '暂无已添加文件夹', disabled: true }]),
+        host('folder-browse', '选择其他文件夹…', 'openFolder'),
+      ], <FolderOpen />),
+    ] : []),
     submenu(
       'playback',
       '播放控制',

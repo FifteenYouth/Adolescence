@@ -312,6 +312,27 @@ export class EmbyAdmin {
     return { accepted: true, alreadyRunning: false }
   }
 
+  async refreshSingleLibrary(input: LibraryTarget): Promise<{ accepted: boolean; alreadyRunning: boolean }> {
+    if (input.serverId !== this.server.id) throw new UserError('当前服务器已切换，请重新打开管理页面。')
+    await this.requireAdmin()
+    // VirtualFolder.Id is the configuration ID, not necessarily the media item ID.
+    // Resolve it on the current server; never accept an arbitrary item from the renderer.
+    const folders = asArray(await this.json('/Library/VirtualFolders/Query'))
+    const matches = folders.filter((entry) => isRecord(entry) && (str(entry.Id) ?? str(entry.ItemId)) === input.id)
+    const target = matches.length === 1 ? parseLibraryFolder(matches[0]) : null
+    if (!target || target.name !== input.name)
+      throw new UserError('媒体库已变更，请刷新后重新确认。')
+    if (!target.itemId || !/^[a-zA-Z0-9_-]{1,160}$/.test(target.itemId))
+      throw new UserError('服务器未提供可用的媒体库项目 ID，无法单库扫描。')
+    if (/^(running|refreshing|scanning|queued|cancelling)$/i.test(target.refreshStatus ?? '') ||
+        (target.refreshProgress !== undefined && target.refreshProgress > 0 && target.refreshProgress < 100))
+      return { accepted: false, alreadyRunning: true }
+    // Emby's individual-library scan is a recursive default refresh on the
+    // parent item, not POST /Library/Refresh (which scans every library).
+    await this.refreshItem({ id: target.itemId, mode: 'missing', replaceImages: false })
+    return { accepted: true, alreadyRunning: false }
+  }
+
   async listDirs(path?: string): Promise<ServerDirEntry[]> {
     await this.requireAdmin()
     const isRoot = !path

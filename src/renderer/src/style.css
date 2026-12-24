@@ -1368,7 +1368,7 @@ html.player-hud-mode body {
   width: 38px;
   height: 38px;
 }
-.hud-minimal .hud-dock button {
+.hud-minimal .hud-row :where(.hud-sound, .hud-center, .hud-options) > button:not(.hud-play-btn, .hud-speed) {
   width: 32px;
   height: 32px;
 }
@@ -1398,7 +1398,7 @@ html.player-hud-mode body {
   align-items: center;
   gap: 10px;
 }
-.hud-dock button {
+.hud-row :is(.hud-sound, .hud-center, .hud-options) > button {
   width: 36px;
   height: 36px;
   border-radius: 50%;

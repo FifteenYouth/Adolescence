@@ -1,6 +1,7 @@
+import { realpath, stat } from 'node:fs/promises'
 import { defaultMetadataLanguages } from '../../shared/metadataLanguages'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import type {
   Browse,
   Catalog,
@@ -23,9 +24,10 @@ import type {
 import { LOCAL_SERVER_ID } from '../../shared/types'
 import type { Preferences } from '../../shared/preferences'
 import { LocalLibraryDb, type ItemRow } from '../local/db'
-import { listSiblingVideos } from '../local/folder-queue'
+import { explicitVideoPaths, listSiblingVideos } from '../local/folder-queue'
 import { probeMediaFile } from '../local/probe'
 import { scanAllFolders, scanFolder } from '../local/scanner'
+import { parseMediaPath } from '../local/parser'
 import { LocalScraper } from '../local/scraper'
 import { TmdbClient, TmdbSecretStore, type FetchLike, type SecretCipher } from '../local/tmdb'
 import {
@@ -237,11 +239,45 @@ export class LocalLibraryProvider implements MediaProvider {
     return this.db.syncVolumes(detected)
   }
 
+  listLibraries() { return this.db.listLibraries() }
+  createLibrary(name: string) { return this.db.createLibrary(name) }
+  renameLibrary(id: string, name: string) { return this.db.renameLibrary(id, name) }
+  removeLibrary(id: string) { this.db.removeLibrary(id) }
+
+  async scanLibrary(id: string): Promise<LocalScanResult> {
+    const ids = this.db.libraryRootIds(id)
+    const total: LocalScanResult = { added: 0, updated: 0, removed: 0, skippedOffline: 0, errors: 0 }
+    for (const row of this.db.listFolderRows().filter(row => ids.has(row.id))) {
+      const r = await scanFolder(this.db, row, { readNfo: this.getPreferences().tmdbReadNfo, imagesDir: this.imagesDir })
+      for (const key of ['added', 'updated', 'removed', 'skippedOffline', 'errors'] as const) total[key] += r[key]
+    }
+    return total
+  }
+
   listFolders() {
     return this.db.listFolders()
   }
 
   async addFolder(input: LocalFolderAddInput) {
+    // Verify the chosen root before writing anything to the index. Compare
+    // canonical existing paths as well as volume-relative aliases (junctions).
+    try {
+      if (!statSync(input.path).isDirectory()) throw new Error()
+      const normalized = (path: string) => realpathSync(path).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+      const chosen = normalized(input.path)
+      for (const folder of this.db.listFolders()) {
+        if (!folder.isOnline) continue
+        let existing: string
+        try { existing = normalized(folder.absolutePath) } catch { continue }
+        if (chosen === existing || chosen.startsWith(existing + '/') || existing.startsWith(chosen + '/')) {
+          throw new UserError('该目录与已有媒体文件夹重叠，请直接将现有文件夹归入媒体库。')
+        }
+      }
+    } catch (e) {
+      if (e instanceof UserError) throw e
+      throw new UserError('文件夹不存在或无法访问。')
+    }
+    if (input.libraryId) this.db.getLibrary(input.libraryId)
     const { root, relPath } = splitVolumePath(input.path)
     if (!root) throw new UserError('无效的文件夹路径。')
     const detected = await detectVolumes(false)
@@ -287,6 +323,7 @@ export class LocalLibraryProvider implements MediaProvider {
       volumeId: effectiveVolumeId,
       relPath,
       contentKind: input.contentKind ?? 'Mixed',
+      libraryId: input.libraryId,
       storageKind,
     })
     const scan = await scanFolder(this.db, folderRow, {
@@ -476,6 +513,7 @@ export class LocalLibraryProvider implements MediaProvider {
             load: async () => ({
               url: filePath,
               title: basename(filePath),
+              sourceKind: 'local',
               isCloudMount,
             }),
           }))
@@ -483,6 +521,7 @@ export class LocalLibraryProvider implements MediaProvider {
       : undefined
 
     return {
+      sourceKind: 'local',
       itemId: row.id,
       title: row.title,
       subTitle,
@@ -498,6 +537,81 @@ export class LocalLibraryProvider implements MediaProvider {
     }
   }
 
+  /** Import explicit files without a directory walk, in the association's order.
+   * Existing library rows keep their ID, metadata, and playback state. */
+  async openExplicitFiles(raw: string[]): Promise<MediaSource | undefined> {
+    const paths = await explicitVideoPaths(raw)
+    if (!paths.length) return
+    const detected = await detectVolumes(false)
+    const entries: QueueEntry[] = []
+    let canonicalRoots: Promise<{ folder: ReturnType<LocalLibraryDb['listFolderRows']>[number]; root: string }[]> | undefined
+    const getCanonicalRoots = () => canonicalRoots ??= Promise.all(
+      this.db.listFolderRows().filter((folder) => !folder.file_only && folder.is_online === 1)
+        .map(async (folder) => {
+          try {
+            const root = await realpath(resolveAbsolutePath(folder.last_mount_root, folder.rel_path))
+            return { folder, root }
+          } catch { return undefined }
+        }),
+    ).then(rows => rows.filter(row => row !== undefined))
+    for (const path of paths) {
+      const info = statSync(path, { throwIfNoEntry: false })
+      if (!info?.isFile()) continue
+      const { root, relPath } = splitVolumePath(path)
+      const synthetic: DetectedVolume = detected.find((d) => normalizeMountRoot(d.drive) === root) ??
+        { drive: root, label: '', fs: '', driveType: 3, busType: '', serial: '', guid: '' }
+      const matched = this.db.listVolumes().find((v) => matchDetectedVolume({
+        id: v.id, storageKind: v.storage_kind, volumeSerial: v.volume_serial,
+        volumeGuid: v.volume_guid, lastMountRoot: v.last_mount_root,
+      }, [synthetic]))
+      const storageKind = matched?.storage_kind ?? inferStorageKind(synthetic)
+      const volumeId = matched?.id ?? makeVolumeId(storageKind, synthetic)
+      const volume = this.db.upsertVolume({
+        id: volumeId, storageKind, volumeSerial: synthetic.serial || matched?.volume_serial || null,
+        volumeGuid: synthetic.guid || matched?.volume_guid || null, label: synthetic.label || matched?.label || '',
+        lastMountRoot: root, isOnline: true,
+      })
+      const contains = (rel: string) => !!rel && !isAbsolute(rel) && rel !== '..' && !/^\.\.[\\/]/.test(rel)
+      let roots = this.db.listFolderRows().filter((f) => !f.file_only && f.volume_id === volumeId && f.is_online === 1)
+        .map((folder) => ({ folder, rel: relative(resolveAbsolutePath(root, folder.rel_path), path) }))
+        .filter((f) => contains(f.rel)).sort((a,b) => b.folder.rel_path.length - a.folder.rel_path.length)
+      // Explorer paths are canonicalized. A configured junction can point to
+      // the same directory with a different lexical path (even on another
+      // drive). Resolve each online configured root only once, and only when
+      // ordinary lexical matching couldn't locate the opened file.
+      if (!roots.length) {
+        roots = (await getCanonicalRoots()).map(({ folder, root }) => ({ folder, rel: relative(root, path) }))
+          .filter(f => contains(f.rel)).sort((a, b) => b.folder.rel_path.length - a.folder.rel_path.length)
+      }
+      let item = roots.map(({ folder, rel }) => this.db.getItemByFolderRel(folder.id, rel)).find(Boolean)
+      if (!item && roots[0]) {
+        const { folder, rel } = roots[0]
+        await scanFolder(this.db, folder, {
+          selectedFiles: [{ relPath: rel, size: info.size, mtimeMs: Math.round(info.mtimeMs) }],
+          readNfo: this.getPreferences().tmdbReadNfo, imagesDir: this.imagesDir,
+        })
+        item = this.db.getItemByFolderRel(folder.id, rel)
+      }
+      if (!item) {
+        item = this.db.findOpenedFile(volumeId, relPath)
+        if (!item) {
+          const folder = this.db.getOpenedFilesFolder(volume)
+          const parsed = parseMediaPath(basename(path), 'Mixed')
+          const saved = this.db.upsertItem({
+            folderId: folder.id, volumeId, relPath, title: parsed.title || basename(path),
+            sortTitle: (parsed.title || basename(path)).toLowerCase(), itemType: 'Video',
+            fileSize: info.size, fileMtimeMs: Math.round(info.mtimeMs), year: parsed.year,
+          })
+          item = this.db.getItemRow(saved.id)
+        }
+      }
+      if (item) entries.push(await this.queueEntry(item.id))
+    }
+    if (!entries.length) return
+    const first = await entries[0].load()
+    return { ...first, entry: entries[0], lineup: async () => entries }
+  }
+
   async play(itemId: string, options?: StreamSelection & LoadOptions): Promise<MediaSource> {
     const row = this.db.getItemRow(itemId)
     if (!row) throw new UserError('条目不存在。')
@@ -507,6 +621,31 @@ export class LocalLibraryProvider implements MediaProvider {
       return this.play(detail.nextEpisode.id, options)
     }
     return this.rowToSource(row, options, true)
+  }
+
+  async playFolder(folderId: string): Promise<MediaSource> {
+    const folder = this.listFolders().find(f => f.id === folderId)
+    if (!folder?.isOnline) throw new UserError('文件夹已移除或不可用。')
+    const items = this.db.listFolderItemPaths(folderId)
+      .filter(item => item.item_type !== 'Series')
+      .sort((a, b) => a.rel_path.localeCompare(b.rel_path, undefined, { numeric: true }))
+    const queue: QueueEntry[] = []
+    let first: MediaSource | undefined
+    for (const item of items) {
+      const row = this.db.getItemRow(item.id)
+      if (!row) continue
+      const path = this.db.getAbsoluteItemPath(row)
+      if (!first) {
+        // Do not launch a deleted or unreadable first file; no directory scan.
+        try {
+          if (!(await stat(path)).isFile()) continue
+        } catch { continue }
+        first = this.rowToSource(row, undefined, false)
+      }
+      queue.push(await this.queueEntry(item.id))
+    }
+    if (!first) throw new UserError('该文件夹暂无可播放影片；请先扫描媒体库。')
+    return { ...first, entry: queue[0], lineup: async () => queue }
   }
 
   async queueEntry(itemId: string): Promise<QueueEntry> {

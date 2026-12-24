@@ -233,7 +233,7 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-.pref-choice svg {
+.pref-choice > svg {
   position: absolute;
   right: 7px;
   top: 50%;
@@ -1034,3 +1034,30 @@
   border-radius: 99px;
   background: linear-gradient(to right, var(--p-ink) 62%, var(--p-line) 62%);
 }
+
+
+/* Local library management: separate paths, selectors, and actions into
+   generously spaced rows instead of squeezing everything beside the path. */
+.local-libraries-settings { min-width: 0; }
+.local-libraries-settings h3 { margin: 0; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
+.local-libraries-settings h3 small { font-size: 12px; opacity: .66; font-weight: 400; }
+.local-library-toolbar, .local-library-editor { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.local-library-toolbar.pref-group, .local-library-editor { padding: 14px; }
+.local-library-editor label { width: 100%; }
+.local-library-editor input { min-width: min(160px, 100%); flex: 1; }
+.local-library-card { margin-top: 16px; min-width: 0; }
+.local-library-head { display: grid; gap: 12px; padding: 16px; border-bottom: 1px solid rgba(128,128,128,.14); }
+.local-library-head .local-library-toolbar { justify-content: flex-start; }
+.local-library-empty { padding: 12px 16px; }
+.local-libraries-settings .local-folder-item { display: grid; gap: 14px; padding: 16px; align-items: start; }
+.local-libraries-settings .local-folder-main { width: 100%; }
+.local-libraries-settings .local-folder-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px,100%),1fr)); gap: 10px 14px; }
+.local-folder-fields > div { min-width: 0; display: grid; gap: 6px; }
+.local-folder-fields label { font-size: 12px; opacity: .72; }
+.local-folder-fields button[aria-haspopup="menu"] { width: 100%; justify-content: space-between; min-width: 0; }
+.local-folder-fields button[aria-haspopup="menu"] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.local-libraries-settings .local-folder-controls { flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+.local-libraries-settings .pref-action, .local-libraries-settings .pill { min-height: 32px; max-width: 100%; }
+
+.local-folder-remove-confirm { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(220,38,38,.24); background: rgba(220,38,38,.06); border-radius: 10px; }
+.local-libraries-settings .local-folder-remove-confirm p { padding: 0; margin: 0; font-size: 12.5px; line-height: 1.6; }

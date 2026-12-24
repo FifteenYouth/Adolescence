@@ -70,7 +70,7 @@ export function ChoiceMenu<T extends string>({
         role="menu"
         aria-label={label}
         onToggle={(e) => {
-          if (e.newState === 'open') focusItem(options.findIndex((o) => o.value === value))
+          if (e.newState === 'open') focusItem(Math.max(0, options.findIndex((o) => o.value === value)))
         }}
         onBlur={(e) => {
           if (e.relatedTarget !== trigger.current && !e.currentTarget.contains(e.relatedTarget))
@@ -112,7 +112,7 @@ export function ChoiceMenu<T extends string>({
               }}
             >
               {content}
-              {value === option && <Check aria-hidden="true" />}
+              {value === option && <Check className="choice-check" aria-hidden="true" />}
             </button>
           )
           return renderAction ? (

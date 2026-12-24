@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { join, normalize, parse } from 'node:path'
+import { posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
 import type { StorageKind } from '../../shared/types'
 
@@ -23,13 +23,21 @@ export type StoredVolumeRef = {
   lastMountRoot: string
 }
 
+// Persisted paths carry their own dialect. A Windows drive or UNC share
+// must round-trip as Windows data, even when a library is inspected off-device.
+function pathFor(root: string) {
+  return /^[a-z]:/i.test(root) || /^[\\/]{2}[^\\/]/.test(root) || root.startsWith('\\')
+    ? win32 : root.startsWith('/') ? posix : process.platform === 'win32' ? win32 : posix
+}
+
 export function normalizeMountRoot(input: string): string {
   const trimmed = input.trim()
   if (!trimmed) return ''
   const match = /^([a-zA-Z]):/.exec(trimmed)
   if (match) return `${match[1].toUpperCase()}:\\`
-  const norm = normalize(trimmed)
-  return norm.endsWith('\\') || norm.endsWith('/') ? norm : norm + '\\'
+  const dialect = pathFor(trimmed)
+  const norm = dialect.normalize(trimmed)
+  return norm.endsWith('\\') || norm.endsWith('/') ? norm : norm + dialect.sep
 }
 
 export function driveLetterOf(input: string): string {
@@ -70,8 +78,9 @@ export function makeVolumeId(
 }
 
 export function splitVolumePath(absPath: string): { root: string; relPath: string } {
-  const clean = normalize(absPath.trim())
-  const parsed = parse(clean)
+  const dialect = pathFor(absPath.trim())
+  const clean = dialect.normalize(absPath.trim())
+  const parsed = dialect.parse(clean)
   const root = normalizeMountRoot(parsed.root || clean)
   let rel = clean.slice(parsed.root.length)
   while (rel.startsWith('\\') || rel.startsWith('/')) rel = rel.slice(1)
@@ -88,7 +97,7 @@ export function resolveAbsolutePath(
   const parts = [root]
   if (folderRelPath) parts.push(folderRelPath)
   if (itemRelPath) parts.push(itemRelPath)
-  return join(...parts)
+  return pathFor(root).join(...parts)
 }
 
 export function matchDetectedVolume(

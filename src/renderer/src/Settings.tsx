@@ -178,7 +178,7 @@ function Choice<T extends number | string>({
       <ChoiceMenu
         name={'pref-' + title.replace(/[^a-z0-9]+/gi, '-')}
         label={title}
-        value={String(index >= 0 ? index : 0)}
+        value={String(index)}
         options={options}
         change={(selected) => change(items[Number(selected)])}
       >
@@ -875,18 +875,18 @@ export function Settings({
                     change={() => change('autoplay')(!p.autoplay)}
                   />
                 </Row>
-                <Row title="同文件夹自动选集" detail="拖放、双击或 Ctrl+O 打开单个视频时自动载入同目录其余视频">
+                <Row title="同文件夹自动选集" detail="应用内拖放或 Ctrl+O 打开单个视频时自动载入同目录其余视频；从文件管理器打开只播放所选文件">
                   <Toggle
                     title="同文件夹自动选集"
                     on={p.autoFolderPlaylist}
                     change={() => change('autoFolderPlaylist')(!p.autoFolderPlaylist)}
                   />
                 </Row>
-                <Row title="命令行打开策略" detail="双击或命令行传入新视频时的窗口策略（多开在下次启动生效）">
+                <Row title="命令行打开策略" detail="文件管理器或命令行打开视频始终复用主进程、只播放所选文件；以下多开选项仅适用于普通开发版启动">
                   <Choice<InstanceMode>
                     title="命令行打开策略"
                     items={['single', 'multi']}
-                    labels={['单实例复用当前窗口', '允许多开窗口']}
+                    labels={['单实例复用当前窗口', '允许开发版普通多开']}
                     value={p.instanceMode}
                     change={change('instanceMode')}
                   />

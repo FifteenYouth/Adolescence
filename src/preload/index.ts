@@ -27,6 +27,11 @@ const desktop: Desktop = {
   select: call('select'),
   remove: call('remove'),
   enterLocal: call('enterLocal'),
+  localLibraries: call('localLibraries'),
+  localLibraryCreate: call('localLibraryCreate'),
+  localLibraryRename: call('localLibraryRename'),
+  localLibraryRemove: call('localLibraryRemove'),
+  localLibraryScan: call('localLibraryScan'),
   localFolders: call('localFolders'),
   pickLocalFolder: call('pickLocalFolder'),
   localFolderAdd: call('localFolderAdd'),
@@ -78,6 +83,7 @@ const desktop: Desktop = {
   control: call('control'),
   playerWindow: call('playerWindow'),
   playerMenuAction: call('playerMenuAction'),
+  playerMenuFolders: call('playerMenuFolders'),
   finishPlayerAppDialog: call('finishPlayerAppDialog'),
   onPlayerContextMenu(fn) {
     const listener = (_: unknown, point: Parameters<typeof fn>[0]) => fn(point)
@@ -94,6 +100,7 @@ const desktop: Desktop = {
   adminOverview: call('adminOverview'),
   adminTasks: call('adminTasks'),
   adminRefreshLibrary: call('adminRefreshLibrary'),
+  adminRefreshSingleLibrary: call('adminRefreshSingleLibrary'),
   adminListDirs: call('adminListDirs'),
   adminCreateLibrary: call('adminCreateLibrary'),
   adminDeleteLibrary: call('adminDeleteLibrary'),

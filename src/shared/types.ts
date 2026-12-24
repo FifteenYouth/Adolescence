@@ -1,5 +1,6 @@
 import type { MetadataLanguages } from './metadataLanguages'
 import type { Preferences, Segment } from './preferences'
+import type { ResizeEdge } from './miniWindow'
 import type { PlayerShortcut } from './playerShortcuts'
 export type Endpoint = { url: string; userAgent: string; referer: string }
 export type Login = Endpoint & { username: string; password: string }
@@ -19,7 +20,9 @@ export type LibraryView = {
   itemCount?: number
   children?: LibraryView[]
 }
+export type LocalLibrary = { id: string; name: string }
 export type LocalFolder = {
+  libraryId?: string
   id: string
   displayName: string
   volumeId: string
@@ -76,12 +79,14 @@ export type LocalScanResult = {
   errors: number
 }
 export type LocalFolderAddInput = {
+  libraryId?: string
   path: string
   displayName?: string
   contentKind?: LocalContentKind
   storageKind?: StorageKind
 }
 export type LocalFolderUpdateInput = {
+  libraryId?: string | null
   id: string
   displayName?: string
   contentKind?: LocalContentKind
@@ -227,7 +232,10 @@ export type SleepTimerState = {
   mode: 'off' | 'end-of-file' | 'minutes'
   endsAt?: number
 }
+export type PlaybackSourceKind = 'emby' | 'local' | 'stream'
+export type PlayerMenuFolder = { id: string; label: string; online: boolean }
 export type Playback = {
+  sourceKind?: PlaybackSourceKind
   segment?: Segment
   chapters?: { time: number; title: string }[]
   timelineId?: string
@@ -294,6 +302,8 @@ export type Playback = {
   fullscreen: boolean
   tracks: Track[]
   videoSize?: string
+  /** Display aspect from mpv, accounting for non-square pixels and stream rotation. */
+  displayAspect?: number
   message?: string
   decoder?: string
   subtitle?: string
@@ -351,6 +361,7 @@ export type VideoSettingsSection = (typeof videoSettingsSections)[number]
 export type PlayerMenuRequest =
   | { action: Exclude<PlayerMenuAction, 'settings'> }
   | { action: 'settings'; section?: VideoSettingsSection }
+  | { action: 'openLibraryFolder'; folderId: string }
 export type PlayerAppDialogRequest =
   | { kind: 'openUrl'; id: number }
   | { kind: 'settings'; id: number; section?: VideoSettingsSection }
@@ -359,6 +370,9 @@ export type PlayerWindowCommand =
   | { action: 'arrow'; key: 'ArrowLeft' | 'ArrowRight'; phase: 'down' | 'up' }
   | { action: 'pin'; pinned: boolean }
   | { action: 'drag'; dx: number; dy: number }
+  | { action: 'miniResize'; phase: 'start'; edge: ResizeEdge }
+  | { action: 'miniResize'; phase: 'move'; dx: number; dy: number }
+  | { action: 'miniResize'; phase: 'end' }
 export type PlayInput =
   | string
   | ({ id: string; fromStart?: boolean; resume?: number } & StreamSelection)
@@ -503,6 +517,11 @@ export interface Desktop {
   select(id: string): Promise<Session>
   remove(id: string): Promise<Session>
   enterLocal(): Promise<Session>
+  localLibraries(): Promise<LocalLibrary[]>
+  localLibraryCreate(input: { name: string }): Promise<LocalLibrary>
+  localLibraryRename(input: { id: string; name: string }): Promise<LocalLibrary>
+  localLibraryRemove(id: string): Promise<void>
+  localLibraryScan(id: string): Promise<LocalScanResult>
   localFolders(): Promise<LocalFolder[]>
   pickLocalFolder(): Promise<string | null>
   localFolderAdd(input: LocalFolderAddInput): Promise<{ folder: LocalFolder; scan: LocalScanResult }>
@@ -568,6 +587,7 @@ export interface Desktop {
   control(input: Controls): Promise<void>
   playerWindow(input: PlayerWindowCommand): Promise<void>
   playerMenuAction(input: PlayerMenuRequest): Promise<void>
+  playerMenuFolders(): Promise<PlayerMenuFolder[]>
   onPlayerContextMenu(fn: (point: { x: number; y: number }) => void): () => void
   onPlayerAppDialog(fn: (request: PlayerAppDialogRequest) => void): () => void
   finishPlayerAppDialog(id: number): Promise<void>
@@ -576,6 +596,7 @@ export interface Desktop {
   adminOverview(): Promise<AdminOverview>
   adminTasks(): Promise<ScheduledTask[]>
   adminRefreshLibrary(serverId: string): Promise<{ accepted: boolean; alreadyRunning: boolean }>
+  adminRefreshSingleLibrary(input: LibraryTarget): Promise<{ accepted: boolean; alreadyRunning: boolean }>
   adminListDirs(input: { serverId: string; path?: string }): Promise<ServerDirEntry[]>
   adminCreateLibrary(input: CreateLibraryInput): Promise<void>
   adminDeleteLibrary(input: LibraryTarget): Promise<void>

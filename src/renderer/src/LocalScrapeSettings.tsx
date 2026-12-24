@@ -132,6 +132,12 @@ export function LocalScrapeSettings({
     changeConfig({ metadataLanguages: next })
   }
 
+  // Imported/older settings may contain a valid language not in this short
+  // preset list. Keep the existing value available rather than implying a
+  // different selected language when the menu opens.
+  const searchLanguageOptions = languageOptions.some((option) => option.value === language)
+    ? languageOptions
+    : [...languageOptions, { value: language, label: language }]
   const scopeLabels = { default: '全局默认', movie: '电影', series: '剧集', season: '季', episode: '单集' }
   function languageField(kind: MetadataKind | 'default', field: MetadataField) {
     const label = scopeLabels[kind] + (field === 'title' ? '标题语言' : '剧情简介语言')
@@ -397,10 +403,10 @@ export function LocalScrapeSettings({
               name="tmdb-language"
               label="首选元数据语言"
               value={language}
-              options={languageOptions.map((o) => ({ value: o.value, content: <span>{o.label}</span> }))}
+              options={searchLanguageOptions.map((o) => ({ value: o.value, content: <span>{o.label}</span> }))}
               change={(language) => changeConfig({ language })}
             >
-              <span>{languageOptions.find((o) => o.value === language)?.label ?? language}</span>
+              <span>{searchLanguageOptions.find((o) => o.value === language)?.label ?? language}</span>
             </ChoiceMenu>
             <ChevronDown />
           </div>

@@ -1,5 +1,5 @@
-import { readdir, stat } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { readdir, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { isVideoFile, naturalCompare } from './parser'
 
 export async function listSiblingVideos(targetPath: string, includeFolderPlaylist = true): Promise<string[]> {
@@ -67,4 +67,44 @@ export function extractVideoArgsFromArgv(argv: string[]): string[] {
     if (isVideoFile(arg)) candidates.push(arg)
   }
   return candidates
+}
+// Shell associations are not folder imports. Resolve only explicit readable
+// regular video files in their original order, following the launching cwd.
+export async function explicitVideoPaths(paths: string[], cwd = process.cwd()): Promise<string[]> {
+  const files: string[] = []
+  const seen = new Set<string>()
+  for (const value of paths) {
+    if (!value || value.startsWith('-') || !isVideoFile(value)) continue
+    try {
+      const path = await realpath(resolve(cwd, value))
+      if (!(await stat(path)).isFile() || !isVideoFile(path)) continue
+      const key = process.platform === 'win32' ? path.toLowerCase() : path
+      if (!seen.has(key)) {
+        seen.add(key)
+        files.push(path)
+      }
+    } catch {
+      // Missing, unreadable or stale arguments never replace existing playback.
+    }
+  }
+  return files
+}
+
+// Distinguish a plain app launch from an attempted file open even when the
+// file is missing, not a supported video, or a directory. Such attempts must
+// not unexpectedly bring the library over an active player.
+export function hasShellFileIntent(argv: string[], cwd: string, appPath: string): boolean {
+  const key = (path: string) => {
+    const full = resolve(cwd, path)
+    return process.platform === 'win32' ? full.toLowerCase() : full
+  }
+  const app = key(appPath)
+  return argv.slice(1).some((arg) =>
+    !!arg && arg !== '.' && !arg.startsWith('-') && key(arg) !== app)
+}
+
+export function allowOrdinarySecondary(development: boolean, mode: 'single' | 'multi', fileIntent: boolean): boolean {
+  // Preserve the historical dev-only multi-window launch capability. File
+  // opens always go via the primary process to prevent duplicated ingestion.
+  return development && mode === 'multi' && !fileIntent
 }

@@ -8,6 +8,7 @@ import type {
   LibraryView,
   LocalContentKind,
   LocalFolder,
+  LocalLibrary,
   MediaDetail,
   MediaInfo,
   MetadataUpdate,
@@ -36,7 +37,11 @@ export type VolumeRow = {
   last_seen_at: string
 }
 
+export const openedFilesLibraryId = 'opened-files'
+export const openedFilesFolderPath = '?adolescence-opened-files'
+
 export type FolderRow = {
+  file_only: number
   id: string
   display_name: string
   volume_id: string
@@ -131,6 +136,7 @@ export type SyncVolumesResult = {
 
 const SCHEMA_SQL = [
   'PRAGMA journal_mode = WAL;',
+  'PRAGMA busy_timeout = 5000;',
   'PRAGMA foreign_keys = ON;',
   'CREATE TABLE IF NOT EXISTS volumes (',
   '  id              TEXT PRIMARY KEY,',
@@ -156,6 +162,16 @@ const SCHEMA_SQL = [
   '  last_scanned_at TEXT,',
   '  UNIQUE(volume_id, rel_path)',
   ');',
+  'CREATE TABLE IF NOT EXISTS local_libraries (',
+  '  id TEXT PRIMARY KEY,',
+  '  name TEXT NOT NULL,',
+  '  created_at TEXT NOT NULL',
+  ');',
+  'CREATE TABLE IF NOT EXISTS local_library_members (',
+  '  folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,',
+  '  library_id TEXT NOT NULL REFERENCES local_libraries(id) ON DELETE CASCADE',
+  ');',
+  'CREATE INDEX IF NOT EXISTS idx_local_library_members ON local_library_members(library_id);',
   'CREATE TABLE IF NOT EXISTS items (',
   '  id               TEXT PRIMARY KEY,',
   '  folder_id        TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,',
@@ -252,6 +268,10 @@ export class LocalLibraryDb {
     if (dbPath !== ':memory:') mkdirSync(dirname(dbPath), { recursive: true })
     this.db = new DatabaseSync(dbPath)
     this.db.exec(SCHEMA_SQL)
+    const columns = this.db.prepare('PRAGMA table_info(folders)').all()
+    if (!columns.some((column) => column.name === 'file_only')) {
+      this.db.exec('ALTER TABLE folders ADD COLUMN file_only INTEGER NOT NULL DEFAULT 0')
+    }
   }
 
   close() {
@@ -374,6 +394,79 @@ export class LocalLibraryDb {
     }
   }
 
+  listLibraries(): LocalLibrary[] {
+    return this.db.prepare('SELECT id, name FROM local_libraries ORDER BY created_at, id').all() as LocalLibrary[]
+  }
+
+  private checkedLibraryName(name: string): string {
+    const trimmed = name.trim()
+    if (!trimmed || trimmed.length > 120 || /[\r\n\0]/.test(trimmed)) throw new UserError('请输入有效的媒体库名称。')
+    return trimmed
+  }
+
+  createLibrary(name: string): LocalLibrary {
+    const library = { id: 'lib_' + randomUUID().replace(/-/g, ''), name: this.checkedLibraryName(name) }
+    this.db.prepare('INSERT INTO local_libraries (id, name, created_at) VALUES (?, ?, ?)').run(library.id, library.name, new Date().toISOString())
+    return library
+  }
+
+  getLibrary(id: string): LocalLibrary {
+    const library = this.db.prepare('SELECT id, name FROM local_libraries WHERE id = ?').get(id) as LocalLibrary | undefined
+    if (!library) throw new UserError('媒体库不存在。')
+    return library
+  }
+
+  renameLibrary(id: string, name: string): LocalLibrary {
+    this.getLibrary(id)
+    this.db.prepare('UPDATE local_libraries SET name = ? WHERE id = ?').run(this.checkedLibraryName(name), id)
+    return this.getLibrary(id)
+  }
+
+  removeLibrary(id: string) {
+    // Dissolve membership only. Existing folder/item IDs, metadata and watch state remain intact.
+    this.getLibrary(id)
+    this.db.prepare('DELETE FROM local_libraries WHERE id = ?').run(id)
+  }
+
+  libraryRootIds(id: string): Set<string> {
+    this.getLibrary(id)
+    return new Set((this.db.prepare('SELECT folder_id FROM local_library_members WHERE library_id = ?').all(id) as { folder_id: string }[]).map(r => r.folder_id))
+  }
+
+  private setFolderLibrary(folderId: string, libraryId: string | null) {
+    if (libraryId === null) {
+      this.db.prepare('DELETE FROM local_library_members WHERE folder_id = ?').run(folderId)
+    } else {
+      this.getLibrary(libraryId)
+      this.db.prepare('INSERT INTO local_library_members (folder_id, library_id) VALUES (?, ?) ON CONFLICT(folder_id) DO UPDATE SET library_id=excluded.library_id').run(folderId, libraryId)
+    }
+  }
+
+  private folderMembership(): Map<string, string> {
+    const members = this.db.prepare('SELECT folder_id, library_id FROM local_library_members').all() as { folder_id: string; library_id: string }[]
+    return new Map(members.map(r => [r.folder_id, r.library_id]))
+  }
+
+  // Keep physical root identities in the nested tree. The group itself is a
+  // virtual collection; filtering a root or its nested dirs retains exact paths.
+  private groupLibraryViews(views: LibraryView[]): LibraryView[] {
+    const membership = this.folderMembership()
+    return [
+      ...this.listLibraries().map(library => {
+        const children = views.filter(v => membership.get(v.id) === library.id)
+        return {
+          id: library.id,
+          name: library.name,
+          subtitle: children.length + ' 个文件夹',
+          itemCount: children.reduce((total, v) => total + (v.itemCount ?? 0), 0),
+          offline: children.length > 0 && children.every(v => v.offline),
+          children,
+        }
+      }),
+      ...views.filter(v => !membership.has(v.id)),
+    ]
+  }
+
   addFolder(input: {
     id?: string
     displayName: string
@@ -381,7 +474,17 @@ export class LocalLibraryDb {
     relPath: string
     contentKind: LocalContentKind
     storageKind: StorageKind
+    libraryId?: string
   }): FolderRow {
+    if (input.libraryId) this.getLibrary(input.libraryId)
+    const normalized = (value: string) => value.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase()
+    const rel = normalized(input.relPath)
+    const overlapping = this.listFolderRows().find(row => {
+      if (row.volume_id !== input.volumeId || row.file_only) return false
+      const existing = normalized(row.rel_path)
+      return existing === rel || !existing || !rel || rel.startsWith(existing + '/') || existing.startsWith(rel + '/')
+    })
+    if (overlapping) throw new UserError('该目录与已有媒体文件夹重叠，请直接将现有文件夹归入媒体库。')
     const existing = this.db
       .prepare(`SELECT id FROM folders WHERE volume_id = ? AND rel_path = ?`)
       .get(input.volumeId, input.relPath) as { id: string } | undefined
@@ -407,6 +510,7 @@ export class LocalLibraryDb {
         maxOrder.m + 1,
         now,
       )
+    if (input.libraryId) this.setFolderLibrary(id, input.libraryId)
     return this.getFolder(id)!
   }
 
@@ -429,7 +533,8 @@ export class LocalLibraryDb {
   }
 
   listFolders(): LocalFolder[] {
-    const rows = this.listFolderRows()
+    const rows = this.listFolderRows().filter((row) => !row.file_only)
+    const membership = this.folderMembership()
     const countStmt = this.db.prepare(
       `SELECT COUNT(*) AS c FROM items WHERE folder_id = ? AND item_type IN ('Movie', 'Series', 'Video')`,
     )
@@ -437,6 +542,7 @@ export class LocalLibraryDb {
       const countRow = countStmt.get(row.id) as { c: number }
       return {
         id: row.id,
+        libraryId: membership.get(row.id),
         displayName: row.display_name,
         volumeId: row.volume_id,
         volumeLabel: row.volume_label,
@@ -561,7 +667,7 @@ export class LocalLibraryDb {
       return { total: totalGroups.size, children: toViews(rootChildren) }
     }
 
-    return folderRows.map((row) => {
+    const views: LibraryView[] = folderRows.filter((row) => !row.file_only).map((row) => {
       const absPath = resolveAbsolutePath(row.last_mount_root, row.rel_path)
       const offline = row.is_online !== 1
       const { total, children } = buildChildren(row.id, byFolder.get(row.id) ?? [], offline, row.storage_kind)
@@ -575,6 +681,33 @@ export class LocalLibraryDb {
         children: children.length > 0 ? children : undefined,
       }
     })
+    const opened = folderRows.filter((row) => row.file_only)
+    const count = opened.reduce((n, row) => n + (byFolder.get(row.id)?.length ?? 0), 0)
+    if (count) views.push({ id: openedFilesLibraryId, name: '单独打开的视频', itemCount: count })
+    return this.groupLibraryViews(views)
+  }
+
+  getOpenedFilesFolder(volume: VolumeRow): FolderRow {
+    const id = deterministicId('opened', volume.id)
+    this.db.prepare(`INSERT OR IGNORE INTO folders (id,display_name,volume_id,rel_path,content_kind,read_nfo,write_nfo,auto_scrape,created_at,file_only)
+      VALUES (?, '单独打开的视频', ?, ?, 'Mixed', 0, 0, 0, ?, 1)`).run(id, volume.id, openedFilesFolderPath, new Date().toISOString())
+    return this.getFolder(id)!
+  }
+
+  // Only exact volume-relative filenames are matched, never just a basename.
+  findOpenedFile(volumeId: string, relPath: string): ItemRow | undefined {
+    return this.db.prepare(`SELECT i.* FROM items i JOIN folders f ON f.id=i.folder_id
+      WHERE i.volume_id=? AND f.file_only=1 AND i.rel_path=? COLLATE NOCASE`).get(volumeId, relPath) as ItemRow | undefined
+  }
+
+  adoptOpenedFile(volumeId: string, volumeRel: string, folderId: string, itemRel: string): ItemRow | undefined {
+    const item = this.findOpenedFile(volumeId, volumeRel)
+    if (!item || this.getItemByFolderRel(folderId, itemRel)) return undefined
+    const folder = this.getFolder(folderId)
+    if (!folder) return undefined
+    this.db.prepare('UPDATE items SET folder_id=?, volume_id=?, rel_path=? WHERE id=?')
+      .run(folderId,folder.volume_id,itemRel,item.id)
+    return this.getItemRow(item.id)
   }
 
   updateFolder(input: {
@@ -582,12 +715,14 @@ export class LocalLibraryDb {
     displayName?: string
     contentKind?: LocalContentKind
     storageKind?: StorageKind
+    libraryId?: string | null
     readNfo?: boolean
     writeNfo?: boolean
     autoScrape?: boolean
   }): FolderRow {
     const row = this.getFolder(input.id)
-    if (!row) throw new UserError('文件夹不存在。')
+    if (!row || row.file_only) throw new UserError('文件夹不存在。')
+    if (input.libraryId) this.getLibrary(input.libraryId)
     this.db
       .prepare(
         `UPDATE folders SET display_name = ?, content_kind = ?, read_nfo = ?, write_nfo = ?, auto_scrape = ? WHERE id = ?`,
@@ -603,6 +738,7 @@ export class LocalLibraryDb {
     if (input.storageKind && input.storageKind !== row.storage_kind) {
       this.db.prepare(`UPDATE volumes SET storage_kind = ? WHERE id = ?`).run(input.storageKind, row.volume_id)
     }
+    if (input.libraryId !== undefined) this.setFolderLibrary(input.id, input.libraryId)
     return this.getFolder(input.id)!
   }
 
@@ -743,7 +879,7 @@ export class LocalLibraryDb {
       .prepare(
         `SELECT i.*, p.resume_sec, p.played, p.favorite, p.play_count, p.last_played_at,
                 v.is_online, v.storage_kind, v.label AS volume_label, v.last_mount_root,
-                f.rel_path AS folder_rel_path, s.title AS series_title
+                CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path, s.title AS series_title
          FROM items i
          JOIN folders f ON f.id = i.folder_id
          JOIN volumes v ON v.id = i.volume_id
@@ -806,9 +942,11 @@ export class LocalLibraryDb {
     const where: string[] = []
     const params: (string | number)[] = []
 
-    if (input.library) {
-      where.push(`i.folder_id = ?`)
-      params.push(input.library)
+    if (input.library === openedFilesLibraryId) {
+      where.push('i.folder_id IN (SELECT id FROM folders WHERE file_only=1)')
+    } else if (input.library) {
+      where.push(`(i.folder_id = ? OR i.folder_id IN (SELECT folder_id FROM local_library_members WHERE library_id=?))`)
+      params.push(input.library, input.library)
     }
     if (input.subPath) {
       const normSub = input.subPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
@@ -868,7 +1006,7 @@ export class LocalLibraryDb {
       .prepare(
         `SELECT i.*, p.resume_sec, p.played, p.favorite, p.play_count, p.last_played_at,
                 v.is_online, v.storage_kind, v.label AS volume_label, v.last_mount_root,
-                f.rel_path AS folder_rel_path, s.title AS series_title
+                CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path, s.title AS series_title
          FROM items i
          JOIN folders f ON f.id = i.folder_id
          JOIN volumes v ON v.id = i.volume_id
@@ -898,7 +1036,7 @@ export class LocalLibraryDb {
             .prepare(
               `SELECT i.*, p.resume_sec, p.played, p.favorite, p.play_count, p.last_played_at,
                       v.is_online, v.storage_kind, v.label AS volume_label, v.last_mount_root,
-                      f.rel_path AS folder_rel_path, s.title AS series_title
+                      CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path, s.title AS series_title
                FROM items i
                JOIN folders f ON f.id = i.folder_id
                JOIN volumes v ON v.id = i.volume_id
@@ -946,7 +1084,7 @@ export class LocalLibraryDb {
           .prepare(
             `SELECT i.*, p.resume_sec, p.played, p.favorite, p.play_count, p.last_played_at,
                     v.is_online, v.storage_kind, v.label AS volume_label, v.last_mount_root,
-                    f.rel_path AS folder_rel_path, s.title AS series_title
+                    CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path, s.title AS series_title
              FROM items i
              JOIN folders f ON f.id = i.folder_id
              JOIN volumes v ON v.id = i.volume_id
@@ -962,7 +1100,7 @@ export class LocalLibraryDb {
       .prepare(
         `SELECT i.*, p.resume_sec, p.played, p.favorite, p.play_count, p.last_played_at,
                 v.is_online, v.storage_kind, v.label AS volume_label, v.last_mount_root,
-                f.rel_path AS folder_rel_path, s.title AS series_title
+                CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path, s.title AS series_title
          FROM items i
          JOIN folders f ON f.id = i.folder_id
          JOIN volumes v ON v.id = i.volume_id
@@ -1010,7 +1148,7 @@ export class LocalLibraryDb {
       if (row.version_group_id) {
         const peers = this.db
           .prepare(
-            `SELECT i.*, v.last_mount_root, f.rel_path AS folder_rel_path
+            `SELECT i.*, v.last_mount_root, CASE WHEN f.file_only=1 THEN '' ELSE f.rel_path END AS folder_rel_path
              FROM items i JOIN folders f ON f.id = i.folder_id JOIN volumes v ON v.id = i.volume_id
              WHERE i.folder_id = ? AND i.version_group_id = ? AND i.id != ?`,
           )

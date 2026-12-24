@@ -36,6 +36,7 @@ import {
   type AspectMode,
   type Bookmark,
   type Playback,
+  type PlayerMenuFolder,
   type RotateAngle,
   type Track,
   type VideoEq,
@@ -48,6 +49,7 @@ import { SeekBar } from './SeekBar'
 import { clock } from '../../shared/playbackTime'
 import { matchPlayerShortcut, playerShortcuts, stepPlaybackSpeed } from '../../shared/playerShortcuts'
 import { ConnectionNotice } from './ConnectionNotice'
+import { MiniResizeHandles } from './MiniResizeHandles'
 import { PlayerContextMenu } from './PlayerContextMenu'
 import { Settings } from './Settings'
 import { applyAppearance, resolveTheme } from './theme'
@@ -91,6 +93,7 @@ function pressureLabel(pressure: NonNullable<Playback['networkPressure']>) {
 
 export function PlayerHud() {
   const [p, setPlayback] = useState<Playback>(idle)
+  const latestPlayback = useRef<Playback>(idle)
   const [prefs, setPrefs] = useState<Preferences>(defaults)
   const [systemDark, setSystemDark] = useState(() => resolveTheme('system') === 'dark')
   const prefsRevision = useRef(0)
@@ -122,6 +125,18 @@ export function PlayerHud() {
   useEffect(() => desktop.onPlayerContextMenu?.(openContextMenu), [openContextMenu])
   const heldArrowKeys = useRef(new Set<string>())
   const [entries, setEntries] = useState<string[]>([])
+  const [folderSnapshot, setFolderSnapshot] = useState<{ serial: number; timelineId?: string; folders: PlayerMenuFolder[] }>()
+  useEffect(() => {
+    if (!contextMenu || p.sourceKind !== 'local') return
+    let disposed = false
+    const finish = (folders: PlayerMenuFolder[]) => {
+      if (!disposed) setFolderSnapshot({ serial: contextMenu.serial, timelineId: p.timelineId, folders })
+    }
+    void desktop.playerMenuFolders().then(finish).catch(() => finish([]))
+    return () => { disposed = true }
+  }, [contextMenu?.serial, p.sourceKind, p.timelineId])
+  const foldersCurrent = p.sourceKind === 'local' && folderSnapshot?.serial === contextMenu?.serial &&
+    folderSnapshot?.timelineId === p.timelineId
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [bookmarkNote, setBookmarkNote] = useState('')
   const [toastText, setToastText] = useState<string | null>(null)
@@ -256,7 +271,17 @@ export function PlayerHud() {
 
   useEffect(() => {
     document.documentElement.classList.add('player-hud-mode')
-    const unsub = desktop.subscribe(setPlayback)
+    const unsub = desktop.subscribe(next => {
+      const previous = latestPlayback.current
+      latestPlayback.current = next
+      if (previous.sourceKind !== next.sourceKind || previous.timelineId !== next.timelineId) {
+        // Reset synchronously with the IPC snapshot, so a native right-click
+        // arriving immediately after a source change is not closed by a later effect.
+        lastContextRequest.current = undefined
+        setContextMenu(null)
+      }
+      setPlayback(next)
+    })
     // The first native snapshot can precede React's effect on a fast open/reload.
     void desktop.playerWindow({ action: 'sync' })
     return () => {
@@ -520,6 +545,7 @@ export function PlayerHud() {
       data-hud-scrim={prefs.hudScrim ? 'true' : 'false'}
       data-wait={wait}
       data-state={p.status}
+      data-source-kind={p.sourceKind}
       data-fullscreen={p.fullscreen ? 'true' : 'false'}
       data-controls={hudActive ? 'visible' : 'hidden'}
       onPointerDown={startDrag}
@@ -919,6 +945,7 @@ export function PlayerHud() {
             )}
             {menu === 'tools' && (
               <>
+                <button type="button" className="hud-tools-dismiss" aria-label="关闭画面与工具" onClick={() => setMenu(null)}><X size={16} /></button>
                 <div className="hud-tools-tabs" role="tablist" aria-label="画面与工具标签">
                   <button
                     role="tab"
@@ -1364,6 +1391,8 @@ export function PlayerHud() {
           p={p}
           prefs={prefs}
           entries={entries}
+          folders={foldersCurrent ? folderSnapshot?.folders ?? [] : []}
+          foldersLoading={!foldersCurrent}
           bookmarks={bookmarks}
           onClose={() => { setContextMenu(null); setHovered(false); lastContextRequest.current=undefined }}
           onError={message => {
@@ -1378,6 +1407,7 @@ export function PlayerHud() {
         />
       )}
     </div>
+    {p.mini && !p.fullscreen && !settingsModal && !contextMenu && !menu && <MiniResizeHandles />}
     {settingsModal && (
       <Settings
         mode="player"

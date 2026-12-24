@@ -1,15 +1,17 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, realpath, stat } from 'node:fs/promises'
 import { dirname, extname, join, parse, relative } from 'node:path'
 import type { LocalScanResult } from '../../shared/types'
 import { deterministicId, LocalLibraryDb, type FolderRow } from './db'
 import { readNfoFile, type NfoData } from './nfo'
 import { isVideoFile, parseMediaPath } from './parser'
-import { resolveAbsolutePath } from './volumes'
+import { resolveAbsolutePath, splitVolumePath } from './volumes'
 
 export type ScanOptions = {
   readNfo?: boolean
   imagesDir?: string
+  /** Prevalidated single-file imports never walk or prune their parent. */
+  selectedFiles?: DiscoveredFile[]
 }
 
 const posterNames = ['poster.jpg', 'poster.png', 'poster.webp', 'folder.jpg', 'folder.png', 'folder.webp']
@@ -110,18 +112,34 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
     skippedOffline: 0,
     errors: 0,
   }
+  if (folder.file_only) return result
   if (folder.is_online !== 1) {
     result.skippedOffline = 1
     return result
   }
   const absRoot = resolveAbsolutePath(folder.last_mount_root, folder.rel_path)
   const concurrency = folder.storage_kind === 'cloud-mount' ? 1 : 4
-  const { files, hadError } = await walkVideos(absRoot, concurrency)
+  const { files, hadError } = options?.selectedFiles
+    ? { files: options.selectedFiles, hadError: false }
+    : await walkVideos(absRoot, concurrency)
   if (hadError && files.length === 0) {
     result.errors = 1
     return result
   }
   if (hadError) result.errors = 1
+
+  // Resolve the watched root once only if there are loose files to adopt.
+  // The walk uses lexical paths; previously opened loose files use realpath.
+  let canonicalBase: { volumeId: string; relPath: string } | undefined
+  const openedFolders = db.listFolderRows().filter((f) => f.file_only && f.is_online === 1)
+  if (openedFolders.length) {
+    try {
+      const canonical = await realpath(absRoot)
+      const { root, relPath } = splitVolumePath(canonical)
+      const loose = openedFolders.find((f) => f.last_mount_root === root)
+      if (loose) canonicalBase = { volumeId: loose.volume_id, relPath }
+    } catch { /* An unreachable directory is already handled by the walk. */ }
+  }
 
   const existing = db.listFolderItemPaths(folder.id)
   const existingById = new Map(existing.map((e) => [e.id, e]))
@@ -186,7 +204,11 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
         ? deterministicId('grp', parsed.versionGroupKey)
         : null
       const absFile = join(absRoot, file.relPath)
-      const fileId = deterministicId('itm', `${folder.id}:${file.relPath.toLowerCase()}`)
+      const volumeRel = join(folder.rel_path, file.relPath)
+      const adopted = db.adoptOpenedFile(folder.volume_id, volumeRel, folder.id, file.relPath) ??
+        (canonicalBase ? db.adoptOpenedFile(canonicalBase.volumeId,
+          join(canonicalBase.relPath, file.relPath), folder.id, file.relPath) : undefined)
+      const fileId = adopted?.id ?? prev?.id ?? deterministicId('itm', `${folder.id}:${file.relPath.toLowerCase()}`)
       const filePrevious = db.getItemRow(fileId)
       const fileProtected = !canReadNfo(filePrevious?.scrape_status)
       const fileNfo = allowSidecar && !fileProtected ? findSidecarNfo(absFile, false) : null
@@ -226,7 +248,7 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
     }
 
     // Guard against accidental deletions: only prune missing files when volume is online and walk had zero I/O errors.
-    if (!hadError && folder.is_online === 1) {
+    if (!options?.selectedFiles && !hadError && folder.is_online === 1) {
       const toDelete = existing
         .filter((e) => e.item_type !== 'Series' && !seenPaths.has(e.rel_path.toLowerCase()))
         .map((e) => e.id)
@@ -236,7 +258,7 @@ export async function scanFolder(db: LocalLibraryDb, folder: FolderRow, options?
       }
       db.pruneEmptySeriesAndSeasons(folder.id)
     }
-    db.markFolderScanned(folder.id)
+    if (!options?.selectedFiles) db.markFolderScanned(folder.id)
   })
 
   return result

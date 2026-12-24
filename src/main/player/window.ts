@@ -1,6 +1,7 @@
 import { app, BrowserWindow, screen, type WebFrameMain } from 'electron'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { initialMiniBounds, miniLimits, miniRatio, resizeMiniBounds, type ResizeEdge } from '../../shared/miniWindow'
 import { defaults, type Preferences } from '../../shared/preferences'
 import { matchPlayerShortcut, playerShortcuts, type PlayerShortcut } from '../../shared/playerShortcuts'
 import type { Playback, PlayerWindowCommand, UpdateState } from '../../shared/types'
@@ -28,6 +29,8 @@ export class PlayerWindow {
   private fullscreen = false
   private restoreBounds?: Electron.Rectangle
   private miniRestore?: { bounds: Electron.Rectangle; maximized: boolean }
+  private miniAspect = 16 / 9
+  private miniDrag?: { edge: ResizeEdge; start: Electron.Rectangle; work: Electron.Rectangle }
   private lastPlayback?: Playback
   private hudReady = false
   private yieldedForDialog = false
@@ -141,6 +144,7 @@ export class PlayerWindow {
       this.dragTimer = undefined
     }
     this.dragSize = undefined
+    this.miniDrag = undefined
   }
 
   private resolveInitialBounds(saved?: Electron.Rectangle): Electron.Rectangle | undefined {
@@ -311,7 +315,10 @@ export class PlayerWindow {
         // Preserve both edges for the tap/hold state machine.
         this.callbacks.onArrow(key, input.type === 'keyUp' ? 'up' : 'down')
       })
-      win.on('blur', () => this.callbacks.onArrow('', 'cancel'))
+      win.on('blur', () => {
+        this.miniDrag = undefined
+        this.callbacks.onArrow('', 'cancel')
+      })
     }
 
     const sync = () => this.syncBounds()
@@ -520,11 +527,18 @@ export class PlayerWindow {
       this.miniRestore = { bounds: host.getNormalBounds(), maximized: host.isMaximized() }
       if (this.miniRestore.maximized) host.unmaximize()
       const work = screen.getDisplayMatching(host.getBounds()).workArea
-      host.setBounds({ x: work.x + work.width - 660, y: work.y + work.height - 400, width: 640, height: 380 })
+      const p = this.lastPlayback
+      this.miniAspect = miniRatio(p?.displayAspect, p?.aspect, p?.rotate)
+      const { minWidth, minHeight } = miniLimits(work, this.miniAspect)
+      host.setMinimumSize(minWidth, minHeight)
+      host.setAspectRatio(this.miniAspect)
+      host.setBounds(initialMiniBounds(work, this.miniAspect))
       this.syncBounds()
       host.setAlwaysOnTop(true)
     } else if (this.miniRestore) {
       host.setAlwaysOnTop(false)
+      host.setAspectRatio(0)
+      host.setMinimumSize(640, 380)
       host.setBounds(this.miniRestore.bounds)
       if (this.miniRestore.maximized) host.maximize()
       this.miniRestore = undefined
@@ -592,6 +606,24 @@ export class PlayerWindow {
         this.wakeHud()
       } else {
         this.scheduleHide()
+      }
+    } else if (cmd.action === 'miniResize') {
+      const host = this.host
+      if (cmd.phase === 'end') { this.miniDrag = undefined; return }
+      if (!this.miniRestore || this.fullscreen || host.isMaximized() || !host.isVisible()) return
+      if (cmd.phase === 'start') {
+        this.clearDragState()
+        const start = host.getBounds()
+        const work = screen.getDisplayMatching(start).workArea
+        const { minWidth, minHeight } = miniLimits(work, this.miniAspect)
+        host.setMinimumSize(minWidth, minHeight)
+        this.miniDrag = { edge: cmd.edge, start, work }
+      } else if (this.miniDrag) {
+        // Absolute deltas from the screen-space pointer-down snapshot prevent
+        // fractional-DPI rounding or a moving HUD from compounding per step.
+        const { start, work, edge } = this.miniDrag
+        host.setBounds(resizeMiniBounds(start, work, this.miniAspect, edge, cmd.dx, cmd.dy))
+        this.syncBounds()
       }
     } else if (cmd.action === 'drag') {
       if (!this.fullscreen && !this.host.isMaximized()) {

@@ -91,7 +91,7 @@ function collectionLabel(type: string): string {
 
 function isPermissionError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error ?? '')
-  return /\b403\b|\b401\b|无管理员权限|管理员权限|权限不足|权限已被|无权限|forbidden|unauthorized/i.test(
+  return /\b403\b|\b401\b|无管理员权限|管理员权限|权限不足|权限已被|无权限|登录已失效|forbidden|unauthorized/i.test(
     msg,
   )
 }
@@ -240,6 +240,8 @@ export function LibraryAdmin({
   const [scanPhase, setScanPhase] = useState<ScanPhase>('idle')
   const [scanNotice, setScanNotice] = useState('')
   const [scanStarting, setScanStarting] = useState(false)
+  const [singleScanStarting, setSingleScanStarting] = useState('')
+  const singleScanRequest = useRef(0)
 
   // Config state (6.3)
   const [configMode, setConfigMode] = useState<'edit' | 'create'>('edit')
@@ -294,6 +296,8 @@ export function LibraryAdmin({
   }, [])
 
   const clearSensitiveState = useCallback(() => {
+    ++singleScanRequest.current
+    setSingleScanStarting('')
     setOverview(null)
     setScanTask(undefined)
     setScanPhase('idle')
@@ -328,7 +332,7 @@ export function LibraryAdmin({
       clearSensitiveState()
       const detail = errMessage(error)
       setPermissionDenied(
-        detail && /管理员|权限|403|401/i.test(detail)
+        detail && /管理员|权限|登录已失效|403|401/i.test(detail)
           ? `权限已变更或不足：${detail}。已停止轮询并清空未保存表单。`
           : '当前账号缺少管理员权限或权限已被收回（HTTP 403）。已停止轮询并清空未保存表单。',
       )
@@ -631,6 +635,47 @@ export function LibraryAdmin({
     } finally {
       if (mountedRef.current && serverIdRef.current === targetServer) setScanStarting(false)
     }
+  }
+
+  async function handleSingleScan(folder: LibraryFolder) {
+    if (singleScanStarting || scanStarting || permissionDenied) return
+    const targetServer = serverIdRef.current
+    const request = ++singleScanRequest.current
+    const active = () => mountedRef.current && serverIdRef.current === targetServer && singleScanRequest.current === request
+    setSingleScanStarting(folder.id)
+    setBanner(null)
+    try {
+      const result = await desktop.adminRefreshSingleLibrary({ serverId, id: folder.id, name: folder.name })
+      if (!active()) return
+      if (result.alreadyRunning) {
+        setBanner({ kind: 'warn', text: `「${folder.name}」已有扫描任务，请等待服务器处理。` })
+      } else if (result.accepted) {
+        setBanner({ kind: 'ok', text: `「${folder.name}」单库扫描请求已受理，仅刷新此媒体库；扫描由服务器执行。` })
+        onCatalogChanged()
+      } else {
+        setBanner({ kind: 'warn', text: `「${folder.name}」单库扫描未启动，请稍后重试。` })
+      }
+      await loadOverview(true)
+    } catch (error) {
+      if (!active()) return
+      if (isPermissionError(error)) handlePermissionDenied(error)
+      else setBanner({ kind: 'error', text: `「${folder.name}」单库扫描失败：${errMessage(error)}` })
+    } finally {
+      if (active()) setSingleScanStarting('')
+    }
+  }
+
+  function singleScanButton(folder: LibraryFolder) {
+    const pending = singleScanStarting === folder.id
+    return (
+      <button className="admin-btn sm" aria-label={`扫描媒体库 ${folder.name}`}
+        title={folder.itemId ? '仅扫描此媒体库，不强制覆盖现有元数据或图片' : '服务器尚未提供此媒体库的项目 ID'}
+        disabled={!!singleScanStarting || scanStarting || isScanBusy || !folder.itemId || !!permissionDenied}
+        onClick={() => void handleSingleScan(folder)}>
+        {pending ? <LoaderCircle className="admin-spin" /> : <RotateCw />}
+        {pending ? '正在请求…' : '扫描此库'}
+      </button>
+    )
   }
 
   async function browseServerDir(path?: string) {
@@ -1135,7 +1180,7 @@ export function LibraryAdmin({
                         </div>
                         <button
                           className="admin-btn primary"
-                          disabled={scanStarting || isScanBusy}
+                          disabled={scanStarting || isScanBusy || !!singleScanStarting}
                           onClick={() => void handleStartScan()}
                         >
                           {scanStarting || isScanBusy ? (
@@ -1257,6 +1302,7 @@ export function LibraryAdmin({
                                 <small className="admin-muted">
                                   {folder.locations.length} 个目录
                                 </small>
+                                {singleScanButton(folder)}
                                 <button
                                   className="admin-btn sm"
                                   onClick={() => {
@@ -1456,6 +1502,7 @@ export function LibraryAdmin({
                             {selectedFolder.id}
                           </p>
                         </div>
+                        {singleScanButton(selectedFolder)}
                         <button className="admin-btn danger-text" onClick={() => setDeleting(selectedFolder)}
                           disabled={renaming || addingPath || removingPath || savingOptions || batchRunning || batchLoading}>
                           <Trash2 />删除媒体库

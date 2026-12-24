@@ -89,6 +89,7 @@ try {
         }
       },
       preview: async () => '',
+      selectSubtitleFile: async () => '/fixture/captions.srt',
     }
   }, { defaults, idle })
 
@@ -185,6 +186,59 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction(() => document.querySelector('.hud-root').dataset.hudTheme === 'dark')
 
+  // Text popovers are independent of the compact transport icon dimensions.
+  await page.getByRole('button', { name: '播放信息', exact: true }).click()
+  await page.evaluate(() => { fixture.change({ hudStyle: 'minimal' }); fixture.patch({ controlsHidden: false, queueSize: 3 }) })
+  const toolButton = page.getByRole('button', { name: '画面与工具', exact: true })
+  for (const [width, height] of [[960, 620], [640, 380], [480, 320], [320, 180]]) {
+    await page.setViewportSize({ width, height })
+    await toolButton.click()
+    const panel = page.getByRole('dialog', { name: '画面与工具' })
+    const tabs = panel.getByRole('tab')
+    const sameLine = (el) => {
+      const r = document.createRange(); r.selectNodeContents(el)
+      const boxes = Array.from(r.getClientRects()).filter(b => b.width && b.height)
+      const top = Math.min(...boxes.map(b => b.top)), bottom = Math.max(...boxes.map(b => b.bottom))
+      return bottom - top <= 23 && el.scrollWidth <= el.clientWidth + 1
+    }
+    for (const tab of await tabs.all()) assert(await tab.evaluate(sameLine), 'compact tab text stays on one line')
+    await tabs.filter({ hasText: '轨道' }).click()
+    const loadSub = panel.getByRole('button', { name: '加载本地字幕' })
+    await loadSub.scrollIntoViewIfNeeded()
+    assert(await loadSub.locator('span').evaluate(sameLine), 'subtitle action is not constrained to icon width')
+    const rect = await loadSub.boundingBox(), body = await panel.boundingBox()
+    assert(rect.width > 100 && rect.height >= 32 &&
+      rect.x >= body.x && rect.x + rect.width <= body.x + body.width + 1 &&
+      rect.y >= 0 && rect.y + rect.height <= height + 1 && body.y >= 0,
+      'visible actionable subtitle button fits the viewport: ' + JSON.stringify({width,height,rect,body}))
+    await loadSub.click()
+    assert.deepEqual(await page.evaluate(() => fixture.cmds.at(-1)), { action: 'loadSubtitle', path: '/fixture/captions.srt' })
+    if (height <= 275) await panel.getByRole('button', {name:'关闭画面与工具'}).click()
+    else await toolButton.click()
+    await panel.waitFor({ state: 'detached' })
+  }
+  // Verify that even with the dock hidden the edge is hit-testable. Drag must
+  // send start + absolute screen delta + end and must never pause/seek/drag the video.
+  await page.setViewportSize({ width: 560, height: 360 })
+  await page.evaluate(() => fixture.patch({mini:true, controlsHidden:true}))
+  const nw = page.locator('[data-resize-edge="nw"]')
+  const { x, y } = await nw.boundingBox()
+  assert.equal(await nw.evaluate(el => getComputedStyle(el).cursor), 'nwse-resize')
+  const count = await page.evaluate(() => fixture.cmds.length)
+  await page.mouse.move(x+4, y+4); await page.mouse.down()
+  await page.mouse.move(x+48, y+36,{steps:4}); await page.mouse.up()
+  const resize = await page.evaluate(() => fixture.wake.filter(c => c.action === 'miniResize'))
+  assert.deepEqual(resize[0], {action:'miniResize',phase:'start',edge:'nw'})
+  assert.deepEqual(resize.at(-2), {action:'miniResize',phase:'move',dx:44,dy:32})
+  assert.equal(resize.at(-1).phase, 'end')
+  assert.equal(await page.evaluate(() => fixture.cmds.length), count)
+  const kb = page.getByRole('group', {name:'调整小窗大小（方向键缩放）'})
+  await kb.focus(); await kb.press('ArrowRight')
+  assert.deepEqual(await page.evaluate(() => fixture.wake.filter(c=>c.action==='miniResize').slice(-3)), [
+    {action:'miniResize',phase:'start',edge:'e'},{action:'miniResize',phase:'move',dx:16,dy:0},{action:'miniResize',phase:'end'},
+  ])
+  await page.evaluate(() => fixture.patch({mini:false}))
+  await nw.waitFor({state:'detached'})
   await page.evaluate(() => fixture.patch({ status: 'loading', videoReady: false }))
   await page.waitForFunction(() => document.querySelector('.hud-root').classList.contains('hud-black'))
   assert.equal((await computed(root)).background, 'rgb(0, 0, 0)')

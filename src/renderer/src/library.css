@@ -367,11 +367,17 @@
     0 1px 4px #161d300a;
   font-weight: 600;
 }
-.choice-menu button .lucide-check {
+.choice-menu button .choice-check {
+  /* A selected option owns its own tick, independent of popup geometry.
+     Keep it in the row's flex flow, never at the center of the popover. */
+  position: static;
+  flex: none;
   margin-left: auto;
   width: 16px;
+  height: 16px;
   color: var(--accent);
   stroke-width: 2.7;
+  pointer-events: none;
 }
 .choice-menu button:hover:enabled,
 .choice-menu button:focus-visible {
@@ -381,6 +387,11 @@
   box-shadow:
     inset 0 1px 1px white,
     0 1px 5px #161d3010;
+}
+.choice-menu button[role='menuitemradio']:focus-visible {
+  /* Keyboard focus can move without changing the committed preference. */
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
 }
 .choice-menu button:active {
   transform: none;
