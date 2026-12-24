@@ -65,8 +65,9 @@ try {
   }, 'selected second video became current lineup')
   assert.deepEqual(mediaRows(path), ['opened-first.mp4','opened-second.mp4'])
   assert.equal(await hiddenMain(), true)
+  const standaloneProc = app.process()
   await (await hud()).evaluate(() => window.desktop.playerWindow({ action: 'close' })).catch(() => {})
-  await until(() => app.process().exitCode !== null, 'standalone player exits without showing library')
+  await until(() => standaloneProc.exitCode !== null, 'standalone player exits without showing library')
   app = undefined
   app = await launch()
   const main = await app.firstWindow()

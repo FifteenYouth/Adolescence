@@ -1989,7 +1989,7 @@ Write-Output ($sums -join ',')
   await page.locator('.accounts .side-settings-btn').click()
   await page.getByRole('button', { name: '文件夹', exact: true }).waitFor()
   await page.getByRole('button', { name: '文件夹', exact: true }).click()
-  await page.getByText('管理媒体文件夹').waitFor()
+  await page.getByRole('heading', { name: '本地媒体库' }).waitFor()
   const folderMenuRoot = await page.evaluate(async (dir) => {
     return (await window.desktop.localFolderAdd({ path: dir, contentKind: 'Mixed' })).folder.id
   }, file)
@@ -2005,7 +2005,7 @@ Write-Output ($sums -join ',')
   await indexedFolderHud.mouse.click(400, 260, { button: 'right' })
   await indexedFolderHud.locator('[data-menu-depth="0"] [data-entry="open-folder"]').hover()
   await indexedFolderHud.locator('[data-menu-depth="1"] [data-entry="folder-' + folderMenuRoot + '"]').waitFor()
-  await indexedFolderHud.evaluate(() => window.desktop.playerWindow({ action: 'close' }))
+  await indexedFolderHud.evaluate(() => window.desktop.playerWindow({ action: 'close' })).catch(() => {})
   await waitClosed()
   console.log('PASS: Stage 1 dual-mode isolation, local folder DB & sidebar, actual second-level folder list')
 
