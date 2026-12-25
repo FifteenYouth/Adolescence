@@ -33,6 +33,7 @@ import { Player, type Diagnostic } from './player/mpv'
 import type { QueueEntry } from './player/queue'
 import { PlayerWindow } from './player/window'
 import { PreferenceStore, metadataLanguagesSchema } from './preferences'
+import { listSystemFonts } from './fonts'
 import { defaultMetadataLanguages } from '../shared/metadataLanguages'
 import { sanitizePreferencesForExport } from './player/expert-args'
 import { spawn } from 'node:child_process'
@@ -757,6 +758,7 @@ async function start() {
       })
       return chosen.canceled || !chosen.filePaths[0] ? null : chosen.filePaths[0]
     },
+    systemFonts: async (refresh) => listSystemFonts(refresh === true),
     queue: async () => player.queue(),
     preview: async (input) => {
       const { timelineId, time } = z.object({
@@ -1002,6 +1004,7 @@ async function start() {
     'deleteBookmark',
     'selectShader',
     'selectSubtitleFile',
+    'systemFonts',
     'control',
     'playerWindow',
     'playerMenuAction',

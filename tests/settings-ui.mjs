@@ -57,6 +57,12 @@ try {
         return structuredClone(stored)
       },
       localTestTmdb: async () => true,
+      systemFonts: async () => [
+        { family: 'Microsoft YaHei', label: '微软雅黑', cjk: true },
+        { family: 'Noto Sans SC', label: '思源黑体', cjk: true },
+        { family: 'FZDengXian-H-GBK', label: '方正粗等线_GBK', cjk: true },
+        { family: 'Cascadia Code', label: 'Cascadia Code', cjk: false },
+      ],
     }
   }, defaults)
   const page = await ctx.newPage(); page.setDefaultTimeout(5000)
@@ -121,7 +127,28 @@ try {
   assert.equal((await changedFont.selection.innerText()).trim(), '宋体')
   await page.keyboard.press('Escape')
   await page.waitForFunction(() => fixture.prefs().font === 'SimSun')
+  // Search and select an installed system font detected by the main process
+  await changedFont.dropdown.click()
+  const fontSearch = page.getByRole('searchbox', { name: '搜索字体' })
+  await fontSearch.fill('方正')
+  await page.getByRole('menuitemradio', { name: '方正粗等线_GBK', exact: true }).click()
+  await page.waitForFunction(() => fixture.prefs().font === 'FZDengXian-H-GBK')
+  assert.equal((await changedFont.dropdown.innerText()).trim(), '方正粗等线_GBK')
+  // Style presets, rich typography controls, and one-click reset
+  await dialog.getByRole('button', { name: '暖黄胶片', exact: true }).click()
+  await page.waitForFunction(() => fixture.prefs().color === '#FFE48C' && fixture.prefs().subBold === true && fixture.prefs().subShadow === 2)
+  await dialog.getByRole('switch', { name: '斜体' }).click()
+  await page.waitForFunction(() => fixture.prefs().subItalic === true)
+  await verifyChoice('背景框样式', '无背景框')
+  await page.getByRole('menuitemradio', { name: '整块柔和底框', exact: true }).click()
+  await page.waitForFunction(() => fixture.prefs().subBorderStyle === 'background-box')
+  await verifyChoice('水平对齐', '居中')
+  await page.getByRole('menuitemradio', { name: '左对齐', exact: true }).click()
+  await page.waitForFunction(() => fixture.prefs().subAlignX === 'left')
+  await dialog.getByRole('button', { name: '恢复默认', exact: true }).click()
+  await page.waitForFunction(() => fixture.prefs().font === 'Microsoft YaHei' && fixture.prefs().subBold === false && fixture.prefs().subAlignX === 'center' && fixture.prefs().subBorderStyle === 'outline-and-shadow')
   const defaultEncoding = await verifyChoice('字幕编码', '自动探测')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitemradio')
   await page.keyboard.press('End')
   assert.equal((await defaultEncoding.selection.innerText()).trim(), '自动探测')
   await page.keyboard.press('Enter')

@@ -75,6 +75,7 @@ const desktop: Desktop = {
   deleteBookmark: call('deleteBookmark'),
   selectShader: call('selectShader'),
   selectSubtitleFile: call('selectSubtitleFile'),
+  systemFonts: call('systemFonts'),
   play: call('play'),
   queue: call('queue'),
   preview: call('preview'),

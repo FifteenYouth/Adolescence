@@ -30,6 +30,10 @@ export type DeinterlaceMode = 'no' | 'auto' | 'yes'
 export type AudioChannelMode = 'auto' | 'stereo'
 export type SubAutoMode = 'fuzzy' | 'exact' | 'no'
 export type SubCodepage = 'auto' | 'utf-8' | 'gb18030' | 'big5' | 'shift_jis'
+export type SubBorderStyle = 'outline-and-shadow' | 'background-box' | 'opaque-box'
+export type SubAlignX = 'left' | 'center' | 'right'
+export type SubtitleFontPreset = { family: string; label: string; cjk?: boolean }
+export type SubtitleStylePreset = { id: string; name: string; patch: Partial<Preferences> }
 export type AutoProfileRulePref = {
   id: string
   name: string
@@ -96,6 +100,17 @@ export type Preferences = {
   subBgOpacity: number
   subLineSpacing: number
   subScale: number
+  subBold: boolean
+  subItalic: boolean
+  subOpacity: number
+  subOutlineColor: string
+  subShadowColor: string
+  subBgColor: string
+  subBorderStyle: SubBorderStyle
+  subBlur: number
+  subRowSpacing: number
+  subAlignX: SubAlignX
+  subMarginY: number
 
   // 5.3 Network & Cache Performance
   cacheProfile: CacheProfile
@@ -199,6 +214,17 @@ export const defaults: Preferences = {
   subBgOpacity: 0,
   subLineSpacing: 0,
   subScale: 1,
+  subBold: false,
+  subItalic: false,
+  subOpacity: 100,
+  subOutlineColor: '#000000',
+  subShadowColor: '#000000',
+  subBgColor: '#000000',
+  subBorderStyle: 'outline-and-shadow',
+  subBlur: 0,
+  subRowSpacing: 0,
+  subAlignX: 'center',
+  subMarginY: 34,
 
   cacheProfile: 'balanced',
   cacheOnDisk: false,
@@ -284,8 +310,225 @@ export const defaults: Preferences = {
   ],
 }
 
-export const fonts = ['Microsoft YaHei', 'SimHei', 'SimSun', 'Arial', 'sans-serif']
-export const colors = ['#FFFFFF', '#FFE48C', '#A7E6FF', '#B4F5CC', '#FFBBC3']
+export const presetSubtitleFonts: readonly SubtitleFontPreset[] = [
+  { family: 'Microsoft YaHei', label: '微软雅黑', cjk: true },
+  { family: 'Microsoft YaHei UI', label: '微软雅黑 UI', cjk: true },
+  { family: 'DengXian', label: '等线', cjk: true },
+  { family: 'SimHei', label: '黑体', cjk: true },
+  { family: 'SimSun', label: '宋体', cjk: true },
+  { family: 'NSimSun', label: '新宋体', cjk: true },
+  { family: 'KaiTi', label: '楷体', cjk: true },
+  { family: 'FangSong', label: '仿宋', cjk: true },
+  { family: 'STSong', label: '华文宋体', cjk: true },
+  { family: 'STKaiti', label: '华文楷体', cjk: true },
+  { family: 'STFangsong', label: '华文仿宋', cjk: true },
+  { family: 'Microsoft JhengHei', label: '微软正黑体', cjk: true },
+  { family: 'Noto Sans SC', label: '思源黑体 Noto', cjk: true },
+  { family: 'Noto Serif SC', label: '思源宋体 Noto', cjk: true },
+  { family: 'Source Han Sans SC', label: '思源黑体', cjk: true },
+  { family: 'Source Han Serif SC', label: '思源宋体', cjk: true },
+  { family: 'Yu Gothic', label: '游ゴシック', cjk: true },
+  { family: 'Meiryo', label: 'Meiryo', cjk: true },
+  { family: 'Segoe UI', label: 'Segoe UI' },
+  { family: 'Arial', label: 'Arial' },
+  { family: 'Verdana', label: 'Verdana' },
+  { family: 'Trebuchet MS', label: 'Trebuchet MS' },
+  { family: 'Georgia', label: 'Georgia' },
+  { family: 'Times New Roman', label: 'Times New Roman' },
+  { family: 'Consolas', label: 'Consolas' },
+  { family: 'sans-serif', label: '系统默认' },
+  { family: 'serif', label: '系统默认衬线' },
+]
+export const fonts = presetSubtitleFonts.map((f) => f.family)
+export const colors = [
+  '#FFFFFF',
+  '#F2F4F8',
+  '#FFE48C',
+  '#FFD43B',
+  '#A7E6FF',
+  '#B4F5CC',
+  '#FFBBC3',
+  '#FFB36B',
+] as const
+export const outlineColors = ['#000000', '#1E2430', '#102340', '#2B1A12', '#FFFFFF'] as const
+export const subtitleStyleDefaults: Pick<
+  Preferences,
+  | 'font'
+  | 'size'
+  | 'color'
+  | 'outline'
+  | 'position'
+  | 'subShadow'
+  | 'subBgOpacity'
+  | 'subLineSpacing'
+  | 'subScale'
+  | 'subBold'
+  | 'subItalic'
+  | 'subOpacity'
+  | 'subOutlineColor'
+  | 'subShadowColor'
+  | 'subBgColor'
+  | 'subBorderStyle'
+  | 'subBlur'
+  | 'subRowSpacing'
+  | 'subAlignX'
+  | 'subMarginY'
+  | 'overrideAss'
+> = {
+  font: defaults.font,
+  size: defaults.size,
+  color: defaults.color,
+  outline: defaults.outline,
+  position: defaults.position,
+  subShadow: defaults.subShadow,
+  subBgOpacity: defaults.subBgOpacity,
+  subLineSpacing: defaults.subLineSpacing,
+  subScale: defaults.subScale,
+  subBold: defaults.subBold,
+  subItalic: defaults.subItalic,
+  subOpacity: defaults.subOpacity,
+  subOutlineColor: defaults.subOutlineColor,
+  subShadowColor: defaults.subShadowColor,
+  subBgColor: defaults.subBgColor,
+  subBorderStyle: defaults.subBorderStyle,
+  subBlur: defaults.subBlur,
+  subRowSpacing: defaults.subRowSpacing,
+  subAlignX: defaults.subAlignX,
+  subMarginY: defaults.subMarginY,
+  overrideAss: defaults.overrideAss,
+}
+export const subtitleStylePresets: readonly SubtitleStylePreset[] = [
+  {
+    id: 'classic',
+    name: '影院经典',
+    patch: {
+      font: 'Microsoft YaHei',
+      size: 38,
+      subScale: 1,
+      subBold: false,
+      subItalic: false,
+      color: '#FFFFFF',
+      subOpacity: 100,
+      outline: 1.5,
+      subOutlineColor: '#000000',
+      subBlur: 0,
+      subShadow: 1,
+      subShadowColor: '#000000',
+      subBorderStyle: 'outline-and-shadow',
+      subBgColor: '#000000',
+      subBgOpacity: 0,
+      subLineSpacing: 0,
+      subRowSpacing: 0,
+      subAlignX: 'center',
+      position: 98,
+      subMarginY: 34,
+    },
+  },
+  {
+    id: 'cinema-gold',
+    name: '暖黄胶片',
+    patch: {
+      font: 'Source Han Serif SC',
+      size: 40,
+      subScale: 1,
+      subBold: true,
+      subItalic: false,
+      color: '#FFE48C',
+      subOpacity: 100,
+      outline: 2,
+      subOutlineColor: '#1E160A',
+      subBlur: 0.5,
+      subShadow: 2,
+      subShadowColor: '#000000',
+      subBorderStyle: 'outline-and-shadow',
+      subBgColor: '#000000',
+      subBgOpacity: 0,
+      subLineSpacing: 0.5,
+      subRowSpacing: 2,
+      subAlignX: 'center',
+      position: 96,
+      subMarginY: 38,
+    },
+  },
+  {
+    id: 'box-contrast',
+    name: '黑底高对比',
+    patch: {
+      font: 'Microsoft YaHei',
+      size: 36,
+      subScale: 1,
+      subBold: true,
+      subItalic: false,
+      color: '#FFFFFF',
+      subOpacity: 100,
+      outline: 0,
+      subOutlineColor: '#000000',
+      subBlur: 0,
+      subShadow: 0,
+      subShadowColor: '#000000',
+      subBorderStyle: 'background-box',
+      subBgColor: '#000000',
+      subBgOpacity: 72,
+      subLineSpacing: 0.5,
+      subRowSpacing: 2,
+      subAlignX: 'center',
+      position: 96,
+      subMarginY: 36,
+    },
+  },
+  {
+    id: 'anime-clean',
+    name: '清透轻描',
+    patch: {
+      font: 'Noto Sans SC',
+      size: 36,
+      subScale: 1,
+      subBold: false,
+      subItalic: false,
+      color: '#F2F4F8',
+      subOpacity: 96,
+      outline: 1,
+      subOutlineColor: '#1E2430',
+      subBlur: 0.5,
+      subShadow: 1.5,
+      subShadowColor: '#000000',
+      subBorderStyle: 'outline-and-shadow',
+      subBgColor: '#000000',
+      subBgOpacity: 0,
+      subLineSpacing: 0.5,
+      subRowSpacing: 0,
+      subAlignX: 'center',
+      position: 98,
+      subMarginY: 30,
+    },
+  },
+  {
+    id: 'large-comfort',
+    name: '大字护眼',
+    patch: {
+      font: 'Microsoft YaHei UI',
+      size: 46,
+      subScale: 1.1,
+      subBold: true,
+      subItalic: false,
+      color: '#FFF6D6',
+      subOpacity: 100,
+      outline: 2,
+      subOutlineColor: '#141821',
+      subBlur: 0.5,
+      subShadow: 1.5,
+      subShadowColor: '#000000',
+      subBorderStyle: 'outline-and-shadow',
+      subBgColor: '#000000',
+      subBgOpacity: 0,
+      subLineSpacing: 1,
+      subRowSpacing: 4,
+      subAlignX: 'center',
+      position: 95,
+      subMarginY: 42,
+    },
+  },
+]
 export const accentColors: readonly AccentColor[] = ['orange', 'blue', 'indigo', 'emerald', 'rose']
 
 export const seekStepOptions = [5, 10, 15, 30, 60] as const

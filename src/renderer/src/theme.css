@@ -1012,6 +1012,35 @@
   color: #a3adbe;
 }
 
+:root[data-theme='dark'] .pref-color-custom {
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+  color: #e6ecf5;
+}
+
+:root[data-theme='dark'] .font-picker-trigger {
+  background: #232833;
+  color: #eef2f8;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 32%), 0 0 0 1px rgb(255 255 255 / 12%);
+}
+
+:root[data-theme='dark'] .font-picker-menu .font-picker-search,
+:root[data-theme='dark'] .font-picker-menu .font-picker-refresh {
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  color: #eef2f8;
+}
+
+:root[data-theme='dark'] .font-picker-menu .font-picker-filters button {
+  background: rgb(255 255 255 / 8%);
+  color: #d6dde9;
+}
+
+:root[data-theme='dark'] .font-picker-menu .font-picker-filters button.active {
+  background: rgb(255 146 44 / 22%);
+  color: #ffb067;
+}
+
 :root[data-theme='dark'] .pref-hint {
   color: #8d97a8;
 }

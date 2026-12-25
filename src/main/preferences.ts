@@ -5,22 +5,17 @@ import {
   cacheMBOptions,
   cachePauseWaitOptions,
   cacheSecondsOptions,
-  colors,
   defaults,
-  fonts,
   holdDelayOptions,
   holdSpeedOptions,
   hudHideDelayOptions,
   resumeRewindOptions,
   seekStepOptions,
   speedOptions,
-  subBgOpacityOptions,
-  subLineSpacingOptions,
-  subScaleOptions,
-  subShadowOptions,
   volumeMaxOptions,
   type Preferences,
 } from '../shared/preferences'
+import { isSafeFontFamily } from './fonts'
 import { UserError } from './utils'
 import { parseExpertArgLines } from './player/expert-args'
 
@@ -28,6 +23,11 @@ export type PlayerDirs = { shaderCacheDir?: string; diskCacheDir?: string; scree
 
 const mode = z.enum(['off', 'ask', 'auto'])
 const duration = z.int().min(0).max(600)
+const hexColor = z
+  .string()
+  .trim()
+  .regex(/^#[0-9A-Fa-f]{6}$/)
+  .transform((v) => v.toUpperCase())
 const shaderPath = z
   .string()
   .trim()
@@ -60,11 +60,11 @@ const schema = z.strictObject({
   credits: mode,
   introSeconds: duration,
   creditsSeconds: duration,
-  font: z.enum(fonts),
-  size: z.int().min(20).max(72),
-  color: z.enum(colors),
-  outline: z.number().min(0).max(5).multipleOf(0.5),
-  position: z.int().min(65).max(100),
+  font: z.string().trim().min(1).max(120).refine(isSafeFontFamily),
+  size: z.int().min(16).max(96),
+  color: hexColor,
+  outline: z.number().min(0).max(6).multipleOf(0.5),
+  position: z.int().min(5).max(100),
   overrideAss: z.boolean(),
   cacheMB: z.literal([...cacheMBOptions]),
   cacheSeconds: z.literal([...cacheSecondsOptions]),
@@ -87,10 +87,27 @@ const schema = z.strictObject({
   preferredAudioLang: z.enum(['', 'zho', 'eng', 'jpn']),
   preferredSubLang: z.enum(['', 'off', 'zho', 'eng', 'jpn']),
   rememberPerSeries: z.boolean(),
-  subShadow: z.literal([...subShadowOptions]),
-  subBgOpacity: z.literal([...subBgOpacityOptions]),
-  subLineSpacing: z.literal([...subLineSpacingOptions]),
-  subScale: z.literal([...subScaleOptions]),
+  subShadow: z.number().min(0).max(6).multipleOf(0.5),
+  subBgOpacity: z.int().min(0).max(100),
+  subLineSpacing: z.preprocess(
+    (v) => (typeof v === 'number' && v > 10 && v <= 12 ? 10 : v),
+    z.number().min(-2).max(10).multipleOf(0.5),
+  ),
+  subScale: z.preprocess(
+    (v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v),
+    z.number().min(0.5).max(2),
+  ),
+  subBold: z.boolean(),
+  subItalic: z.boolean(),
+  subOpacity: z.int().min(20).max(100),
+  subOutlineColor: hexColor,
+  subShadowColor: hexColor,
+  subBgColor: hexColor,
+  subBorderStyle: z.enum(['outline-and-shadow', 'background-box', 'opaque-box']),
+  subBlur: z.number().min(0).max(5).multipleOf(0.5),
+  subRowSpacing: z.int().min(-10).max(40),
+  subAlignX: z.enum(['left', 'center', 'right']),
+  subMarginY: z.int().min(0).max(150),
 
   cacheProfile: z.enum(['balanced', 'fast-start', 'high-bitrate', 'weak-network', 'custom']),
   cacheOnDisk: z.boolean(),
@@ -220,25 +237,49 @@ export class PreferenceStore {
   }
 }
 
+function hexWithAlpha(hex: string, opacityPercent: number): string {
+  const clean = /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex.slice(1).toUpperCase() : '000000'
+  const alpha = Math.max(0, Math.min(255, Math.round((opacityPercent / 100) * 255)))
+    .toString(16)
+    .toUpperCase()
+    .padStart(2, '0')
+  return `#${alpha}${clean}`
+}
+
 export function subtitleOptions(p: Preferences) {
-  const backColor =
-    p.subBgOpacity > 0
-      ? `#${Math.round((p.subBgOpacity / 100) * 255)
-          .toString(16)
-          .toUpperCase()
-          .padStart(2, '0')}000000`
+  const useBox = p.subBorderStyle !== 'outline-and-shadow' || p.subBgOpacity > 0
+  const borderStyle =
+    p.subBorderStyle !== 'outline-and-shadow'
+      ? p.subBorderStyle
+      : p.subBgOpacity > 0
+        ? 'background-box'
+        : 'outline-and-shadow'
+  const backColor = useBox
+    ? hexWithAlpha(p.subBgColor, p.subBgOpacity > 0 ? p.subBgOpacity : 60)
+    : p.subShadow > 0
+      ? hexWithAlpha(p.subShadowColor, 75)
       : '#00000000'
+  const textColor = p.subOpacity < 100 ? hexWithAlpha(p.color, p.subOpacity) : p.color.toUpperCase()
+  const spacing = Math.max(-10, Math.min(10, p.subLineSpacing))
   return {
     'sub-font': p.font,
     'sub-font-size': p.size,
-    'sub-color': p.color,
+    'sub-bold': p.subBold ? 'yes' : 'no',
+    'sub-italic': p.subItalic ? 'yes' : 'no',
+    'sub-color': textColor,
+    'sub-outline-color': p.subOutlineColor.toUpperCase(),
     'sub-outline-size': p.outline,
-    'sub-pos': p.position,
-    'sub-ass-override': p.overrideAss ? 'force' : 'no',
-    'sub-shadow-offset': p.subShadow,
-    'sub-spacing': p.subLineSpacing,
-    'sub-scale': p.subScale,
+    'sub-blur': p.subBlur,
+    'sub-border-style': borderStyle,
     'sub-back-color': backColor,
+    'sub-shadow-offset': p.subShadow,
+    'sub-spacing': spacing,
+    'sub-line-spacing': p.subRowSpacing,
+    'sub-scale': p.subScale,
+    'sub-pos': p.position,
+    'sub-margin-y': p.subMarginY,
+    'sub-align-x': p.subAlignX,
+    'sub-ass-override': p.overrideAss ? 'force' : 'no',
   }
 }
 

@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { ChoiceMenu } from './ChoiceMenu'
+import { SubtitleFontPicker } from './SubtitleFontPicker'
 import { LocalFoldersSettings } from './LocalFoldersSettings'
 import { flushScrapeSettings, LocalScrapeSettings } from './LocalScrapeSettings'
 import { AutoProfilesSettings } from './AutoProfilesSettings'
@@ -38,19 +39,17 @@ import {
   cacheSecondsOptions,
   colors,
   defaults,
-  fonts,
   holdDelayOptions,
   holdSpeedOptions,
   hudHideDelayOptions,
   langOptions,
+  outlineColors,
   resumeRewindOptions,
   scenePresets,
   seekStepOptions,
   speedOptions,
-  subBgOpacityOptions,
-  subLineSpacingOptions,
-  subScaleOptions,
-  subShadowOptions,
+  subtitleStyleDefaults,
+  subtitleStylePresets,
   volumeMaxOptions,
   type AccentColor,
   type AudioLang,
@@ -76,7 +75,9 @@ import {
   type ShelfArtworkPref,
   type SkipMode,
   type StartWindowMode,
+  type SubAlignX,
   type SubAutoMode,
+  type SubBorderStyle,
   type SubCodepage,
   type SubLang,
   type ThemeMode,
@@ -130,10 +131,68 @@ const cacheProfileKeys = [
   'custom',
 ] as const
 const cacheProfileLabels = ['极速启动', '均衡默认', '高码率原盘', '弱网络防卡', '自定义']
-const fontLabels = ['微软雅黑', '黑体', '宋体', 'Arial', '系统默认']
-const colorLabels = ['白色', '浅黄', '天蓝', '薄荷绿', '浅粉']
-const subShadowLabels = ['无', '柔和', '中等', '加深']
+const colorLabels = ['白色', '柔白', '浅黄', '亮金', '天蓝', '薄荷绿', '浅粉', '暖橙']
+const outlineColorLabels = ['纯黑', '深灰蓝', '深海蓝', '深褐', '纯白']
+const subBgColorOptions = ['#000000', '#111622', '#202634', '#2A1D12'] as const
+const subBgColorLabels = ['纯黑', '深夜蓝', '石板灰', '深咖']
 const maxShaders = 8
+
+function isLightHex(hex: string): boolean {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  if (!m) return true
+  const lum = (Number.parseInt(m[1], 16) * 299 + Number.parseInt(m[2], 16) * 587 + Number.parseInt(m[3], 16) * 114) / 1000
+  return lum >= 150
+}
+
+function hexToRgba(hex: string, opacityPercent: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex)
+  if (!m) return `rgba(0, 0, 0, ${opacityPercent / 100})`
+  return `rgba(${Number.parseInt(m[1], 16)}, ${Number.parseInt(m[2], 16)}, ${Number.parseInt(m[3], 16)}, ${opacityPercent / 100})`
+}
+
+function ColorSwatches({
+  title,
+  value,
+  swatches,
+  labels,
+  onChange,
+}: {
+  title: string
+  value: string
+  swatches: readonly string[]
+  labels: string[]
+  onChange: (hex: string) => void
+}) {
+  const upper = value.toUpperCase()
+  return (
+    <div className="pref-colors" role="group" aria-label={title}>
+      {swatches.map((color, i) => {
+        const selected = upper === color.toUpperCase()
+        return (
+          <button
+            key={color}
+            type="button"
+            aria-label={labels[i] ?? color}
+            aria-pressed={selected}
+            style={{ backgroundColor: color, color: isLightHex(color) ? '#23242c' : '#fff' }}
+            onClick={() => onChange(color.toUpperCase())}
+          >
+            {selected && <Check />}
+          </button>
+        )
+      })}
+      <label className="pref-color-custom" title={`自定义${title}`}>
+        <input
+          type="color"
+          aria-label={`${title}自定义颜色`}
+          value={/^#[0-9A-Fa-f]{6}$/.test(value) ? value : '#000000'}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+        />
+        <span className="pref-color-hex">{upper}</span>
+      </label>
+    </div>
+  )
+}
 
 function basename(path: string) {
   return path.split(/[\\/]/).pop() || path
@@ -293,6 +352,8 @@ export function Settings({
   const [notice, notify] = useState('')
   const [error, warn] = useState('')
   const [systemDark, setSystemDark] = useState(() => resolveTheme('system') === 'dark')
+  const [subPreviewScene, setSubPreviewScene] = useState<'still' | 'dark' | 'light'>('still')
+  const [subPreviewBilingual, setSubPreviewBilingual] = useState(true)
 
 
   // Each player-origin request is consumed once. Keep the existing modal and
@@ -472,12 +533,33 @@ export function Settings({
   }
 
   function range(
-    key: 'size' | 'outline' | 'position',
+    key:
+      | 'size'
+      | 'outline'
+      | 'position'
+      | 'subShadow'
+      | 'subBgOpacity'
+      | 'subLineSpacing'
+      | 'subScale'
+      | 'subOpacity'
+      | 'subBlur'
+      | 'subRowSpacing'
+      | 'subMarginY',
     title: string,
     min: number,
     max: number,
     step = 1,
+    unit?: string,
   ) {
+    const val = p[key]
+    const display =
+      key === 'subScale'
+        ? `${Math.round(val * 100)}%`
+        : unit !== undefined
+          ? `${val}${unit}`
+          : key === 'position' || key === 'subOpacity' || key === 'subBgOpacity'
+            ? `${val}%`
+            : `${val}`
     return (
       <Row title={title}>
         <div className="pref-range">
@@ -487,13 +569,10 @@ export function Settings({
             min={min}
             max={max}
             step={step}
-            value={p[key]}
+            value={val}
             onChange={(e) => change(key)(+e.target.value)}
           />
-          <output>
-            {p[key]}
-            {key === 'position' ? '%' : ''}
-          </output>
+          <output>{display}</output>
         </div>
       </Row>
     )
@@ -1388,147 +1467,279 @@ export function Settings({
             </>
           )}
 
-          {tab === 'subtitle' && (
-            <>
-              <div className="pref-preview">
-                <span
-                  style={{
-                    fontFamily: p.font,
-                    fontSize: Math.round(p.size * p.subScale * 0.44),
-                    color: p.color,
-                    WebkitTextStroke: `${p.outline * 0.85}px #000`,
-                    textShadow:
-                      p.subShadow > 0
-                        ? `0 ${p.subShadow}px ${p.subShadow * 2.2}px rgba(0, 0, 0, 0.85)`
-                        : 'none',
-                    backgroundColor:
-                      p.subBgOpacity > 0 ? `rgba(0, 0, 0, ${p.subBgOpacity / 100})` : 'transparent',
-                    padding: p.subBgOpacity > 0 ? '2px 10px' : '0',
-                    borderRadius: p.subBgOpacity > 0 ? '6px' : '0',
-                    letterSpacing: `${p.subLineSpacing * 0.5}px`,
-                    bottom: `${106 - p.position}%`,
-                  }}
-                >
-                  天亮之前，我们还在路上。
-                </span>
-              </div>
-              <h2>外观样式</h2>
-              <div className="pref-group">
-                <Row title="字体">
-                  <Choice
-                    title="字体"
-                    items={fonts}
-                    labels={fontLabels}
-                    value={p.font}
-                    change={change('font')}
-                  />
-                </Row>
-                <Row title="颜色">
-                  <div className="pref-colors" role="group" aria-label="颜色">
-                    {colors.map((color, i) => (
-                      <button
-                        key={color}
-                        type="button"
-                        aria-label={colorLabels[i]}
-                        aria-pressed={p.color === color}
-                        style={{ backgroundColor: color }}
-                        onClick={() => change('color')(color)}
-                      >
-                        {p.color === color && <Check />}
-                      </button>
-                    ))}
+          {tab === 'subtitle' && (() => {
+            const boxEnabled = p.subBorderStyle !== 'outline-and-shadow' || p.subBgOpacity > 0
+            const effectiveBgOpacity = p.subBgOpacity > 0 ? p.subBgOpacity : 60
+            const previewBottom = Math.max(4, Math.min(82, (100 - p.position) * 0.8 + p.subMarginY * 0.16 + 6))
+            const previewAlignClass = `is-align-${p.subAlignX}`
+            const previewShadow = [
+              p.subBlur > 0 ? `0 0 ${p.subBlur * 2.4}px ${hexToRgba(p.subOutlineColor, 0.9)}` : '',
+              p.subShadow > 0
+                ? `0 ${p.subShadow * 0.9}px ${p.subShadow * 1.9 + p.subBlur * 1.2}px ${hexToRgba(p.subShadowColor, 0.82)}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(', ') || 'none'
+            const fontCss =
+              p.font === 'sans-serif' || p.font === 'serif' || p.font === 'monospace'
+                ? p.font
+                : `'${p.font.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', sans-serif`
+            const lineStyle = {
+              fontFamily: fontCss,
+              fontWeight: p.subBold ? 700 : 400,
+              fontStyle: p.subItalic ? 'italic' : 'normal',
+              fontSize: Math.max(11, Math.round(p.size * p.subScale * 0.44)),
+              color: hexToRgba(p.color, p.subOpacity),
+              WebkitTextStroke:
+                p.outline > 0 ? `${p.outline * 0.85}px ${p.subOutlineColor}` : '0 transparent',
+              textShadow: previewShadow,
+              letterSpacing: `${p.subLineSpacing * 0.45}px`,
+              lineHeight: `${Math.max(1.05, 1.3 + p.subRowSpacing * 0.025)}`,
+              ...(boxEnabled && p.subBorderStyle === 'opaque-box'
+                ? {
+                    backgroundColor: hexToRgba(p.subBgColor, effectiveBgOpacity),
+                    padding: '2px 10px',
+                    borderRadius: '4px',
+                  }
+                : {}),
+            } as const
+            const boxStyle =
+              boxEnabled && p.subBorderStyle !== 'opaque-box'
+                ? {
+                    backgroundColor: hexToRgba(p.subBgColor, effectiveBgOpacity),
+                    padding: '4px 12px',
+                    borderRadius: '6px',
+                  }
+                : undefined
+            return (
+              <>
+                <div className={`pref-preview pref-sub-preview scene-${subPreviewScene}`}>
+                  <div className="pref-sub-preview-tools" role="none">
+                    <div className="pref-sub-seg" role="group" aria-label="预览背景">
+                      {([
+                        ['still', '剧照'],
+                        ['dark', '暗景'],
+                        ['light', '亮景'],
+                      ] as const).map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          className={subPreviewScene === id ? 'active' : undefined}
+                          aria-pressed={subPreviewScene === id}
+                          onClick={() => setSubPreviewScene(id)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className={`pref-sub-bilingual${subPreviewBilingual ? ' active' : ''}`}
+                      aria-pressed={subPreviewBilingual}
+                      onClick={() => setSubPreviewBilingual((v) => !v)}
+                    >
+                      双语
+                    </button>
                   </div>
-                </Row>
-                {range('size', '字号', 20, 72)}
-                {range('outline', '描边', 0, 5, 0.5)}
-                {range('position', '垂直位置', 65, 100)}
-                <Row title="阴影强度">
-                  <Choice
-                    title="阴影强度"
-                    items={subShadowOptions}
-                    labels={subShadowLabels}
-                    value={p.subShadow}
-                    change={change('subShadow')}
-                  />
-                </Row>
-                <Row title="背景不透明度">
-                  <Choice
-                    title="背景不透明度"
-                    items={subBgOpacityOptions}
-                    labels={subBgOpacityOptions.map((n) => (n === 0 ? '无背景' : `${n}%`))}
-                    value={p.subBgOpacity}
-                    change={change('subBgOpacity')}
-                  />
-                </Row>
-                <Row title="字间距">
-                  <Choice
-                    title="字间距"
-                    items={subLineSpacingOptions}
-                    labels={subLineSpacingOptions.map((n) => (n === 0 ? '默认' : `${n} px`))}
-                    value={p.subLineSpacing}
-                    change={change('subLineSpacing')}
-                  />
-                </Row>
-                <Row title="缩放比例">
-                  <Choice
-                    title="缩放比例"
-                    items={subScaleOptions}
-                    labels={subScaleOptions.map((n) => `${Math.round(n * 100)}%`)}
-                    value={p.subScale}
-                    change={change('subScale')}
-                  />
-                </Row>
-                <Row title="覆盖 ASS 样式">
-                  <Toggle
-                    title="覆盖 ASS 样式"
-                    on={p.overrideAss}
-                    change={() => change('overrideAss')(!p.overrideAss)}
-                  />
-                </Row>
-              </div>
-              <h2>语言与记忆</h2>
-              <div className="pref-group">
-                <Row title="首选字幕语言" detail="起播时自动匹配对应语言的外挂或内封字幕">
-                  <Choice<SubLang>
-                    title="首选字幕语言"
-                    items={langOptions.map((o) => o.value)}
-                    labels={langOptions.map((o) => o.label)}
-                    value={p.preferredSubLang}
-                    change={change('preferredSubLang')}
-                  />
-                </Row>
-                <Row title="外挂字幕模糊搜索" detail="下次打开视频时按所选模式搜索同目录及 sub / subs / subtitles 子目录">
-                  <Choice<SubAutoMode>
-                    title="外挂字幕搜索"
-                    items={['fuzzy', 'exact', 'no']}
-                    labels={['模糊匹配（推荐）', '仅同名匹配', '关闭自动加载']}
-                    value={p.subAutoMode}
-                    change={change('subAutoMode')}
-                  />
-                </Row>
-                <Row title="字幕编码自动探测" detail="下次打开视频时使用此编码，解决老旧 SRT 的中文或日文乱码">
-                  <Choice<SubCodepage>
-                    title="字幕编码"
-                    items={['auto', 'utf-8', 'gb18030', 'big5', 'shift_jis']}
-                    labels={['自动探测', 'UTF-8', 'GB18030（简体）', 'Big5（繁体）', 'Shift_JIS（日文）']}
-                    value={p.subCodepage}
-                    change={change('subCodepage')}
-                  />
-                </Row>
-                <Row
-                  title="跨重启记住单剧轨道与倍速"
-                  detail="再次播放同一剧集时自动恢复上次音轨、字幕与倍速"
-                >
-                  <Toggle
+                  <div
+                    className={`pref-sub-stage ${previewAlignClass}`}
+                    style={{ bottom: `${previewBottom}%` }}
+                  >
+                    <div className="pref-sub-block" style={boxStyle}>
+                      <span style={lineStyle}>天亮之前，我们还在路上。</span>
+                      {subPreviewBilingual && (
+                        <span
+                          className="pref-sub-secondary"
+                          style={{
+                            ...lineStyle,
+                            fontSize: Math.max(9, Math.round(lineStyle.fontSize * 0.72)),
+                          }}
+                        >
+                          Before dawn, we are still on the road.
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pref-sub-presets" role="group" aria-label="字幕风格预设">
+                  {subtitleStylePresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="pref-action pref-sub-preset-btn"
+                      onClick={() => {
+                        set((old) => ({ ...old, ...preset.patch }))
+                        notify(`已套用「${preset.name}」字幕风格`)
+                        warn('')
+                      }}
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="pref-action pref-sub-reset-btn"
+                    onClick={() => {
+                      set((old) => ({ ...old, ...subtitleStyleDefaults }))
+                      notify('已恢复默认字幕样式')
+                      warn('')
+                    }}
+                  >
+                    <RotateCcw size={13} />
+                    恢复默认
+                  </button>
+                </div>
+
+                <h2>字体与字形</h2>
+                <div className="pref-group">
+                  <Row title="字体" detail="自动识别本机已安装字体，支持中英文搜索与筛选">
+                    <SubtitleFontPicker value={p.font} change={change('font')} />
+                  </Row>
+                  {range('size', '字号', 16, 96, 1, ' px')}
+                  {range('subScale', '缩放比例', 0.5, 2, 0.05)}
+                  <Row title="粗体">
+                    <Toggle
+                      title="粗体"
+                      on={p.subBold}
+                      change={() => change('subBold')(!p.subBold)}
+                    />
+                  </Row>
+                  <Row title="斜体">
+                    <Toggle
+                      title="斜体"
+                      on={p.subItalic}
+                      change={() => change('subItalic')(!p.subItalic)}
+                    />
+                  </Row>
+                </div>
+
+                <h2>颜色与描边</h2>
+                <div className="pref-group">
+                  <Row title="颜色">
+                    <ColorSwatches
+                      title="颜色"
+                      value={p.color}
+                      swatches={colors}
+                      labels={colorLabels}
+                      onChange={change('color')}
+                    />
+                  </Row>
+                  {range('subOpacity', '文字不透明度', 20, 100, 1)}
+                  {range('outline', '描边', 0, 6, 0.5)}
+                  <Row title="描边颜色">
+                    <ColorSwatches
+                      title="描边颜色"
+                      value={p.subOutlineColor}
+                      swatches={outlineColors}
+                      labels={outlineColorLabels}
+                      onChange={change('subOutlineColor')}
+                    />
+                  </Row>
+                  {range('subBlur', '边缘柔焦', 0, 5, 0.5)}
+                </div>
+
+                <h2>阴影与背景框</h2>
+                <div className="pref-group">
+                  {range('subShadow', '阴影强度', 0, 6, 0.5)}
+                  <Row title="阴影颜色">
+                    <ColorSwatches
+                      title="阴影颜色"
+                      value={p.subShadowColor}
+                      swatches={subBgColorOptions}
+                      labels={subBgColorLabels}
+                      onChange={change('subShadowColor')}
+                    />
+                  </Row>
+                  <Row title="背景框样式" detail="使用底框可显著提升亮画面下的字幕可读性">
+                    <Choice<SubBorderStyle>
+                      title="背景框样式"
+                      items={['outline-and-shadow', 'background-box', 'opaque-box']}
+                      labels={['无背景框', '整块柔和底框', '逐行底框']}
+                      value={p.subBorderStyle}
+                      change={change('subBorderStyle')}
+                    />
+                  </Row>
+                  <Row title="背景颜色">
+                    <ColorSwatches
+                      title="背景颜色"
+                      value={p.subBgColor}
+                      swatches={subBgColorOptions}
+                      labels={subBgColorLabels}
+                      onChange={change('subBgColor')}
+                    />
+                  </Row>
+                  {range('subBgOpacity', '背景不透明度', 0, 100, 1)}
+                </div>
+
+                <h2>排版与位置</h2>
+                <div className="pref-group">
+                  <Row title="水平对齐">
+                    <Choice<SubAlignX>
+                      title="水平对齐"
+                      items={['left', 'center', 'right']}
+                      labels={['左对齐', '居中', '右对齐']}
+                      value={p.subAlignX}
+                      change={change('subAlignX')}
+                    />
+                  </Row>
+                  {range('position', '垂直位置', 5, 100, 1)}
+                  {range('subMarginY', '垂直边距', 0, 150, 2, ' px')}
+                  {range('subLineSpacing', '字间距', -2, 10, 0.5, ' px')}
+                  {range('subRowSpacing', '行间距', -10, 40, 1, ' px')}
+                  <Row title="覆盖 ASS 样式">
+                    <Toggle
+                      title="覆盖 ASS 样式"
+                      on={p.overrideAss}
+                      change={() => change('overrideAss')(!p.overrideAss)}
+                    />
+                  </Row>
+                </div>
+
+                <h2>语言与记忆</h2>
+                <div className="pref-group">
+                  <Row title="首选字幕语言" detail="起播时自动匹配对应语言的外挂或内封字幕">
+                    <Choice<SubLang>
+                      title="首选字幕语言"
+                      items={langOptions.map((o) => o.value)}
+                      labels={langOptions.map((o) => o.label)}
+                      value={p.preferredSubLang}
+                      change={change('preferredSubLang')}
+                    />
+                  </Row>
+                  <Row title="外挂字幕模糊搜索" detail="下次打开视频时按所选模式搜索同目录及 sub / subs / subtitles 子目录">
+                    <Choice<SubAutoMode>
+                      title="外挂字幕搜索"
+                      items={['fuzzy', 'exact', 'no']}
+                      labels={['模糊匹配（推荐）', '仅同名匹配', '关闭自动加载']}
+                      value={p.subAutoMode}
+                      change={change('subAutoMode')}
+                    />
+                  </Row>
+                  <Row title="字幕编码自动探测" detail="下次打开视频时使用此编码，解决老旧 SRT 的中文或日文乱码">
+                    <Choice<SubCodepage>
+                      title="字幕编码"
+                      items={['auto', 'utf-8', 'gb18030', 'big5', 'shift_jis']}
+                      labels={['自动探测', 'UTF-8', 'GB18030（简体）', 'Big5（繁体）', 'Shift_JIS（日文）']}
+                      value={p.subCodepage}
+                      change={change('subCodepage')}
+                    />
+                  </Row>
+                  <Row
                     title="跨重启记住单剧轨道与倍速"
-                    on={p.rememberPerSeries}
-                    change={() => change('rememberPerSeries')(!p.rememberPerSeries)}
-                  />
-                </Row>
-              </div>
-              <p>更改会立即应用到当前文字字幕。图片字幕（PGS/SUP）不支持更改字体或颜色。</p>
-            </>
-          )}
+                    detail="再次播放同一剧集时自动恢复上次音轨、字幕与倍速"
+                  >
+                    <Toggle
+                      title="跨重启记住单剧轨道与倍速"
+                      on={p.rememberPerSeries}
+                      change={() => change('rememberPerSeries')(!p.rememberPerSeries)}
+                    />
+                  </Row>
+                </div>
+                <p>更改会立即应用到当前文字字幕（含本机字体切换）。图片字幕（PGS/SUP）不支持更改字体或颜色。</p>
+              </>
+            )
+          })()}
 
           {tab === 'segments' && (
             <>

@@ -579,6 +579,7 @@ export interface Desktop {
   deleteBookmark(id: string): Promise<void>
   selectShader(): Promise<string | null>
   selectSubtitleFile(): Promise<string | null>
+  systemFonts(refresh?: boolean): Promise<SystemFont[]>
   play(input: PlayInput): Promise<void>
   enqueue(id: string): Promise<void>
   queue(): Promise<string[]>
@@ -614,6 +615,7 @@ export interface Desktop {
   subscribe(fn: (p: Playback) => void): () => void
   subscribeUpdate(fn: (state: UpdateState) => void): () => void
 }
+export type SystemFont = { family: string; label: string; cjk?: boolean }
 export type Operations = Omit<Desktop, 'subscribe' | 'subscribeUpdate' | 'onPreferencesChanged' | 'onPlayerContextMenu' | 'onPlayerAppDialog' | 'pathForFile'>
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
 declare global {

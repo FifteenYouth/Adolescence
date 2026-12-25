@@ -1061,3 +1061,321 @@
 
 .local-folder-remove-confirm { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(220,38,38,.24); background: rgba(220,38,38,.06); border-radius: 10px; }
 .local-libraries-settings .local-folder-remove-confirm p { padding: 0; margin: 0; font-size: 12.5px; line-height: 1.6; }
+
+/* ===== Rich Subtitle Preview, Style Presets, Color Picker & System Font Picker ===== */
+.pref-sub-preview {
+  height: 148px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%), 0 8px 24px rgb(0 0 0 / 12%);
+}
+.pref-sub-preview.scene-still {
+  background:
+    linear-gradient(180deg, rgb(0 0 0 / 18%), rgb(0 0 0 / 42%)),
+    url(../../../prototype/assets/still-nordic.jpg) center 58% / cover;
+}
+.pref-sub-preview.scene-dark {
+  background:
+    radial-gradient(ellipse at 50% 25%, #232a3a 0%, #0d1016 70%, #07090d 100%);
+}
+.pref-sub-preview.scene-light {
+  background:
+    linear-gradient(180deg, #f3f6fb 0%, #dbe4f0 55%, #bcc8da 100%);
+}
+.pref-sub-preview-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pref-sub-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(16 19 26 / 52%);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+}
+.pref-sub-seg button,
+.pref-sub-bilingual {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: rgb(255 255 255 / 80%);
+  background: transparent;
+}
+.pref-sub-bilingual {
+  background: rgb(16 19 26 / 52%);
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%);
+}
+.pref-sub-seg button.active,
+.pref-sub-bilingual.active {
+  background: rgb(255 255 255 / 92%);
+  color: #161b24;
+  font-weight: 600;
+}
+.pref-sub-stage {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  pointer-events: none;
+}
+.pref-sub-stage.is-align-left {
+  justify-content: flex-start;
+  text-align: left;
+}
+.pref-sub-stage.is-align-center {
+  justify-content: center;
+  text-align: center;
+}
+.pref-sub-stage.is-align-right {
+  justify-content: flex-end;
+  text-align: right;
+}
+.pref-sub-block {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: inherit;
+  max-width: 100%;
+}
+.pref-sub-stage.is-align-left .pref-sub-block { align-items: flex-start; }
+.pref-sub-stage.is-align-center .pref-sub-block { align-items: center; }
+.pref-sub-stage.is-align-right .pref-sub-block { align-items: flex-end; }
+.pref-sub-preview .pref-sub-block span {
+  position: static;
+  left: auto;
+  transform: none;
+  text-align: inherit;
+  paint-order: stroke fill;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pref-sub-preview .pref-sub-secondary {
+  opacity: 0.92;
+}
+.pref-sub-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.pref-sub-preset-btn,
+.pref-sub-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+}
+.pref-sub-reset-btn {
+  margin-left: auto;
+}
+.pref-colors {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pref-color-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 3px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 5%);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%);
+  cursor: pointer;
+}
+.pref-color-custom input[type='color'] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+}
+.pref-color-custom input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.pref-color-custom input[type='color']::-webkit-color-swatch {
+  border: 1px solid rgb(0 0 0 / 18%);
+  border-radius: 50%;
+}
+.pref-color-hex {
+  font: 500 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+  opacity: 0.78;
+}
+
+.font-picker-tool {
+  position: relative;
+}
+.font-picker-trigger {
+  min-width: 156px;
+  max-width: 240px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: white;
+  box-shadow:
+    0 1px 3px #25314912,
+    0 0 0 0.8px #1f294021;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.font-picker-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.font-picker-menu {
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(390px, 70vh);
+  padding: 8px;
+  gap: 6px;
+  overflow: hidden;
+}
+.font-picker-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+.font-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.font-picker-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: rgb(20 26 38 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(20 26 38 / 10%);
+}
+.font-picker-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 12.5px;
+  color: inherit;
+}
+.font-picker-menu .font-picker-refresh {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  flex: 0 0 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: rgb(20 26 38 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(20 26 38 / 10%);
+}
+.font-picker-menu .font-picker-refresh .spin {
+  animation: font-picker-spin 0.8s linear infinite;
+}
+@keyframes font-picker-spin {
+  to { transform: rotate(360deg); }
+}
+.font-picker-filters {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.font-picker-menu .font-picker-filters button {
+  width: auto;
+  height: 24px;
+  margin-top: 0;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  justify-content: center;
+  gap: 0;
+  flex: none;
+  background: rgb(20 26 38 / 5%);
+  color: inherit;
+  opacity: 0.78;
+}
+.font-picker-menu .font-picker-filters button.active {
+  background: var(--accent-soft, rgb(240 126 14 / 16%));
+  color: var(--accent, #f07e0e);
+  font-weight: 600;
+  opacity: 1;
+}
+.font-picker-count {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.62;
+  white-space: nowrap;
+}
+.font-picker-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.font-picker-group-label {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.56;
+  letter-spacing: 0.02em;
+}
+.font-picker-list button[role='menuitemradio'] {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+.font-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+.font-picker-empty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  opacity: 0.6;
+}
+@media (max-width: 720px) {
+  .pref-sub-reset-btn {
+    margin-left: 0;
+  }
+  .font-picker-trigger {
+    min-width: 120px;
+    max-width: 180px;
+  }
+}

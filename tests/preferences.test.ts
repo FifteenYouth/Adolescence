@@ -121,6 +121,77 @@ describe('player preferences', () => {
     }
   })
 
+  it('supports arbitrary safe system fonts, custom hex colors, legacy migration, and full live mpv subtitle properties', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'adolescence-subtitle-rich-'))
+    try {
+      const path = join(dir, 'preferences.json')
+      writeFileSync(path, JSON.stringify({ font: 'Noto Sans SC', subLineSpacing: 12, subScale: 1.15 }))
+      const migrated = new PreferenceStore(path).value
+      expect(migrated.font).toBe('Noto Sans SC')
+      expect(migrated.subLineSpacing).toBe(10)
+      expect(migrated.subScale).toBe(1.15)
+      expect(migrated.subBold).toBe(false)
+      expect(migrated.subAlignX).toBe('center')
+
+      const store = new PreferenceStore(path)
+      for (const bad of [
+        { font: '--evil-flag' },
+        { font: "Arial';bad" },
+        { color: 'red' },
+        { subOutlineColor: '#12345' },
+        { subOpacity: 10 },
+        { subLineSpacing: 15 },
+      ]) {
+        expect(() => store.save({ ...defaults, ...bad })).toThrow()
+      }
+
+      const saved = store.save({
+        ...defaults,
+        font: 'Adobe 黑体 Std R',
+        size: 44,
+        color: '#ffe48c',
+        subOpacity: 80,
+        subBold: true,
+        subItalic: true,
+        outline: 2.5,
+        subOutlineColor: '#102340',
+        subBlur: 1.5,
+        subShadow: 2,
+        subShadowColor: '#111622',
+        subBorderStyle: 'outline-and-shadow',
+        subBgOpacity: 0,
+        subLineSpacing: 1.5,
+        subRowSpacing: 6,
+        subAlignX: 'left',
+        subMarginY: 48,
+      })
+      expect(saved.color).toBe('#FFE48C')
+      expect(saved.subOutlineColor).toBe('#102340')
+
+      const opts = subtitleOptions(saved)
+      expect(opts['sub-font']).toBe('Adobe 黑体 Std R')
+      expect(opts['sub-bold']).toBe('yes')
+      expect(opts['sub-italic']).toBe('yes')
+      expect(opts['sub-color']).toBe('#CCFFE48C')
+      expect(opts['sub-outline-color']).toBe('#102340')
+      expect(opts['sub-blur']).toBe(1.5)
+      expect(opts['sub-border-style']).toBe('outline-and-shadow')
+      // Visible shadow color even without a background box
+      expect(opts['sub-back-color']).toBe('#BF111622')
+      expect(opts['sub-spacing']).toBe(1.5)
+      expect(opts['sub-line-spacing']).toBe(6)
+      expect(opts['sub-align-x']).toBe('left')
+      expect(opts['sub-margin-y']).toBe(48)
+
+      // Positive background opacity switches border style to background-box
+      expect(subtitleOptions({ ...defaults, subBgOpacity: 60 })['sub-border-style']).toBe('background-box')
+      expect(subtitleOptions({ ...defaults, subBorderStyle: 'opaque-box', subBgOpacity: 0 })['sub-border-style']).toBe('opaque-box')
+      expect(subtitleOptions({ ...defaults, subBorderStyle: 'opaque-box', subBgOpacity: 0 })['sub-back-color']).toBe('#99000000')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('defaults liquid glass appearance preferences and migrates legacy files cleanly', () => {
     expect(defaults.glassClarity).toBe(90)
     expect(defaults.reduceTransparency).toBe(false)
